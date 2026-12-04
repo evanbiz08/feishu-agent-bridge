@@ -5,6 +5,7 @@ import {
   parseFeishuMessageEvent
 } from '../src/worker/feishu/messageParser.ts'
 import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
+import { prependTopicContext, readTopicContext } from '../src/worker/feishu/topicContext.ts'
 import {
   evaluateTriggerRules,
   isBotAdmin,
@@ -101,6 +102,138 @@ describe('Feishu messageParser', () => {
       }
     })
     assert.equal(parsed, null)
+  })
+})
+
+describe('Feishu topic context', () => {
+  const chatId = 'oc_team'
+  const signal = new AbortController().signal
+
+  function message(messageId: string, time: number, text: string, senderId = 'ou_member') {
+    return {
+      message_id: messageId,
+      chat_id: chatId,
+      create_time: String(time),
+      sender: { id: senderId, id_type: 'open_id', sender_type: 'user' },
+      msg_type: 'text',
+      body: { content: JSON.stringify({ text }) }
+    }
+  }
+
+  it('looks up the real thread ID and includes ordinary replies across pages', async () => {
+    const parsed = parseFeishuMessageEvent(
+      {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
+        message: {
+          message_id: 'om_current',
+          root_id: 'om_root',
+          parent_id: 'om_root',
+          chat_id: chatId,
+          chat_type: 'topic',
+          content: JSON.stringify({ text: '@_user_1 What changed?' }),
+          mentions: [{ key: '@_user_1', id: { open_id: 'ou_bridge' }, name: 'Bridge' }]
+        }
+      },
+      'ou_bridge'
+    )
+    assert.ok(parsed?.topicContext)
+    assert.equal(parsed.threadId, 'om_root')
+    assert.equal(parsed.topicContext.threadId, undefined)
+    const root = {
+      ...message('om_root', 1, 'Original notification'),
+      thread_id: 'omt_actual',
+      sender: { id: 'cli_notifier', id_type: 'app_id', sender_type: 'app' }
+    }
+    const bridgeCard = {
+      ...message('om_card', 4, 'Approval card'),
+      sender: { id: 'cli_bridge', id_type: 'app_id', sender_type: 'app' }
+    }
+    const ordinaryReply = message('om_reply', 2, 'A teammate added a detail')
+    const history = await readTopicContext({
+      anchor: parsed.topicContext,
+      chatId,
+      botIds: ['cli_bridge', 'ou_bridge'],
+      signal,
+      api: {
+        get: async (input) => {
+          assert.equal(input?.path.message_id, 'om_root')
+          return { code: 0, data: { items: [root] } }
+        },
+        list: async (input) => {
+          assert.equal(input?.params.container_id, 'omt_actual')
+          if (!input?.params.page_token) {
+            return {
+              code: 0,
+              data: {
+                has_more: true,
+                page_token: 'next',
+                items: [message('om_current', 5, 'What changed?'), bridgeCard, ordinaryReply]
+              }
+            }
+          }
+          assert.equal(input.params.page_token, 'next')
+          return {
+            code: 0,
+            data: {
+              items: [
+                ordinaryReply,
+                root,
+                { ...message('om_other', 3, 'Other room'), chat_id: 'oc_other' },
+                { ...message('om_sibling', 3, 'Sibling topic'), thread_id: 'omt_sibling' },
+                { ...message('om_deleted', 3, 'Recalled message'), deleted: true }
+              ]
+            }
+          }
+        }
+      }
+    })
+
+    assert.equal(history.warning, '')
+    const prompt = prependTopicContext(parsed.cleanText, history)
+    assert.match(prompt, /Original notification[\s\S]*A teammate added a detail/)
+    assert.doesNotMatch(prompt, /Approval card|Other room|Sibling topic|Recalled message/)
+    assert.equal(prompt.match(/A teammate added a detail/g)?.length, 1)
+    assert.equal(prompt.match(/What changed\?/g)?.length, 1)
+  })
+
+  it('stops waiting for the history API when the task is cancelled', async () => {
+    const controller = new AbortController()
+    let started!: () => void
+    const listing = new Promise<void>((resolve) => { started = resolve })
+    const history = readTopicContext({
+      anchor: { messageId: 'om_current', rootId: 'om_current', threadId: 'omt_actual' },
+      chatId,
+      botIds: [],
+      signal: controller.signal,
+      api: {
+        get: async () => { throw new Error('Unexpected lookup') },
+        list: async () => {
+          started()
+          return new Promise(() => {})
+        }
+      }
+    })
+    await listing
+    controller.abort()
+    await assert.rejects(history, { name: 'AbortError' })
+  })
+
+  it('keeps readable replies and surfaces permission errors', async () => {
+    const history = await readTopicContext({
+      anchor: { messageId: 'om_current', rootId: 'om_missing', parentId: 'om_parent', threadId: 'omt_actual' },
+      chatId,
+      botIds: [],
+      signal,
+      api: {
+        get: async (input) => input?.path.message_id === 'om_parent'
+          ? { code: 0, data: { items: [message('om_parent', 2, 'Quoted reply')] } }
+          : { code: 230002 },
+        list: async () => ({ code: 230002 })
+      }
+    })
+    assert.match(history.context, /Quoted reply/)
+    assert.match(history.warning, /读取失败/)
+    assert.match(history.warning, /首帖或被回复消息不可用/)
   })
 })
 

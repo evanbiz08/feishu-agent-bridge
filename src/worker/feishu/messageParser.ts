@@ -13,12 +13,21 @@ export interface FeishuInboundAttachment {
   durationMs?: number
 }
 
+export interface TopicContextAnchor {
+  messageId: string
+  threadId?: string
+  rootId?: string
+  parentId?: string
+}
+
 export interface ParsedFeishuMessage {
   messageId: string
   chatId: string
   chatType: FeishuChatType
   /** Present when message belongs to a Feishu group topic / message thread (omt_...). */
   threadId?: string
+  /** Original history API identifiers, separate from the legacy session key. */
+  topicContext?: TopicContextAnchor
   senderOpenId: string
   messageType: string
   rawText: string
@@ -268,6 +277,12 @@ export function parseFeishuMessageEvent(
   const threadId = msg.chat_type === 'p2p' || !rawThreadId ? undefined : rawThreadId
   const chatType: FeishuChatType =
     msg.chat_type === 'p2p' ? 'p2p' : threadId ? 'topic' : 'group'
+  const historyThreadId = msg.thread_id?.trim()
+  const rootId = msg.root_id?.trim()
+  const parentId = msg.parent_id?.trim()
+  const topicContext = msg.chat_type !== 'p2p' && (historyThreadId || rootId || parentId)
+    ? { messageId: msg.message_id, threadId: historyThreadId, rootId, parentId }
+    : undefined
   const senderOpenId = event.sender?.sender_id?.open_id ?? ''
   const createTime = msg.create_time ? Number(msg.create_time) || Date.now() : Date.now()
 
@@ -276,6 +291,7 @@ export function parseFeishuMessageEvent(
     chatId: msg.chat_id,
     chatType,
     ...(threadId ? { threadId } : {}),
+    ...(topicContext ? { topicContext } : {}),
     senderOpenId,
     messageType,
     rawText,

@@ -16,8 +16,9 @@ import {
   StreamingCardSession
 } from './feishu/cardBuilder'
 import { extractAiFollowUps, pushFeishuFollowUps } from './feishu/followUp'
-import type { ParsedFeishuMessage } from './feishu/messageParser'
+import type { ParsedFeishuMessage, TopicContextAnchor } from './feishu/messageParser'
 import { enrichIncomingMessage } from './feishu/multimodal'
+import { prependTopicContext, readTopicContext } from './feishu/topicContext'
 import {
   extractAndUploadAgentMedia,
   type UploadedReplyImage
@@ -34,6 +35,7 @@ interface PendingConfirmation {
   chatId: string
   chatType: FeishuChatType
   threadId?: string
+  topicContext?: TopicContextAnchor
   replyToMessageId: string
   senderOpenId: string
   sessionKey: string
@@ -293,6 +295,7 @@ export class MessagePipeline {
       chatId: msg.chatId,
       chatType: msg.chatType,
       threadId: msg.threadId,
+      topicContext: msg.mentionedBot ? msg.topicContext : undefined,
       replyToMessageId: msg.messageId,
       senderOpenId: msg.senderOpenId,
       sessionKey,
@@ -310,6 +313,7 @@ export class MessagePipeline {
     chatId: string
     chatType: FeishuChatType
     threadId?: string
+    topicContext?: TopicContextAnchor
     replyToMessageId?: string
     senderOpenId: string
     sessionKey: string
@@ -397,6 +401,7 @@ export class MessagePipeline {
         chatId: params.chatId,
         chatType: params.chatType,
         threadId: params.threadId,
+        topicContext: params.topicContext,
         replyToMessageId: params.replyToMessageId,
         senderOpenId: params.senderOpenId,
         sessionKey,
@@ -422,6 +427,7 @@ export class MessagePipeline {
       chatId: params.chatId,
       chatType: params.chatType,
       threadId: params.threadId,
+      topicContext: params.topicContext,
       replyToMessageId: params.replyToMessageId,
       senderOpenId: params.senderOpenId,
       sessionKey,
@@ -726,6 +732,7 @@ export class MessagePipeline {
     chatId: string
     chatType: FeishuChatType
     threadId?: string
+    topicContext?: TopicContextAnchor
     replyToMessageId: string
     senderOpenId: string
     sessionKey: string
@@ -754,6 +761,7 @@ export class MessagePipeline {
       chatId: params.chatId,
       chatType: params.chatType,
       threadId: params.threadId,
+      topicContext: params.topicContext,
       replyToMessageId: params.replyToMessageId,
       senderOpenId: params.senderOpenId,
       sessionKey: params.sessionKey,
@@ -922,6 +930,7 @@ export class MessagePipeline {
       chatId: pending.chatId,
       chatType: pending.chatType,
       threadId: pending.threadId,
+      topicContext: pending.topicContext,
       replyToMessageId: pending.replyToMessageId,
       senderOpenId: pending.senderOpenId,
       sessionKey: pending.sessionKey,
@@ -974,6 +983,7 @@ export class MessagePipeline {
     chatId: string
     chatType: FeishuChatType
     threadId?: string
+    topicContext?: TopicContextAnchor
     replyToMessageId?: string
     senderOpenId: string
     sessionKey: string
@@ -1096,10 +1106,32 @@ export class MessagePipeline {
 
       const modelLabel = params.model ? ` (${params.model})` : ''
 
+      let agentPrompt = params.prompt
+      if (params.topicContext) {
+        const history = await readTopicContext({
+          api: params.client.im.v1.message,
+          anchor: params.topicContext,
+          chatId: params.chatId,
+          botIds: [params.bot.appId, params.bot.botOpenId],
+          signal: controller.signal
+        })
+        if (history.warning) {
+          void sendTextReply(params.client, {
+            chatId: params.chatId,
+            replyToMessageId: params.replyToMessageId,
+            replyInThread,
+            text: history.warning
+          }).catch(() => {
+            this.logs.warn('pipeline', 'Could not send Feishu topic context warning', params.bot.id)
+          })
+        }
+        agentPrompt = prependTopicContext(agentPrompt, history)
+      }
+
       // Execute exclusively via Orca Workspace Session (zero raw CLI fallback)
       const result = await adapter.run(
         {
-          prompt: params.prompt,
+          prompt: agentPrompt,
           systemPrompt: buildContextPrompt(params.bot),
           injectSystemPrompt,
           model: params.model,

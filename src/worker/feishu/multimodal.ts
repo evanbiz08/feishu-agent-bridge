@@ -156,7 +156,7 @@ interface ForwardedMessageItem {
   }
 }
 
-function extractInteractiveDigest(contentJson: string): string {
+export function extractInteractiveDigest(contentJson: string): string {
   try {
     const card = JSON.parse(contentJson) as Record<string, unknown>
     const parts: string[] = []
