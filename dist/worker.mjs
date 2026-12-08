@@ -133755,6 +133755,10 @@ function getEnvPathKey(env) {
   return Object.keys(env).find((k) => k.toLowerCase() === "path") ?? "PATH";
 }
 __name(getEnvPathKey, "getEnvPathKey");
+var STRIPPED_CHILD_ENV_KEYS = [
+  "NODE_CHANNEL_FD",
+  "NODE_CHANNEL_SERIALIZATION_MODE"
+];
 async function buildAugmentedEnv() {
   const extra = await getExtraPathDirs();
   const pathKey2 = getEnvPathKey(process.env);
@@ -133763,10 +133767,14 @@ async function buildAugmentedEnv() {
   for (const d of extra) {
     if (!merged.includes(d)) merged.push(d);
   }
-  return {
+  const env = {
     ...process.env,
     [pathKey2]: merged.join(path3.delimiter)
   };
+  for (const key of STRIPPED_CHILD_ENV_KEYS) {
+    delete env[key];
+  }
+  return env;
 }
 __name(buildAugmentedEnv, "buildAugmentedEnv");
 function isExplicitPath(binaryName) {
@@ -133886,8 +133894,9 @@ __name(probeVersion, "probeVersion");
 
 // src/worker/agents/orcaSessionRunner.ts
 import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 // src/worker/agents/orcaChatRelay.ts
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -134025,16 +134034,29 @@ function normalizeWorkspacePath(raw) {
   return process.platform === "win32" ? unified.toLowerCase() : unified;
 }
 __name(normalizeWorkspacePath, "normalizeWorkspacePath");
+async function findSiblingLinuxOrcaCli(binaryPath) {
+  const resolved = await realpath(binaryPath).catch(() => binaryPath);
+  const siblingCli = join(dirname(resolved), "resources", "bin", "orca-ide");
+  return findBinary(siblingCli);
+}
+__name(findSiblingLinuxOrcaCli, "findSiblingLinuxOrcaCli");
+async function resolveLinuxOrcaCliPath(binaryPath) {
+  return await findSiblingLinuxOrcaCli(binaryPath) ?? binaryPath;
+}
+__name(resolveLinuxOrcaCliPath, "resolveLinuxOrcaCliPath");
 async function resolveOrcaBinary() {
   const fromEnv = process.env.ORCA_CLI_COMMAND?.trim();
   if (fromEnv) {
     const found = await findBinary(fromEnv);
-    if (found) return found;
+    if (found) {
+      return process.platform === "linux" ? resolveLinuxOrcaCliPath(found) : found;
+    }
   }
   if (process.platform === "linux") {
     const configHome = process.env.XDG_CONFIG_HOME;
     const configDir = configHome && isAbsolute(configHome) ? configHome : join(homedir(), ".config");
-    return await findBinary("orca-ide") ?? await findBinary("/opt/stably-orca/resources/bin/orca-ide") ?? findBinary(join(configDir, "orca", "linux-orca-cli-shim", "orca"));
+    const found = await findBinary("orca-ide") ?? await findBinary("/opt/stably-orca/resources/bin/orca-ide") ?? await findBinary(join(configDir, "orca", "linux-orca-cli-shim", "orca")) ?? await findSiblingLinuxOrcaCli(process.execPath);
+    return found ? resolveLinuxOrcaCliPath(found) : null;
   }
   return findBinary("orca");
 }

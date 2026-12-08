@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 import { describe, it } from 'node:test'
 import {
   extractTextFromContent,
@@ -11,7 +14,8 @@ import {
   parseBuiltinCommand
 } from '../src/worker/rules/ruleEngine.ts'
 import { makeSessionKey, SessionStore } from '../src/worker/session/sessionStore.ts'
-import { spawnCli } from '../src/worker/agents/cliRunner.ts'
+import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
+import { resolveLinuxOrcaCliPath, resolveOrcaBinary } from '../src/worker/agents/orcaSessionRunner.ts'
 import { extractAiFollowUps } from '../src/worker/feishu/followUp.ts'
 import { buildConfirmCard, buildReplyCard } from '../src/worker/feishu/cardBuilder.ts'
 import { validateBotCreateInput, ValidationError } from '../src/shared/validation.ts'
@@ -311,6 +315,116 @@ describe('CLI runner timeout & AbortSignal cancellation', () => {
       assert.ok(Date.now() - started < 4000)
     } finally {
       clearTimeout(timer)
+    }
+  })
+
+  it('strips NODE_CHANNEL_* from child env without mutating process.env', async () => {
+    const prevFd = process.env.NODE_CHANNEL_FD
+    const prevMode = process.env.NODE_CHANNEL_SERIALIZATION_MODE
+    const prevKeep = process.env.FAB_TEST_KEEP_ENV
+
+    process.env.NODE_CHANNEL_FD = '99'
+    process.env.NODE_CHANNEL_SERIALIZATION_MODE = 'json'
+    process.env.FAB_TEST_KEEP_ENV = 'preserved-value'
+
+    try {
+      const env = await buildAugmentedEnv()
+      assert.equal('NODE_CHANNEL_FD' in env, false)
+      assert.equal('NODE_CHANNEL_SERIALIZATION_MODE' in env, false)
+      assert.equal(env.FAB_TEST_KEEP_ENV, 'preserved-value')
+
+      // Parent process.env must stay untouched.
+      assert.equal(process.env.NODE_CHANNEL_FD, '99')
+      assert.equal(process.env.NODE_CHANNEL_SERIALIZATION_MODE, 'json')
+
+      // Spawning a child Node process would abort if NODE_CHANNEL_FD leaked through.
+      const res = await spawnCli({
+        binaryPath: process.execPath,
+        args: [
+          '-e',
+          'process.stdout.write(JSON.stringify({ fd: process.env.NODE_CHANNEL_FD ?? null, mode: process.env.NODE_CHANNEL_SERIALIZATION_MODE ?? null, keep: process.env.FAB_TEST_KEEP_ENV ?? null }))'
+        ],
+        signal: AbortSignal.timeout(4000)
+      })
+      assert.equal(res.exitCode, 0)
+      assert.deepEqual(JSON.parse(res.stdout), {
+        fd: null,
+        mode: null,
+        keep: 'preserved-value'
+      })
+    } finally {
+      if (prevFd === undefined) delete process.env.NODE_CHANNEL_FD
+      else process.env.NODE_CHANNEL_FD = prevFd
+      if (prevMode === undefined) delete process.env.NODE_CHANNEL_SERIALIZATION_MODE
+      else process.env.NODE_CHANNEL_SERIALIZATION_MODE = prevMode
+      if (prevKeep === undefined) delete process.env.FAB_TEST_KEEP_ENV
+      else process.env.FAB_TEST_KEEP_ENV = prevKeep
+    }
+  })
+})
+
+describe('Linux Orca CLI path resolution', () => {
+  it('redirects Electron GUI binary and symlinks to sibling resources/bin/orca-ide', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'fab-orca-bin-'))
+    const prevCmd = process.env.ORCA_CLI_COMMAND
+    const prevPath = process.env.PATH
+    try {
+      const root = await realpath(tmpDir)
+      const appDir = path.join(root, 'app')
+      const cliDir = path.join(appDir, 'resources', 'bin')
+      const binDir = path.join(root, 'bin')
+      await mkdir(cliDir, { recursive: true })
+      await mkdir(binDir, { recursive: true })
+
+      const electronBin = path.join(appDir, 'orca-ide')
+      const cliBin = path.join(cliDir, 'orca-ide')
+      const symlinkBin = path.join(binDir, 'orca-ide')
+
+      await writeFile(electronBin, '#!/bin/sh\nexit 1\n', 'utf8')
+      await writeFile(cliBin, '#!/bin/sh\nexit 0\n', 'utf8')
+      await chmod(electronBin, 0o755)
+      await chmod(cliBin, 0o755)
+      await symlink(electronBin, symlinkBin)
+
+      assert.equal(await resolveLinuxOrcaCliPath(electronBin), cliBin)
+      assert.equal(await resolveLinuxOrcaCliPath(symlinkBin), cliBin)
+
+      if (process.platform === 'linux') {
+        process.env.ORCA_CLI_COMMAND = symlinkBin
+        assert.equal(await resolveOrcaBinary(), cliBin)
+
+        delete process.env.ORCA_CLI_COMMAND
+        process.env.PATH = appDir
+        assert.equal(await resolveOrcaBinary(), cliBin)
+      }
+    } finally {
+      if (prevCmd === undefined) delete process.env.ORCA_CLI_COMMAND
+      else process.env.ORCA_CLI_COMMAND = prevCmd
+      if (prevPath === undefined) delete process.env.PATH
+      else process.env.PATH = prevPath
+      await rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps standalone wrapper scripts unchanged when no sibling CLI exists', async () => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'fab-orca-wrapper-'))
+    const prevCmd = process.env.ORCA_CLI_COMMAND
+    try {
+      const root = await realpath(tmpDir)
+      const wrapperBin = path.join(root, 'orca-ide')
+      await writeFile(wrapperBin, '#!/bin/sh\nexit 0\n', 'utf8')
+      await chmod(wrapperBin, 0o755)
+
+      assert.equal(await resolveLinuxOrcaCliPath(wrapperBin), wrapperBin)
+
+      if (process.platform === 'linux') {
+        process.env.ORCA_CLI_COMMAND = wrapperBin
+        assert.equal(await resolveOrcaBinary(), wrapperBin)
+      }
+    } finally {
+      if (prevCmd === undefined) delete process.env.ORCA_CLI_COMMAND
+      else process.env.ORCA_CLI_COMMAND = prevCmd
+      await rm(tmpDir, { recursive: true, force: true })
     }
   })
 })
