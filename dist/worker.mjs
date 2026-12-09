@@ -137574,12 +137574,24 @@ var MessagePipeline = class {
       }, "sendMessage")
     };
   }
-  async handleIncomingMessage(bot, client, msg) {
-    const ruleResult = evaluateTriggerRules(bot, msg);
+  topicForReply(botId, msg) {
+    if (msg.chatType === "group" && msg.mentionedBot) {
+      return { ...msg, chatType: "topic", threadId: msg.messageId };
+    }
+    if (msg.chatType === "topic" && msg.rootMessageId && msg.rootMessageId !== msg.threadId) {
+      const rootKey = makeSessionKey("topic", msg.chatId, msg.senderOpenId, msg.rootMessageId);
+      if (this.sessions.get(botId, rootKey) || this.isChatBusy(botId, rootKey)) {
+        return { ...msg, threadId: msg.rootMessageId };
+      }
+    }
+    return msg;
+  }
+  async handleIncomingMessage(bot, client, incoming) {
+    const ruleResult = evaluateTriggerRules(bot, incoming);
     if (!ruleResult.allowed) {
       this.logs.info(
         "rules",
-        `Ignored ${msg.chatType} message (${ruleResult.reason ?? "filtered"})`,
+        `Ignored ${incoming.chatType} message (${ruleResult.reason ?? "filtered"})`,
         bot.id
       );
       return;
@@ -137593,6 +137605,7 @@ var MessagePipeline = class {
       });
     } catch {
     }
+    const msg = this.topicForReply(bot.id, incoming);
     const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId);
     const replyInThread = msg.chatType === "topic";
     const directText = msg.cleanText.trim();
@@ -137684,14 +137697,14 @@ var MessagePipeline = class {
     let promptText = pluginExtraContexts.length > 0 && basePromptText ? `${pluginExtraContexts.join("\n\n")}
 
 ${basePromptText}` : basePromptText;
-    const topicMentionOnly = !promptText && msg.chatType === "topic" && msg.mentionedBot;
+    const topicMentionOnly = !promptText && incoming.chatType === "topic" && incoming.mentionedBot;
     let recentChatContext;
     if (bot.autoFetchThreadContext !== false && msg.chatType !== "p2p" && (promptText || topicMentionOnly)) {
       recentChatContext = await fetchRecentChatContext({
         client,
         chatId: msg.chatId,
-        threadId: msg.threadId,
-        rootMessageId: msg.rootMessageId,
+        threadId: incoming.threadId,
+        rootMessageId: incoming.rootMessageId,
         currentMessageId: msg.messageId,
         limit: bot.chatContextMessageLimit
       });
@@ -137702,7 +137715,12 @@ ${basePromptText}` : basePromptText;
     if (!promptText) {
       const warnHint = enriched.warnings.length > 0 ? `
 ${enriched.warnings.join("\n")}` : "";
-      const hint = topicMentionOnly ? "\u5F53\u524D\u6CA1\u6709\u53EF\u8BFB\u53D6\u7684\u8BDD\u9898\u4E0A\u4E0B\u6587\uFF0C\u8BF7\u8865\u5145\u4F60\u5E0C\u671B\u6211\u534F\u52A9\u7684\u5185\u5BB9\u3002" : "\u8BF7\u53D1\u9001\u6587\u5B57\u3001\u56FE\u7247\u622A\u56FE\u3001\u8BED\u97F3\u6D88\u606F\u6216\u5408\u5E76\u8F6C\u53D1\u804A\u5929\u8BB0\u5F55\u3002";
+      let hint = "\u8BF7\u53D1\u9001\u6587\u5B57\u3001\u56FE\u7247\u622A\u56FE\u3001\u8BED\u97F3\u6D88\u606F\u6216\u5408\u5E76\u8F6C\u53D1\u804A\u5929\u8BB0\u5F55\u3002";
+      if (incoming.chatType === "group" && incoming.mentionedBot) {
+        hint = "\u6211\u5728\uFF0C\u8BF7\u5728\u8FD9\u4E2A\u8BDD\u9898\u91CC @ \u6211\uFF0C\u544A\u8BC9\u6211\u9700\u8981\u534F\u52A9\u4EC0\u4E48\u3002";
+      } else if (topicMentionOnly) {
+        hint = "\u5F53\u524D\u6CA1\u6709\u53EF\u8BFB\u53D6\u7684\u8BDD\u9898\u4E0A\u4E0B\u6587\uFF0C\u8BF7\u8865\u5145\u4F60\u5E0C\u671B\u6211\u534F\u52A9\u7684\u5185\u5BB9\u3002";
+      }
       await sendTextReply(client, {
         chatId: msg.chatId,
         replyToMessageId: msg.messageId,
@@ -138169,6 +138187,7 @@ ${enriched.warnings.join("\n")}` : "";
         const summary = state === "done" ? `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002` : `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5F53\u524D\u5904\u4E8E **${state}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`;
         await sendCardReply(client, {
           chatId: rec.chatId,
+          ...rec.chatType === "topic" && rec.threadId?.startsWith("om_") ? { replyToMessageId: rec.threadId, replyInThread: true } : {},
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,

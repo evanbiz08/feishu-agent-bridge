@@ -55,15 +55,23 @@ function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
   }
 }
 
-describe('Feishu mention-only messages', () => {
+describe('Feishu mention routing', () => {
   async function receiveMention({
     chatType = 'topic',
     threadId,
+    messageId = 'om_mention',
+    text = '@_user_1',
+    mentionsBot = true,
+    knownSessionKey,
     includeHistory = true,
     autoFetchThreadContext = true
   }: {
-    chatType?: 'group' | 'topic'
+    chatType?: 'group' | 'topic' | 'p2p'
     threadId?: string
+    messageId?: string
+    text?: string
+    mentionsBot?: boolean
+    knownSessionKey?: string
     includeHistory?: boolean
     autoFetchThreadContext?: boolean
   } = {}) {
@@ -74,24 +82,31 @@ describe('Feishu mention-only messages', () => {
     const parsed = parseFeishuMessageEvent({
       sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
       message: {
-        message_id: 'om_mention',
+        message_id: messageId,
         chat_id: 'oc_team',
         chat_type: chatType,
         root_id: 'om_root',
         thread_id: threadId,
-        content: JSON.stringify({ text: '@_user_1' }),
-        mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }]
+        content: JSON.stringify({ text }),
+        mentions: mentionsBot ? [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }] : []
       }
     }, bot.botOpenId)
     assert.ok(parsed)
 
     const requests: string[] = []
     const replies: Array<{ path: { message_id: string }; data: { content: string; reply_in_thread?: boolean } }> = []
-    const dispatched: Array<{ prompt: string; recentChatContext?: string; chatType: string }> = []
+    const dispatched: Array<{
+      prompt: string
+      recentChatContext?: string
+      chatType: string
+      threadId?: string
+      sessionKey: string
+      replyToMessageId: string
+    }> = []
     const pipeline = new MessagePipeline({
       orca: { panels: { post: () => undefined } },
       botStore: { recordMessageReceived: async () => undefined },
-      sessions: { get: () => undefined },
+      sessions: { get: (_botId: string, key: string) => key === knownSessionKey ? { key } : undefined },
       logs: { info: () => undefined }
     } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
     Object.assign(pipeline, {
@@ -147,7 +162,7 @@ describe('Feishu mention-only messages', () => {
   it('uses the thread ID provided by Feishu in group events', async () => {
     const { requests, dispatched } = await receiveMention({ chatType: 'group', threadId: 'omt_topic' })
     assert.deepEqual(requests, ['list:thread:omt_topic', 'get:om_root'])
-    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0]?.sessionKey, 'topic:oc_team:omt_topic')
   })
 
   it('replies in the topic when its history cannot be read', async () => {
@@ -159,14 +174,116 @@ describe('Feishu mention-only messages', () => {
     assert.match(replies[0]?.data.content ?? '', /没有可读取的话题上下文/)
   })
 
-  it('respects the history setting and keeps plain group mentions unchanged', async () => {
+  it('respects the history setting for an existing topic', async () => {
     const disabled = await receiveMention({ autoFetchThreadContext: false })
     assert.deepEqual(disabled.requests, [])
     assert.deepEqual(disabled.dispatched, [])
-    const group = await receiveMention({ chatType: 'group' })
-    assert.deepEqual(group.requests, [])
-    assert.deepEqual(group.dispatched, [])
-    assert.match(group.replies[0]?.data.content ?? '', /请发送文字/)
+  })
+
+  it('opens a thread on a bare group mention and invites the user to continue there', async () => {
+    const { requests, replies, dispatched } = await receiveMention({ chatType: 'group' })
+    assert.deepEqual(requests, [])
+    assert.deepEqual(dispatched, [])
+    assert.equal(replies.length, 1)
+    assert.ok(replies[0])
+    assert.equal(replies[0].path.message_id, 'om_mention')
+    assert.equal(replies[0].data.reply_in_thread, true)
+    assert.match(replies[0].data.content, /在这个话题里/)
+  })
+
+  it('starts a separate topic session for each top-level group mention with a task', async () => {
+    for (const messageId of ['om_first', 'om_second']) {
+      const { requests, dispatched } = await receiveMention({ chatType: 'group', messageId, text: '@_user_1 检查导入' })
+      assert.deepEqual(requests, ['list:chat:oc_team'])
+      assert.equal(dispatched.length, 1)
+      assert.ok(dispatched[0])
+      assert.equal(dispatched[0].chatType, 'topic')
+      assert.equal(dispatched[0].replyToMessageId, messageId)
+      assert.equal(dispatched[0].threadId, messageId)
+      assert.equal(dispatched[0].sessionKey, `topic:oc_team:${messageId}`)
+    }
+  })
+
+  it('resumes the root session while fetching follow-up history by the Feishu thread ID', async () => {
+    const { requests, dispatched } = await receiveMention({
+      chatType: 'group', threadId: 'omt_topic', knownSessionKey: 'topic:oc_team:om_root'
+    })
+    assert.deepEqual(requests, ['list:thread:omt_topic', 'get:om_root'])
+    assert.equal(dispatched[0]?.sessionKey, 'topic:oc_team:om_root')
+    assert.equal(dispatched[0]?.replyToMessageId, 'om_mention')
+  })
+
+  it('keeps private messages private and ignores group messages without a required mention', async () => {
+    const direct = await receiveMention({ chatType: 'p2p', text: '@_user_1 在吗' })
+    assert.equal(direct.dispatched[0]?.chatType, 'p2p')
+    const group = await receiveMention({ chatType: 'group', text: '在吗', mentionsBot: false })
+    assert.deepEqual(group, { requests: [], replies: [], dispatched: [] })
+  })
+
+  it('sends confirmation and progress into the new thread and updates that card with the result', { timeout: 10000 }, async (t) => {
+    // Isolate workspace discovery from the local Orca installation.
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'fab-thread-test-'))
+    const win = process.platform === 'win32'
+    const cli = path.join(dir, win ? 'orca.cmd' : 'orca')
+    await writeFile(cli, win ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    const previousCli = process.env.ORCA_CLI_COMMAND
+    process.env.ORCA_CLI_COMMAND = cli
+    t.after(async () => {
+      if (previousCli === undefined) delete process.env.ORCA_CLI_COMMAND
+      else process.env.ORCA_CLI_COMMAND = previousCli
+      await rm(dir, { recursive: true, force: true })
+    })
+
+    const bot = makeBot({
+      autoFetchThreadContext: false,
+      reactionEnabled: false,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const sessions = new SessionStore()
+    const adapter = { displayName: 'Test agent', run: async () => ({ ok: true, text: '测试任务已完成' }) }
+    const pipeline = new MessagePipeline({
+      orca: { host: { has: () => false }, panels: { post: () => {} } },
+      agents: { getAdapter: () => adapter, displayNameOf: () => adapter.displayName },
+      botStore: { recordMessageReceived: () => ({}), recordTaskCompleted: () => ({}) },
+      logs: { info: () => {}, error: assert.fail },
+      sessions
+    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
+    const completed = new Promise<void>((resolve) => {
+      pipeline.attachBotManager({
+        getRuntime: () => ({ activeTasks: 0 }),
+        adjustActiveTasks: (_id: string, delta: number) => { if (delta === -1) resolve() }
+      } as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
+    })
+    type SentMessage = { path: { message_id: string }; data: { content: string; reply_in_thread?: boolean } }
+    const replies: SentMessage[] = []
+    const updates: SentMessage[] = []
+    const client = { im: { v1: { message: {
+      reply: async (message: SentMessage) => {
+        replies.push(message)
+        return { data: { message_id: `om_reply_${replies.length}` } }
+      },
+      patch: async (message: SentMessage) => { updates.push(message) }
+    } } } } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+    const msg = parseFeishuMessageEvent({
+      sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
+      message: {
+        message_id: 'om_root', chat_id: 'oc_team', chat_type: 'group',
+        content: JSON.stringify({ text: '@_user_1 请检查' }),
+        mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId } }]
+      }
+    }, bot.botOpenId)
+    assert.ok(msg)
+    await pipeline.handleIncomingMessage(bot, client, msg)
+    assert.ok(replies[0])
+    const confirm = JSON.parse(replies[0].data.content).elements.find((element: { tag: string }) => element.tag === 'action')
+    await pipeline.handleCardAction(bot, client, { ...confirm.actions[0].value, operatorOpenId: 'ou_member' })
+    await completed
+    assert.deepEqual(replies.map((r) => [r.path.message_id, r.data.reply_in_thread]), [
+      ['om_root', true], ['om_root', true]
+    ])
+    assert.equal(updates.at(-1)?.path.message_id, 'om_reply_2')
+    assert.match(updates.at(-1)?.data.content ?? '', /测试任务已完成/)
+    assert.equal(pipeline.listRecentTasks()[0]?.status, 'success')
   })
 })
 
