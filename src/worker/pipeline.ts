@@ -31,6 +31,7 @@ import {
   extractAndUploadAgentMedia,
   type UploadedReplyImage
 } from './feishu/outboundMedia'
+import type { PluginManager } from './plugins'
 import { evaluateTriggerRules, isBotAdmin, parseBuiltinCommand } from './rules/ruleEngine'
 import { makeSessionKey, type SessionStore } from './session/sessionStore'
 import type { BotStore } from './store/botStore'
@@ -149,6 +150,7 @@ export class MessagePipeline {
   private readonly sessions: SessionStore
   private readonly agents: AgentRegistry
   private readonly logs: LogStore
+  private readonly plugins?: PluginManager
   private botManager!: FeishuBotManager
   private reactionWarned = false
 
@@ -158,12 +160,14 @@ export class MessagePipeline {
     sessions: SessionStore
     agents: AgentRegistry
     logs: LogStore
+    plugins?: PluginManager
   }) {
     this.orca = params.orca
     this.botStore = params.botStore
     this.sessions = params.sessions
     this.agents = params.agents
     this.logs = params.logs
+    this.plugins = params.plugins
   }
 
   attachBotManager(manager: FeishuBotManager): void {
@@ -200,6 +204,67 @@ export class MessagePipeline {
       this.orca.panels.post('bridge.taskUpdated', { task: jsonClean(task) })
     } catch {
       // Ignore if no panel open
+    }
+  }
+
+  private makePluginHookBase(params: {
+    bot: BotConfig
+    client: Lark.Client
+    stats: ReturnType<BotStore['getStats']>
+    sessionKey: string
+    chatId: string
+    chatType: FeishuChatType
+    threadId?: string
+    senderOpenId?: string
+    messageId: string
+  }) {
+    const replyInThread = params.chatType === 'topic'
+    return {
+      bot: params.bot,
+      stats: params.stats,
+      runtime: this.botManager.getRuntime(params.bot.id),
+      sessionKey: params.sessionKey,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      threadId: params.threadId,
+      senderOpenId: params.senderOpenId,
+      messageId: params.messageId,
+      reply: async (text: string) => {
+        await sendTextReply(params.client, {
+          chatId: params.chatId,
+          replyToMessageId: params.messageId,
+          replyInThread,
+          text
+        })
+      },
+      sendMarkdownCard: async (title: string, markdown: string, footer?: string) => {
+        const cardJson = buildReplyCard({
+          title,
+          body: markdown,
+          status: 'done',
+          footer: footer ?? params.bot.name
+        })
+        await sendCardReply(params.client, {
+          chatId: params.chatId,
+          replyToMessageId: params.messageId,
+          replyInThread,
+          cardJson
+        })
+      },
+      sendCard: async (card: Record<string, unknown>) => {
+        await sendCardReply(params.client, {
+          chatId: params.chatId,
+          replyToMessageId: params.messageId,
+          replyInThread,
+          cardJson: JSON.stringify(card)
+        })
+      },
+      sendMessage: async (targetChatId: string, text: string) => {
+        await sendTextReply(params.client, {
+          chatId: targetChatId,
+          text
+        })
+      }
     }
   }
 
@@ -246,6 +311,52 @@ export class MessagePipeline {
       return
     }
 
+    // 1.5 Run pluggable inbound hooks: onMessage -> onCommand
+    let effectiveMsg = msg
+    let pluginExtraContexts: string[] = []
+    if (this.plugins) {
+      const hookBase = this.makePluginHookBase({
+        bot,
+        client,
+        stats,
+        sessionKey,
+        chatId: msg.chatId,
+        chatType: msg.chatType,
+        threadId: msg.threadId,
+        senderOpenId: msg.senderOpenId,
+        messageId: msg.messageId
+      })
+
+      const msgOutcome = await this.plugins.runMessageHooks({
+        ...hookBase,
+        text: directText,
+        messageType: msg.messageType,
+        attachmentCount: msg.attachments.length
+      })
+      if (msgOutcome.intercepted) {
+        return
+      }
+      if (msgOutcome.text !== directText) {
+        effectiveMsg = { ...effectiveMsg, cleanText: msgOutcome.text }
+      }
+      pluginExtraContexts.push(...msgOutcome.extraContexts)
+
+      const textForCmd = effectiveMsg.cleanText.trim()
+      if (textForCmd.startsWith('/')) {
+        const cmdOutcome = await this.plugins.runCommandHooks({
+          ...hookBase,
+          text: textForCmd
+        })
+        if (cmdOutcome.intercepted) {
+          return
+        }
+        if (cmdOutcome.text !== textForCmd) {
+          effectiveMsg = { ...effectiveMsg, cleanText: cmdOutcome.text }
+        }
+        pluginExtraContexts.push(...cmdOutcome.extraContexts)
+      }
+    }
+
     // 2. Check if this session was paused via /stop
     const existingSession = this.sessions.get(bot.id, sessionKey)
     if (existingSession?.paused && msg.messageType !== 'audio') {
@@ -262,7 +373,7 @@ export class MessagePipeline {
     const enriched = await enrichIncomingMessage({
       client,
       botId: bot.id,
-      msg,
+      msg: effectiveMsg,
       logs: this.logs
     })
 
@@ -285,7 +396,11 @@ export class MessagePipeline {
       return
     }
 
-    let promptText = enriched.promptText.trim()
+    const basePromptText = enriched.promptText.trim()
+    let promptText =
+      pluginExtraContexts.length > 0 && basePromptText
+        ? `${pluginExtraContexts.join('\n\n')}\n\n${basePromptText}`
+        : basePromptText
     const topicMentionOnly = !promptText && msg.chatType === 'topic' && msg.mentionedBot
     let recentChatContext: string | undefined
     if (bot.autoFetchThreadContext !== false && msg.chatType !== 'p2p' && (promptText || topicMentionOnly)) {
@@ -315,6 +430,27 @@ export class MessagePipeline {
         text: `${hint}${warnHint}`
       })
       return
+    }
+
+    if (this.plugins) {
+      const beforeOutcome = await this.plugins.runBeforePromptHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId
+        }),
+        prompt: promptText
+      })
+      if (beforeOutcome.aborted) {
+        return
+      }
+      promptText = beforeOutcome.prompt
     }
 
     await this.dispatchPrompt({
@@ -911,6 +1047,21 @@ export class MessagePipeline {
     client: Lark.Client,
     payload: CardActionPayload
   ): Promise<CardActionResponse> {
+    if (this.plugins && payload.action && !payload.action.startsWith('fab_') && payload.action !== 'approve' && payload.action !== 'reject') {
+      const pluginRes = await this.plugins.runCardActionHooks({
+        bot,
+        actionValue: payload as unknown as Record<string, unknown>,
+        operatorOpenId: payload.operatorOpenId,
+        openMessageId: payload.openMessageId,
+        sendMessage: async (targetChatId, text) => {
+          await sendTextReply(client, { chatId: targetChatId, text })
+        }
+      })
+      if (pluginRes.handled) {
+        return pluginRes.toast ? { toast: { type: 'info', content: pluginRes.toast } } : {}
+      }
+    }
+
     if (payload.action === 'fab_stop_task') {
       const stopped = this.cancelChatActivity(bot.id, payload.sessionKey)
       return {
@@ -1394,6 +1545,34 @@ export class MessagePipeline {
         }
       }
 
+      // Outbound hook 1: afterReply (rewrite / redact / attach extra messages / suppress)
+      const outboundHookBase = this.plugins
+        ? this.makePluginHookBase({
+            bot: params.bot,
+            client: params.client,
+            stats,
+            sessionKey: params.sessionKey,
+            chatId: params.chatId,
+            chatType: params.chatType,
+            threadId: params.threadId,
+            senderOpenId: params.senderOpenId,
+            messageId: params.replyToMessageId ?? ''
+          })
+        : null
+
+      let suppressDefaultReply = false
+      if (this.plugins && outboundHookBase) {
+        const afterOutcome = await this.plugins.runAfterReplyHooks({
+          ...outboundHookBase,
+          prompt: params.prompt,
+          replyText: rawReplyText,
+          ok: result.ok,
+          durationMs
+        })
+        rawReplyText = afterOutcome.replyText
+        suppressDefaultReply = afterOutcome.suppressed
+      }
+
       // Only AI-generated, topic-specific quick replies are shown. No generic
       // fallback: if the model emitted no <followups> tag, no bubbles appear.
       const suggestions = result.ok ? parsedReply.suggestions : []
@@ -1412,7 +1591,9 @@ export class MessagePipeline {
       const footer = `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`
       let finalMessageId: string | undefined
 
-      if (streamingCard) {
+      if (suppressDefaultReply) {
+        // Plugin suppressed the default reply (e.g. sent its own custom card)
+      } else if (streamingCard) {
         finalMessageId = await streamingCard.finalize({
           title: result.ok ? params.bot.name : `${params.bot.name} · Error`,
           body: rawReplyText,
@@ -1464,6 +1645,26 @@ export class MessagePipeline {
       // Native follow-up bubbles work for text/post/card messages in P2P chats.
       if (result.ok && params.chatType === 'p2p' && suggestions.length > 0) {
         void pushFeishuFollowUps(params.client, finalMessageId, suggestions)
+      }
+
+      // Outbound hook 2: afterSend & onError
+      if (this.plugins && outboundHookBase) {
+        void this.plugins.runAfterSendHooks({
+          ...outboundHookBase,
+          prompt: params.prompt,
+          replyText: rawReplyText,
+          ok: result.ok,
+          durationMs,
+          sentMessageId: finalMessageId
+        })
+        if (!result.ok) {
+          void this.plugins.runErrorHooks({
+            ...outboundHookBase,
+            prompt: params.prompt,
+            error: result.error || 'Unknown error',
+            durationMs
+          })
+        }
       }
 
       if (result.ok) {

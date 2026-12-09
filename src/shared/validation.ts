@@ -3,6 +3,7 @@ import {
   MAX_TASK_TIMEOUT_SEC,
   MIN_TASK_TIMEOUT_SEC,
   type BotCreateInput,
+  type BotPluginSetting,
   type BotTriggerRules,
   type BotUpdateInput,
   type FeishuDomain,
@@ -160,6 +161,24 @@ function parsePartialTriggers(val: unknown): Partial<BotTriggerRules> | undefine
   return out
 }
 
+function parsePluginSettings(raw: unknown): Record<string, BotPluginSetting> | undefined {
+  if (raw === undefined) return undefined
+  if (!isRecord(raw)) {
+    throw new ValidationError('Field "plugins" must be an object.')
+  }
+  const out: Record<string, BotPluginSetting> = {}
+  for (const [pluginId, val] of Object.entries(raw)) {
+    if (!pluginId || pluginId.length > 80) continue
+    if (!isRecord(val)) {
+      throw new ValidationError(`Plugin setting "${pluginId}" must be an object.`)
+    }
+    const enabled = Boolean(val.enabled)
+    const config = isRecord(val.config) ? { ...val.config } : undefined
+    out[pluginId] = config ? { enabled, config } : { enabled }
+  }
+  return out
+}
+
 export function validateBotCreateInput(raw: unknown): BotCreateInput {
   if (!isRecord(raw)) {
     throw new ValidationError('Bot create payload must be an object.')
@@ -194,6 +213,7 @@ export function validateBotCreateInput(raw: unknown): BotCreateInput {
     autoFetchThreadContext: parseBoolean(raw.autoFetchThreadContext, 'autoFetchThreadContext'),
     chatContextMessageLimit: parseChatContextMessageLimit(raw.chatContextMessageLimit),
     autoArtifactOnLongReply: parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply'),
+    plugins: parsePluginSettings(raw.plugins),
     replyStyle: parseReplyStyle(raw.replyStyle),
     safetyMode: parseSafetyMode(raw.safetyMode),
     timeoutSec: parseNumberRange(
@@ -255,6 +275,9 @@ export function validateBotUpdateInput(raw: unknown): BotUpdateInput {
   }
   if (raw.autoArtifactOnLongReply !== undefined) {
     out.autoArtifactOnLongReply = parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply')
+  }
+  if (raw.plugins !== undefined) {
+    out.plugins = parsePluginSettings(raw.plugins)
   }
   if (raw.replyStyle !== undefined) out.replyStyle = parseReplyStyle(raw.replyStyle)
   if (raw.safetyMode !== undefined) out.safetyMode = parseSafetyMode(raw.safetyMode)

@@ -75,6 +75,8 @@ export interface BotConfig {
   chatContextMessageLimit?: number
   /** Automatically publish long replies as an Orca Artifact link. */
   autoArtifactOnLongReply: boolean
+  /** Per-bot plugin enablement and configuration, keyed by plugin id. */
+  plugins?: Record<string, BotPluginSetting>
   replyStyle: ReplyStyle
   safetyMode: SafetyMode
   /** Max single task duration in seconds (10..600). */
@@ -145,6 +147,7 @@ export interface BotCreateInput {
   autoFetchThreadContext?: boolean
   chatContextMessageLimit?: number
   autoArtifactOnLongReply?: boolean
+  plugins?: Record<string, BotPluginSetting>
   replyStyle?: ReplyStyle
   safetyMode?: SafetyMode
   timeoutSec?: number
@@ -179,6 +182,7 @@ export interface BotUpdateInput {
   autoFetchThreadContext?: boolean
   chatContextMessageLimit?: number
   autoArtifactOnLongReply?: boolean
+  plugins?: Record<string, BotPluginSetting>
   replyStyle?: ReplyStyle
   safetyMode?: SafetyMode
   timeoutSec?: number
@@ -364,9 +368,77 @@ export interface OrcaAgentStatusChangedEvent {
   sessionId?: string
 }
 
+export type BridgePluginCategory = 'command' | 'context' | 'postprocess' | 'event'
+
+export type BridgePluginHookName =
+  | 'onMessage'
+  | 'onCommand'
+  | 'beforePrompt'
+  | 'afterReply'
+  | 'afterSend'
+  | 'onCardAction'
+  | 'onError'
+  | 'onEvent'
+
+export interface BridgePluginConfigField {
+  key: string
+  label: string
+  labelEn?: string
+  type:
+    | 'boolean'
+    | 'string'
+    | 'password'
+    | 'number'
+    | 'select'
+    | 'textarea'
+    | 'tags'
+    | 'kv'
+    | 'notice'
+    | 'divider'
+  description?: string
+  descriptionEn?: string
+  placeholder?: string
+  defaultValue?: boolean | string | number | string[] | Record<string, string>
+  min?: number
+  max?: number
+  options?: Array<{ value: string; label: string; labelEn?: string }>
+}
+
+export interface BridgePluginLocalePack {
+  name?: string
+  description?: string
+  fields?: Record<string, { label?: string; description?: string; placeholder?: string }>
+}
+
+export interface BridgePluginMeta {
+  id: string
+  name: string
+  nameEn?: string
+  version: string
+  author: string
+  description: string
+  descriptionEn?: string
+  /** Optional multi-language packs keyed by locale code (e.g. 'zh', 'en', 'ja'). */
+  i18n?: Record<string, BridgePluginLocalePack>
+  category: BridgePluginCategory
+  builtin: boolean
+  /** Absolute file path for external plugins installed under ~/.feishu-agent-bridge/plugins/. */
+  sourcePath?: string
+  defaultEnabled: boolean
+  commands?: string[]
+  hooks: BridgePluginHookName[]
+  configSchema: BridgePluginConfigField[]
+}
+
+export interface BotPluginSetting {
+  enabled: boolean
+  config?: Record<string, unknown>
+}
+
 export interface BridgeSnapshot {
   bots: BotView[]
   agents: AgentInfo[]
+  plugins: BridgePluginMeta[]
   capabilities: HostCapabilitiesReport
   environments: OrcaEnvironmentOption[]
   defaultWorkspaceId: string

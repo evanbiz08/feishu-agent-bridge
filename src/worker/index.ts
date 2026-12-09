@@ -19,6 +19,7 @@ import { FeishuBotManager } from './feishu/botManager'
 import { QrOnboardingManager } from './feishu/qrOnboarding'
 import { testFeishuConnection } from './feishu/testConnection'
 import { MessagePipeline } from './pipeline'
+import { createPluginManager } from './plugins'
 import { SessionStore } from './session/sessionStore'
 import { BotStore } from './store/botStore'
 import {
@@ -40,6 +41,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const botStore = new BotStore(orca, logs)
   const sessionStore = new SessionStore(orca)
   const agentRegistry = new AgentRegistry()
+  const pluginManager = createPluginManager(logs)
   const qrOnboarding = new QrOnboardingManager(logs, (evt) => {
     try {
       orca.panels.post('bridge.qrAuthUpdate', jsonClean(evt))
@@ -49,14 +51,20 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   })
   let capabilities: HostCapabilitiesReport = await probeHostCapabilities(orca)
 
-  await Promise.all([botStore.load(), sessionStore.load(), agentRegistry.detectAll()])
+  await Promise.all([
+    botStore.load(),
+    sessionStore.load(),
+    agentRegistry.detectAll(),
+    pluginManager.loadExternalPlugins()
+  ])
 
   const pipeline = new MessagePipeline({
     orca,
     botStore,
     sessions: sessionStore,
     agents: agentRegistry,
-    logs
+    logs,
+    plugins: pluginManager
   })
 
   const syncStatusBar = async (): Promise<void> => {
@@ -148,6 +156,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return jsonClean({
       bots: botStore.listConfigs().map((c) => toBotView(c.id)),
       agents: agentRegistry.listCached(),
+      plugins: pluginManager.listMeta(),
       capabilities,
       environments,
       defaultWorkspaceId,
@@ -384,6 +393,41 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         : undefined
     logs.clear(botId)
     return { ok: true as const }
+  })
+
+  orca.panels.handle('plugins.import', async (raw) => {
+    const input = (raw ?? {}) as { sourcePath?: string; fileName?: string; code?: string }
+    const plugin = await pluginManager.importPlugin(input)
+    const plugins = jsonClean(pluginManager.listMeta())
+    try {
+      orca.panels.post('bridge.pluginsUpdated', { plugins })
+    } catch {
+      // No open panel
+    }
+    return { plugin: jsonClean(plugin), plugins }
+  })
+
+  orca.panels.handle('plugins.reload', async () => {
+    const { errors } = await pluginManager.loadExternalPlugins()
+    const plugins = jsonClean(pluginManager.listMeta())
+    try {
+      orca.panels.post('bridge.pluginsUpdated', { plugins })
+    } catch {
+      // No open panel
+    }
+    return { plugins, errors }
+  })
+
+  orca.panels.handle('plugins.remove', async (raw) => {
+    const { id } = validateIdInput(raw)
+    await pluginManager.removePlugin(id)
+    const plugins = jsonClean(pluginManager.listMeta())
+    try {
+      orca.panels.post('bridge.pluginsUpdated', { plugins })
+    } catch {
+      // No open panel
+    }
+    return { plugins }
   })
 
   orca.commands.register('feishu.status', () => {

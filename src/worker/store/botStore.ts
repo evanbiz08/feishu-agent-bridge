@@ -401,6 +401,7 @@ export class BotStore {
       autoFetchThreadContext: input.autoFetchThreadContext ?? true,
       chatContextMessageLimit: input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
+      ...(input.plugins ? { plugins: input.plugins } : {}),
       replyStyle: input.replyStyle ?? 'stream',
       safetyMode: input.safetyMode ?? 'confirm',
       timeoutSec: input.timeoutSec ?? DEFAULT_TASK_TIMEOUT_SEC,
@@ -464,6 +465,7 @@ export class BotStore {
         input.autoArtifactOnLongReply !== undefined
           ? input.autoArtifactOnLongReply
           : (existing.autoArtifactOnLongReply ?? true),
+      plugins: input.plugins !== undefined ? input.plugins : existing.plugins,
       replyStyle: input.replyStyle ?? existing.replyStyle,
       safetyMode: input.safetyMode ?? existing.safetyMode,
       timeoutSec: input.timeoutSec ?? existing.timeoutSec,

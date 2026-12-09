@@ -2,6 +2,19 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.4.0] - 2026-12-09
+
+### Added
+- **Plugin System & Plugins Tab**: added a pluggable extension architecture with per-bot enablement and schema-driven UI components (`boolean`, `string`, `password`, `number`, `select`, `textarea`, `tags`, `kv`, `notice`, `divider`) plus multi-language `meta.i18n` support.
+- **Full Inbound / Outbound / Interactive Hooks**: exposed `onMessage`, `onCommand`, `beforePrompt`, `afterReply`, `afterSend`, `onCardAction`, `onError`, and `onEvent` along with `ctx.reply`, `ctx.sendMarkdownCard`, `ctx.sendCard`, `ctx.sendMessage`, `ctx.storage`, `ctx.exec`, and `ctx.locale`.
+- **External Plugin Import & Built-in Docs**: install/reload/uninstall `.mjs` plugins under `~/.feishu-agent-bridge/plugins/` directly from the panel, and view/copy the bilingual Plugin SDK Markdown docs (`docs/PLUGIN_API.md`).
+- **4 Built-in Plugins**: `slash-git` (`/git`), `slash-usage` (`/usage`, `/stats`), `slash-custom` (custom `=>` intercept / `->` passthrough rules), and `reply-redactor` (`afterReply` secret redaction).
+
+### Fixed
+- Merged #5: Linux local agent detection (clean child process IPC env vars and avoid matching Electron main binary).
+- Merged #6: Preserve thread context when @mentioning the bot with no extra text inside a Feishu topic.
+- Clipboard copy fallback (`document.execCommand('copy')`) for sandboxed webview panels.
+
 ## [0.3.5] - 2026-12-05
 
 ### Added

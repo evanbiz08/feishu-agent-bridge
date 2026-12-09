@@ -5,6 +5,7 @@ import type {
   BotStats,
   BotUpdateInput,
   BotView,
+  BridgePluginMeta,
   BridgeSnapshot,
   LogEntry,
   QrAuthStartInput,
@@ -23,6 +24,7 @@ export type {
   BotStats,
   BotUpdateInput,
   BotView,
+  BridgePluginMeta,
   BridgeSnapshot,
   LogEntry,
   QrAuthStartInput,
@@ -96,6 +98,18 @@ declare module 'orca' {
       input: { botId?: string }
       output: { ok: true }
     }
+    'plugins.import': {
+      input: { sourcePath?: string; fileName?: string; code?: string }
+      output: { plugin: BridgePluginMeta; plugins: BridgePluginMeta[] }
+    }
+    'plugins.reload': {
+      input: undefined
+      output: { plugins: BridgePluginMeta[]; errors: string[] }
+    }
+    'plugins.remove': {
+      input: { id: string }
+      output: { plugins: BridgePluginMeta[] }
+    }
   }
 
   interface PluginPanelEvents {
@@ -106,6 +120,7 @@ declare module 'orca' {
     'bridge.sessionsUpdated': { botId: string; sessions: SessionRecord[] }
     'bridge.log': { entry: LogEntry }
     'bridge.agentsUpdated': { agents: AgentInfo[] }
+    'bridge.pluginsUpdated': { plugins: BridgePluginMeta[] }
     'bridge.qrAuthUpdate': QrAuthUpdateEvent
   }
 }

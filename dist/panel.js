@@ -495,6 +495,7 @@ var zh = {
   tabOverview: "\u6982\u89C8",
   tabRules: "\u89C4\u5219",
   tabAgent: "Agent \u4E0E\u89E6\u53D1",
+  tabPlugins: "\u63D2\u4EF6",
   tabSessions: "\u4F1A\u8BDD\u8BB0\u5F55",
   tabLogs: "\u65E5\u5FD7",
   save: "\u4FDD\u5B58\u66F4\u6539",
@@ -572,6 +573,17 @@ var zh = {
   followWorkspaceAgentHint: "\u7559\u7A7A\u5219\u590D\u7528\u5DE5\u4F5C\u533A\u521B\u5EFA\u65F6\u7684 Agent\uFF1B\u663E\u5F0F\u9009\u62E9\u4F1A\u8986\u76D6\u5DE5\u4F5C\u533A\u9ED8\u8BA4 Agent\u3002",
   unsavedChanges: "\u6709\u672A\u4FDD\u5B58\u66F4\u6539",
   discard: "\u653E\u5F03",
+  pluginsSectionTitle: "\u53EF\u63D2\u62D4\u6269\u5C55",
+  pluginsSectionHint: "\u6309\u5F53\u524D\u673A\u5668\u4EBA\u72EC\u7ACB\u5F00\u5173\u4E0E\u914D\u7F6E\uFF0C\u652F\u6301\u6765\u6D88\u606F\u4E0E\u56DE\u590D\u5168\u94FE\u8DEF\u94A9\u5B50\u3002",
+  pluginsEmpty: "\u6682\u65E0\u5DF2\u6CE8\u518C\u63D2\u4EF6\u3002",
+  pluginBuiltin: "\u5185\u7F6E",
+  pluginCommunity: "\u6269\u5C55",
+  pluginCatCommand: "\u659C\u6760\u547D\u4EE4",
+  pluginCatContext: "\u4E0A\u4E0B\u6587",
+  pluginCatPostprocess: "\u540E\u5904\u7406",
+  pluginCatEvent: "\u4E8B\u4EF6",
+  pluginCommandsLabel: "\u547D\u4EE4",
+  pluginHooksLabel: "\u94A9\u5B50",
   configChanged: "\u673A\u5668\u4EBA\u914D\u7F6E\u5DF2\u5728\u522B\u5904\u66F4\u65B0\u3002\u8BF7\u5148\u5907\u4EFD\u4F60\u7684\u4FEE\u6539\uFF0C\u518D\u653E\u5F03\u5F53\u524D\u8349\u7A3F\u4EE5\u52A0\u8F7D\u6700\u65B0\u914D\u7F6E\u3002",
   botEnabled: "\u542F\u7528\u673A\u5668\u4EBA",
   switchBotTitle: "\u6709\u672A\u4FDD\u5B58\u7684\u66F4\u6539",
@@ -699,6 +711,7 @@ var en = {
   tabOverview: "Overview",
   tabRules: "Rules",
   tabAgent: "Agent & Triggers",
+  tabPlugins: "Plugins",
   tabSessions: "Sessions",
   tabLogs: "Logs",
   save: "Save Changes",
@@ -776,6 +789,17 @@ var en = {
   followWorkspaceAgentHint: "Empty reuses the workspace creation-time agent; an explicit pick overrides it.",
   unsavedChanges: "Unsaved changes",
   discard: "Discard",
+  pluginsSectionTitle: "Pluggable Extensions",
+  pluginsSectionHint: "Per-bot extensions with inbound, outbound, and card-action hooks.",
+  pluginsEmpty: "No plugins registered.",
+  pluginBuiltin: "Built-in",
+  pluginCommunity: "Extension",
+  pluginCatCommand: "Slash Command",
+  pluginCatContext: "Context",
+  pluginCatPostprocess: "Post-process",
+  pluginCatEvent: "Event",
+  pluginCommandsLabel: "Commands",
+  pluginHooksLabel: "Hooks",
   configChanged: "This bot was updated elsewhere. Copy your changes before discarding the draft to load the latest settings.",
   botEnabled: "Enable bot",
   switchBotTitle: "Unsaved changes",
@@ -1742,6 +1766,788 @@ function BotListScroll({ children, label }) {
 }
 __name(BotListScroll, "BotListScroll");
 
+// src/panel/pluginDocs.ts
+var PLUGIN_STARTER_TEMPLATE = `export default {
+  meta: {
+    id: 'my-custom-plugin',
+    name: '\u81EA\u5B9A\u4E49\u793A\u4F8B\u63D2\u4EF6',
+    version: '1.0.0',
+    author: 'Community',
+    description: '\u6F14\u793A\u659C\u6760\u547D\u4EE4\u62E6\u622A\u3001\u6D88\u606F\u589E\u5F3A\u3001\u5361\u7247\u53D1\u9001\u4E0E\u6301\u4E45\u5316\u5B58\u50A8\u3002',
+    category: 'command',
+    defaultEnabled: true,
+    commands: ['hello'],
+    configSchema: [
+      {
+        key: 'tip',
+        label: '\u8BF4\u660E\uFF1A\u63D2\u4EF6\u652F\u6301\u6765\u6D88\u606F\u3001\u56DE\u590D\u6D88\u606F\u3001\u5361\u7247\u70B9\u51FB\u4E0E\u62A5\u9519\u5168\u94FE\u8DEF\u94A9\u5B50\u3002',
+        type: 'notice'
+      },
+      {
+        key: 'greeting',
+        label: '\u6253\u62DB\u547C\u524D\u7F00',
+        type: 'string',
+        defaultValue: '\u4F60\u597D'
+      },
+      {
+        key: 'intercept',
+        label: '\u76F4\u63A5\u56DE\u590D\u5E76\u62E6\u622A\uFF08\u4E0D\u4EA4\u7ED9 Agent\uFF09',
+        type: 'boolean',
+        defaultValue: true
+      }
+    ]
+  },
+
+  async onCommand(ctx) {
+    if (ctx.command !== 'hello') return { action: 'pass' }
+    const count = ((await ctx.storage.get('count')) || 0) + 1
+    await ctx.storage.set('count', count)
+
+    const prefix = String(ctx.config.greeting || '\u4F60\u597D')
+    if (ctx.config.intercept) {
+      await ctx.sendMarkdownCard('\u{1F44B} Hello Plugin', \`**\${prefix}\uFF0C\${ctx.args || '\u4E16\u754C'}\uFF01**\\n\\n\u7D2F\u8BA1\u89E6\u53D1\u6B21\u6570\uFF1A\${count}\`)
+      return { action: 'handled' }
+    }
+    return {
+      action: 'continue',
+      reply: '\u5DF2\u89E6\u53D1 /hello\uFF0C\u6B63\u5728\u4EA4\u7ED9 Agent \u5904\u7406\u2026',
+      modifiedText: ctx.args || '\u8BF7\u6253\u4E2A\u62DB\u547C',
+      extraContext: \`[\u63D2\u4EF6\u4E0A\u4E0B\u6587] \u7528\u6237\u504F\u597D\u524D\u7F00\uFF1A\${prefix}\uFF08\u7B2C \${count} \u6B21\u8C03\u7528\uFF09\`
+    }
+  }
+}
+`;
+var PLUGIN_STARTER_TEMPLATE_EN = `export default {
+  meta: {
+    id: 'my-custom-plugin',
+    name: 'My Custom Plugin',
+    version: '1.0.0',
+    author: 'Community',
+    description: 'Demonstrates slash command interception, Markdown cards, and storage.',
+    category: 'command',
+    defaultEnabled: true,
+    commands: ['hello'],
+    i18n: {
+      zh: {
+        name: '\u81EA\u5B9A\u4E49\u793A\u4F8B\u63D2\u4EF6',
+        description: '\u6F14\u793A\u659C\u6760\u547D\u4EE4\u62E6\u622A\u3001Markdown \u5361\u7247\u4E0E\u6301\u4E45\u5316\u5B58\u50A8\u3002',
+        fields: {
+          greeting: { label: '\u6253\u62DB\u547C\u524D\u7F00' },
+          intercept: { label: '\u76F4\u63A5\u56DE\u590D\u5E76\u62E6\u622A\uFF08\u4E0D\u4EA4\u7ED9 Agent\uFF09' }
+        }
+      }
+    },
+    configSchema: [
+      {
+        key: 'greeting',
+        label: 'Greeting Prefix',
+        type: 'string',
+        defaultValue: 'Hello'
+      },
+      {
+        key: 'intercept',
+        label: 'Reply & intercept (skip Agent)',
+        type: 'boolean',
+        defaultValue: true
+      }
+    ]
+  },
+
+  async onCommand(ctx) {
+    if (ctx.command !== 'hello') return { action: 'pass' }
+    const count = ((await ctx.storage.get('count')) || 0) + 1
+    await ctx.storage.set('count', count)
+
+    const prefix = String(ctx.config.greeting || 'Hello')
+    if (ctx.config.intercept) {
+      await ctx.sendMarkdownCard('\u{1F44B} Hello Plugin', \`**\${prefix}, \${ctx.args || 'World'}!**\\n\\nTotal calls: \${count}\`)
+      return { action: 'handled' }
+    }
+    return {
+      action: 'continue',
+      reply: 'Triggered /hello, forwarding to Agent\u2026',
+      modifiedText: ctx.args || 'Say hello',
+      extraContext: \`[Plugin Context] Preferred greeting: \${prefix} (call #\${count})\`
+    }
+  }
+}
+`;
+var PLUGIN_API_DOC_MD_EN = `# Plugin SDK Documentation
+
+External plugins are single ESM files stored in:
+\`~/.feishu-agent-bridge/plugins/<name>.mjs\`
+
+## 1. Inbound Hooks (Feishu -> Agent)
+- **onMessage(ctx)**: Runs on every accepted Feishu message (earliest entry)
+  - Extra fields: \`rawText\`, \`messageType\`, \`attachmentCount\`
+  - Return: \`{ action: 'handled', reply?, card? }\` | \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\` | \`{ action: 'pass' }\`
+- **onCommand(ctx)**: Runs on \`/cmd\` slash commands
+  - Extra fields: \`command\`, \`args\`, \`rawText\`; same return contract as \`onMessage\`
+- **beforePrompt(ctx)**: Runs right before dispatching to Orca Agent
+  - Extra fields: \`prompt\`
+  - Return: \`{ prompt?, extraContext?, abort?, reply?, card? }\`
+
+## 2. Outbound Hooks (Agent -> Feishu)
+- **afterReply(ctx)**: Runs after Agent finishes, before sending to Feishu (redaction / rewrite / custom card)
+  - Extra fields: \`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`
+  - Return: \`{ replyText?, suppress?, extraReply?, extraCard? }\`
+- **afterSend(ctx)**: Runs after the reply is delivered to Feishu (archival / metrics)
+  - Extra fields: \`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`, \`sentMessageId\`
+
+## 3. Interactive & Lifecycle Hooks
+- **onCardAction(ctx)**: Feishu interactive card button callback
+  - Fields: \`actionValue\`, \`operatorOpenId\`, \`openMessageId\`, \`storage\`, \`sendMessage\`
+  - Return: \`{ handled: true, toast?: 'Message' }\`
+- **onError(ctx)**: Runs when an Agent task fails (alerts / diagnostics)
+
+## 4. Context APIs (ctx)
+- \`ctx.locale\`: Active locale (\`'zh' | 'en'\`) for localized replies
+- \`await ctx.reply(text)\`: Reply with plain text
+- \`await ctx.sendMarkdownCard(title, md, footer?)\`: Send a Feishu Markdown card
+- \`await ctx.sendCard(cardJson)\`: Send a raw Feishu interactive card JSON
+- \`await ctx.sendMessage(chatId, text)\`: Send a message to any chat_id
+- \`await ctx.storage.get / set / delete\`: Scoped JSON key-value persistence
+- \`await ctx.exec(cmd, args, { cwd?, timeoutMs? })\`: Cross-platform CLI runner
+- \`ctx.log('info' | 'warn' | 'error', msg)\`: Write to the Logs tab
+
+## 5. UI Components (configSchema) & i18n
+- Types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`textarea\`, \`tags\`, \`kv\`, \`notice\`, \`divider\`
+- Multi-language: use \`meta.i18n[locale]\` (\`{ name, description, fields: { [key]: { label, description, placeholder } } }\`) or \`nameEn\` / \`labelEn\`.
+
+## 6. Minimal Example
+\`\`\`js
+export default {
+  meta: { id: 'demo', name: 'Demo', version: '1.0.0', hooks: ['onCommand'], configSchema: [] },
+  async onCommand(ctx) {
+    if (ctx.command !== 'hi') return { action: 'pass' }
+    await ctx.sendMarkdownCard('Hi', 'Args: ' + (ctx.args || 'none'))
+    return { action: 'handled' }
+  }
+}
+\`\`\``;
+var PLUGIN_API_DOC_MD = `# \u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863 (Plugin SDK)
+
+\u5916\u90E8\u63D2\u4EF6\u4E3A\u5355\u4E2A ESM \u6587\u4EF6\uFF0C\u5B58\u653E\u4E8E\uFF1A
+\`~/.feishu-agent-bridge/plugins/<name>.mjs\`
+
+## \u4E00\u3001\u6765\u6D88\u606F\u94FE\u8DEF\uFF08Inbound\uFF09
+- **onMessage(ctx)**\uFF1A\u6536\u5230\u4EFB\u610F\u901A\u8FC7\u89C4\u5219\u7684\u6D88\u606F\uFF08\u6700\u65E9\u5165\u53E3\uFF09
+  - \u989D\u5916\u5B57\u6BB5\uFF1A\`rawText\`, \`messageType\`, \`attachmentCount\`
+  - \u8FD4\u56DE\uFF1A\`{ action: 'handled', reply?, card? }\` | \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\` | \`{ action: 'pass' }\`
+- **onCommand(ctx)**\uFF1A\u6536\u5230 \`/cmd\` \u659C\u6760\u547D\u4EE4\u65F6\u89E6\u53D1
+  - \u989D\u5916\u5B57\u6BB5\uFF1A\`command\`, \`args\`, \`rawText\`\uFF0C\u8FD4\u56DE\u503C\u540C \`onMessage\`
+- **beforePrompt(ctx)**\uFF1A\u53D1\u7ED9 Orca Agent \u524D\u89E6\u53D1
+  - \u989D\u5916\u5B57\u6BB5\uFF1A\`prompt\`
+  - \u8FD4\u56DE\uFF1A\`{ prompt?, extraContext?, abort?, reply?, card? }\`
+
+## \u4E8C\u3001\u56DE\u590D\u6D88\u606F\u94FE\u8DEF\uFF08Outbound\uFF09
+- **afterReply(ctx)**\uFF1AAgent \u5B8C\u6210\u540E\u3001\u56DE\u53D1\u98DE\u4E66\u524D\u89E6\u53D1\uFF08\u8131\u654F / \u6539\u5199 / \u66FF\u4EE3\u53D1\u9001\uFF09
+  - \u989D\u5916\u5B57\u6BB5\uFF1A\`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`
+  - \u8FD4\u56DE\uFF1A\`{ replyText?, suppress?, extraReply?, extraCard? }\`
+- **afterSend(ctx)**\uFF1A\u56DE\u590D\u9001\u8FBE\u98DE\u4E66\u540E\u89E6\u53D1\uFF08\u5F52\u6863 / \u57CB\u70B9\uFF09
+  - \u989D\u5916\u5B57\u6BB5\uFF1A\`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`, \`sentMessageId\`
+
+## \u4E09\u3001\u4EA4\u4E92\u4E0E\u751F\u547D\u5468\u671F\uFF08Interactive & Lifecycle\uFF09
+- **onCardAction(ctx)**\uFF1A\u98DE\u4E66\u4EA4\u4E92\u5361\u7247\u6309\u94AE\u70B9\u51FB\u56DE\u8C03
+  - \u5B57\u6BB5\uFF1A\`actionValue\`, \`operatorOpenId\`, \`openMessageId\`, \`storage\`, \`sendMessage\`
+  - \u8FD4\u56DE\uFF1A\`{ handled: true, toast?: '\u63D0\u793A\u6587\u6848' }\`
+- **onError(ctx)**\uFF1AAgent \u4EFB\u52A1\u6267\u884C\u62A5\u9519\u65F6\u89E6\u53D1\uFF08\u544A\u8B66 / \u8BCA\u65AD\uFF09
+  - \u989D\u5916\u5B57\u6BB5\uFF1A\`prompt\`, \`error\`, \`durationMs\`
+
+## \u56DB\u3001\u4E0A\u4E0B\u6587\u80FD\u529B API\uFF08ctx\uFF09
+- \`await ctx.reply(text)\`\uFF1A\u56DE\u590D\u6587\u672C\u5230\u5F53\u524D\u4F1A\u8BDD/\u8BDD\u9898
+- \`await ctx.sendMarkdownCard(title, md, footer?)\`\uFF1A\u4E00\u952E\u53D1\u6807\u51C6\u98DE\u4E66 Markdown \u5361\u7247
+- \`await ctx.sendCard(cardJson)\`\uFF1A\u53D1\u9001\u81EA\u5B9A\u4E49\u98DE\u4E66\u4EA4\u4E92\u5361\u7247
+- \`await ctx.sendMessage(chatId, text)\`\uFF1A\u4E3B\u52A8\u5411\u4EFB\u610F\u7FA4/\u79C1\u804A\u53D1\u6D88\u606F
+- \`await ctx.storage.get / set / delete\`\uFF1A\u63D2\u4EF6\u4E13\u5C5E JSON \u6301\u4E45\u5316\u5B58\u50A8
+- \`await ctx.exec(cmd, args, { cwd?, timeoutMs? })\`\uFF1A\u8DE8\u5E73\u53F0\u6267\u884C\u672C\u673A\u547D\u4EE4\uFF08\u652F\u6301 Windows/macOS\uFF09
+- \`ctx.log('info' | 'warn' | 'error', msg)\`\uFF1A\u5199\u5165\u65E5\u5FD7\u9762\u677F
+
+## \u4E94\u3001\u9762\u677F\u5185\u7F6E UI \u7EC4\u4EF6\uFF08configSchema\uFF09
+- \`boolean\`\uFF1A\u5F00\u5173\u52FE\u9009\u884C
+- \`string\` / \`password\`\uFF1A\u5355\u884C\u6587\u672C / \u5BC6\u7801\u63A9\u7801\u8F93\u5165
+- \`number\`\uFF1A\u6570\u5B57\u8F93\u5165\uFF08\u652F\u6301 \`min\` / \`max\`\uFF09
+- \`select\`\uFF1A\u4E0B\u62C9\u9009\u62E9\uFF08\`options: [{ value, label }]\`\uFF09
+- \`textarea\`\uFF1A\u591A\u884C\u6587\u672C / \u89C4\u5219\u7F16\u8F91\u5668
+- \`tags\`\uFF1A\u6807\u7B7E\u5217\u8868\uFF08\u5B58\u4E3A \`string[]\`\uFF09
+- \`kv\`\uFF1A\u952E\u503C\u5BF9\u6620\u5C04\uFF08\u6BCF\u884C \`key=value\`\uFF0C\u5B58\u4E3A \`Record<string, string>\`\uFF09
+- \`notice\` / \`divider\`\uFF1A\u53EA\u8BFB\u63D0\u793A\u6761 / \u5206\u7EC4\u6807\u9898
+
+## \u516D\u3001\u6700\u5C0F\u793A\u4F8B
+\`\`\`js
+export default {
+  meta: { id: 'demo', name: '\u793A\u4F8B', version: '1.0.0', hooks: ['onCommand'], configSchema: [] },
+  async onCommand(ctx) {
+    if (ctx.command !== 'hi') return { action: 'pass' }
+    await ctx.sendMarkdownCard('Hi', '\u6536\u5230\u53C2\u6570\uFF1A' + (ctx.args || '\u65E0'))
+    return { action: 'handled' }
+  }
+}
+\`\`\``;
+
+// src/panel/components/PluginsTab.tsx
+function categoryLabel(cat, t3) {
+  switch (cat) {
+    case "command":
+      return t3.pluginCatCommand;
+    case "context":
+      return t3.pluginCatContext;
+    case "postprocess":
+      return t3.pluginCatPostprocess;
+    default:
+      return t3.pluginCatEvent;
+  }
+}
+__name(categoryLabel, "categoryLabel");
+function PluginsTab({
+  plugins,
+  settings,
+  onChange,
+  onPluginsChanged,
+  onOpenDocs,
+  onOpenImport,
+  notify,
+  locale,
+  t: t3
+}) {
+  const isEn = locale === "en";
+  const [busy, setBusy] = d2(false);
+  const getEnabled = /* @__PURE__ */ __name((p3) => {
+    const s3 = settings[p3.id];
+    return s3 !== void 0 ? Boolean(s3.enabled) : p3.defaultEnabled;
+  }, "getEnabled");
+  const getFieldValue = /* @__PURE__ */ __name((p3, field) => {
+    const raw = settings[p3.id]?.config?.[field.key];
+    if (raw !== void 0) return raw;
+    return field.defaultValue ?? "";
+  }, "getFieldValue");
+  const togglePlugin = /* @__PURE__ */ __name((p3) => {
+    const current = settings[p3.id];
+    onChange({
+      ...settings,
+      [p3.id]: {
+        enabled: !getEnabled(p3),
+        ...current?.config ? { config: current.config } : {}
+      }
+    });
+  }, "togglePlugin");
+  const updateField = /* @__PURE__ */ __name((p3, key, value) => {
+    const current = settings[p3.id];
+    onChange({
+      ...settings,
+      [p3.id]: {
+        enabled: getEnabled(p3),
+        config: {
+          ...current?.config ?? {},
+          [key]: value
+        }
+      }
+    });
+  }, "updateField");
+  const handleReload = /* @__PURE__ */ __name(async () => {
+    setBusy(true);
+    try {
+      const res = await requestWorker("plugins.reload", void 0);
+      onPluginsChanged(res.plugins);
+      if (res.errors.length > 0) {
+        notify(`${isEn ? "Reloaded with errors" : "\u5237\u65B0\u5B8C\u6210\uFF0C\u90E8\u5206\u63D2\u4EF6\u52A0\u8F7D\u5931\u8D25"}: ${res.errors[0]}`);
+      } else {
+        notify(isEn ? "External plugins reloaded" : "\u5DF2\u5237\u65B0\u5916\u90E8\u63D2\u4EF6");
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, "handleReload");
+  const handleRemove = /* @__PURE__ */ __name(async (p3) => {
+    setBusy(true);
+    try {
+      const res = await requestWorker("plugins.remove", { id: p3.id });
+      onPluginsChanged(res.plugins);
+      notify(`${isEn ? "Removed plugin" : "\u5DF2\u5378\u8F7D\u63D2\u4EF6"}: ${p3.name}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, "handleRemove");
+  return /* @__PURE__ */ u3(S, { children: [
+    /* @__PURE__ */ u3("div", { class: "fab-card", style: "gap: 8px;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "flex-wrap: wrap; gap: 8px;", children: [
+        /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.pluginsSectionTitle }),
+        /* @__PURE__ */ u3("div", { style: "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;", children: [
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-sm",
+              onClick: onOpenDocs,
+              children: isEn ? "API Docs" : "\u63A5\u53E3\u6587\u6863"
+            }
+          ),
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-sm",
+              disabled: busy,
+              onClick: () => void handleReload(),
+              children: isEn ? "Reload" : "\u5237\u65B0"
+            }
+          ),
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-primary fab-btn-sm",
+              onClick: onOpenImport,
+              children: [
+                "+ ",
+                isEn ? "Import" : "\u5BFC\u5165\u63D2\u4EF6"
+              ]
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.pluginsSectionHint })
+    ] }),
+    plugins.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-empty-inline", children: t3.pluginsEmpty }) : plugins.map((p3) => {
+      const enabled = getEnabled(p3);
+      const pack = p3.i18n?.[locale];
+      const title = pack?.name || isEn && p3.nameEn || p3.name;
+      const desc = pack?.description || isEn && p3.descriptionEn || p3.description;
+      return /* @__PURE__ */ u3("div", { class: "fab-card", children: [
+        /* @__PURE__ */ u3("div", { class: "fab-card-header", children: [
+          /* @__PURE__ */ u3("div", { style: "display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;", children: [
+            /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: title }),
+            /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
+              "v",
+              p3.version
+            ] }),
+            /* @__PURE__ */ u3("span", { class: "fab-badge fab-badge-primary", children: categoryLabel(p3.category, t3) }),
+            /* @__PURE__ */ u3("span", { class: "fab-badge", children: p3.builtin ? t3.pluginBuiltin : t3.pluginCommunity })
+          ] }),
+          /* @__PURE__ */ u3("div", { style: "display: flex; align-items: center; gap: 10px; flex-shrink: 0;", children: [
+            !p3.builtin && /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn fab-btn-danger fab-btn-sm",
+                disabled: busy,
+                onClick: () => void handleRemove(p3),
+                children: isEn ? "Remove" : "\u5378\u8F7D"
+              }
+            ),
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-switch",
+                role: "switch",
+                "aria-checked": enabled,
+                "aria-label": title,
+                onClick: () => togglePlugin(p3),
+                children: /* @__PURE__ */ u3("span", { class: "fab-switch-thumb" })
+              }
+            )
+          ] })
+        ] }),
+        /* @__PURE__ */ u3("div", { class: "fab-hint", children: desc }),
+        (p3.commands?.length || p3.hooks.length > 0 || p3.sourcePath) && /* @__PURE__ */ u3("div", { style: "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;", children: [
+          p3.commands?.map((cmd) => /* @__PURE__ */ u3("code", { children: [
+            "/",
+            cmd
+          ] }, cmd)),
+          p3.hooks.map((hk) => /* @__PURE__ */ u3("span", { class: "fab-badge", children: hk }, hk)),
+          p3.sourcePath && /* @__PURE__ */ u3("span", { class: "fab-hint", style: "margin-left: auto;", title: p3.sourcePath, children: p3.sourcePath.split(/[/\\]/).pop() })
+        ] }),
+        enabled && p3.configSchema.length > 0 && /* @__PURE__ */ u3(
+          "div",
+          {
+            class: "fab-stack",
+            style: "padding-top: 10px; border-top: 1px solid var(--fab-line);",
+            children: p3.configSchema.map((field) => {
+              const fieldPack = pack?.fields?.[field.key];
+              const label = fieldPack?.label || isEn && field.labelEn || field.label;
+              const hint = fieldPack?.description || isEn && field.descriptionEn || field.description;
+              const placeholder = fieldPack?.placeholder || field.placeholder;
+              const val = getFieldValue(p3, field);
+              if (field.type === "divider") {
+                return /* @__PURE__ */ u3(
+                  "div",
+                  {
+                    style: "padding-top: 6px; border-top: 1px dashed var(--fab-line); font-size: 11.5px; font-weight: 600; color: var(--orca-muted-foreground);",
+                    children: label
+                  },
+                  field.key
+                );
+              }
+              if (field.type === "notice") {
+                return /* @__PURE__ */ u3("div", { class: "fab-alert", children: [
+                  /* @__PURE__ */ u3("div", { children: label }),
+                  hint && /* @__PURE__ */ u3("div", { class: "fab-hint", style: "margin-top: 2px;", children: hint })
+                ] }, field.key);
+              }
+              if (field.type === "boolean") {
+                return /* @__PURE__ */ u3("div", { class: "fab-setting-list", children: /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: Boolean(val),
+                    onChange: (checked) => updateField(p3, field.key, checked),
+                    label,
+                    hint
+                  }
+                ) }, field.key);
+              }
+              if (field.type === "select" && field.options) {
+                return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                  /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                  /* @__PURE__ */ u3(
+                    "select",
+                    {
+                      class: "fab-select",
+                      value: String(val),
+                      onChange: (e3) => updateField(p3, field.key, e3.currentTarget.value),
+                      children: field.options.map((opt) => /* @__PURE__ */ u3("option", { value: opt.value, children: isEn && opt.labelEn || opt.label }, opt.value))
+                    }
+                  ),
+                  hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+                ] }, field.key);
+              }
+              if (field.type === "textarea") {
+                return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                  /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                  /* @__PURE__ */ u3(
+                    "textarea",
+                    {
+                      class: "fab-textarea",
+                      style: "min-height: 92px;",
+                      value: String(val),
+                      placeholder,
+                      onInput: (e3) => updateField(p3, field.key, e3.currentTarget.value)
+                    }
+                  ),
+                  hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+                ] }, field.key);
+              }
+              if (field.type === "tags") {
+                const tagsText = Array.isArray(val) ? val.join(", ") : String(val);
+                return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                  /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                  /* @__PURE__ */ u3(
+                    "input",
+                    {
+                      class: "fab-input",
+                      value: tagsText,
+                      placeholder: field.placeholder || "tag1, tag2",
+                      onInput: (e3) => {
+                        const arr = e3.currentTarget.value.split(/[\n,]+/).map((s3) => s3.trim()).filter(Boolean);
+                        updateField(p3, field.key, arr);
+                      }
+                    }
+                  ),
+                  hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+                ] }, field.key);
+              }
+              if (field.type === "kv") {
+                const kvObj = val && typeof val === "object" && !Array.isArray(val) ? val : {};
+                const kvText = Object.entries(kvObj).map(([k3, v3]) => `${k3}=${v3}`).join("\n");
+                return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                  /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                  /* @__PURE__ */ u3(
+                    "textarea",
+                    {
+                      class: "fab-textarea",
+                      style: "min-height: 76px;",
+                      value: kvText,
+                      placeholder: field.placeholder || "key1=value1\nkey2=value2",
+                      onInput: (e3) => {
+                        const nextObj = {};
+                        for (const line of e3.currentTarget.value.split("\n")) {
+                          const idx = line.indexOf("=");
+                          if (idx <= 0) continue;
+                          const k3 = line.slice(0, idx).trim();
+                          const v3 = line.slice(idx + 1).trim();
+                          if (k3) nextObj[k3] = v3;
+                        }
+                        updateField(p3, field.key, nextObj);
+                      }
+                    }
+                  ),
+                  hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+                ] }, field.key);
+              }
+              if (field.type === "number") {
+                return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                  /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                  /* @__PURE__ */ u3(
+                    "input",
+                    {
+                      class: "fab-input",
+                      type: "number",
+                      min: field.min,
+                      max: field.max,
+                      value: Number(val),
+                      onInput: (e3) => updateField(p3, field.key, Number(e3.currentTarget.value))
+                    }
+                  ),
+                  hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+                ] }, field.key);
+              }
+              return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                /* @__PURE__ */ u3(
+                  "input",
+                  {
+                    class: "fab-input",
+                    type: field.type === "password" ? "password" : "text",
+                    value: String(val),
+                    placeholder: field.placeholder,
+                    onInput: (e3) => updateField(p3, field.key, e3.currentTarget.value)
+                  }
+                ),
+                hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+              ] }, field.key);
+            })
+          }
+        )
+      ] }, p3.id);
+    })
+  ] });
+}
+__name(PluginsTab, "PluginsTab");
+function renderInlineMarkdown(text) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i3) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return /* @__PURE__ */ u3("strong", { children: part.slice(2, -2) }, i3);
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return /* @__PURE__ */ u3("code", { children: part.slice(1, -1) }, i3);
+    }
+    return part;
+  });
+}
+__name(renderInlineMarkdown, "renderInlineMarkdown");
+function PluginImportModal({
+  onClose,
+  onImported,
+  notify,
+  locale,
+  t: t3
+}) {
+  const isEn = locale === "en";
+  const [importMode, setImportMode] = d2("code");
+  const [importPath, setImportPath] = d2("");
+  const [importFileName, setImportFileName] = d2("my-custom-plugin.mjs");
+  const [importCode, setImportCode] = d2("");
+  const [importError, setImportError] = d2("");
+  const [busy, setBusy] = d2(false);
+  const handleImport = /* @__PURE__ */ __name(async () => {
+    setImportError("");
+    setBusy(true);
+    try {
+      const payload = importMode === "file" ? { sourcePath: importPath.trim() } : { fileName: importFileName.trim(), code: importCode };
+      const res = await requestWorker("plugins.import", payload);
+      onImported(res.plugins);
+      notify(`${isEn ? "Installed plugin" : "\u5DF2\u5B89\u88C5\u63D2\u4EF6"}: ${res.plugin.name}`);
+      onClose();
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, "handleImport");
+  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", onClick: onClose, children: /* @__PURE__ */ u3(
+    "div",
+    {
+      class: "fab-modal",
+      style: "width: min(520px, calc(100vw - 32px)); max-height: 86vh;",
+      onClick: (e3) => e3.stopPropagation(),
+      children: [
+        /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+          /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px;", children: isEn ? "Import / Install Plugin" : "\u5BFC\u5165 / \u5B89\u88C5\u5916\u90E8\u63D2\u4EF6" }),
+          /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, children: "\u2715" })
+        ] }),
+        /* @__PURE__ */ u3("div", { class: "fab-choice-grid", children: [
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: `fab-choice-card ${importMode === "code" ? "is-selected" : ""}`,
+              onClick: () => setImportMode("code"),
+              children: [
+                /* @__PURE__ */ u3("span", { class: "fab-choice-title", children: isEn ? "Paste ESM Code" : "\u7C98\u8D34\u4EE3\u7801\u5B89\u88C5" }),
+                /* @__PURE__ */ u3("span", { class: "fab-choice-desc", children: isEn ? "Save directly into ~/.feishu-agent-bridge/plugins/" : "\u76F4\u63A5\u5199\u5165 ~/.feishu-agent-bridge/plugins/ \u5E76\u52A0\u8F7D" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: `fab-choice-card ${importMode === "file" ? "is-selected" : ""}`,
+              onClick: () => setImportMode("file"),
+              children: [
+                /* @__PURE__ */ u3("span", { class: "fab-choice-title", children: isEn ? "Local File Path" : "\u672C\u5730\u6587\u4EF6\u5BFC\u5165" }),
+                /* @__PURE__ */ u3("span", { class: "fab-choice-desc", children: isEn ? "Import a .mjs / .js plugin file" : "\u590D\u5236\u672C\u673A .mjs / .js \u63D2\u4EF6\u6587\u4EF6\u5E76\u5B89\u88C5" })
+              ]
+            }
+          )
+        ] }),
+        importMode === "file" ? /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+          /* @__PURE__ */ u3("label", { class: "fab-label", children: isEn ? "Plugin File Path" : "\u63D2\u4EF6\u6587\u4EF6\u8DEF\u5F84" }),
+          /* @__PURE__ */ u3(
+            "input",
+            {
+              class: "fab-input",
+              value: importPath,
+              placeholder: "/path/to/my-plugin.mjs",
+              onInput: (e3) => setImportPath(e3.currentTarget.value)
+            }
+          )
+        ] }) : /* @__PURE__ */ u3(S, { children: [
+          /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+            /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+              /* @__PURE__ */ u3("label", { class: "fab-label", children: isEn ? "File Name" : "\u6587\u4EF6\u540D (.mjs)" }),
+              /* @__PURE__ */ u3(
+                "button",
+                {
+                  type: "button",
+                  class: "fab-btn fab-btn-ghost fab-btn-sm",
+                  onClick: () => {
+                    setImportFileName("my-custom-plugin.mjs");
+                    setImportCode(isEn ? PLUGIN_STARTER_TEMPLATE_EN : PLUGIN_STARTER_TEMPLATE);
+                  },
+                  children: isEn ? "Fill Starter Template" : "\u586B\u5165\u6700\u5C0F\u793A\u4F8B"
+                }
+              )
+            ] }),
+            /* @__PURE__ */ u3(
+              "input",
+              {
+                class: "fab-input",
+                value: importFileName,
+                onInput: (e3) => setImportFileName(e3.currentTarget.value)
+              }
+            )
+          ] }),
+          /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+            /* @__PURE__ */ u3("label", { class: "fab-label", children: isEn ? "Plugin Code (ESM)" : "\u63D2\u4EF6\u6E90\u7801 (ESM)" }),
+            /* @__PURE__ */ u3(
+              "textarea",
+              {
+                class: "fab-textarea",
+                style: "min-height: 180px;",
+                value: importCode,
+                placeholder: "export default { meta: { id: '...', name: '...', ... }, onCommand(ctx) { ... } }",
+                onInput: (e3) => setImportCode(e3.currentTarget.value)
+              }
+            )
+          ] })
+        ] }),
+        importError && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-danger", children: importError }),
+        /* @__PURE__ */ u3("div", { class: "fab-row-end", children: [
+          /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn", onClick: onClose, children: t3.cancel }),
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-primary",
+              disabled: busy || (importMode === "file" ? !importPath.trim() : !importCode.trim()),
+              onClick: () => void handleImport(),
+              children: isEn ? "Install" : "\u5B89\u88C5\u5E76\u542F\u7528"
+            }
+          )
+        ] })
+      ]
+    }
+  ) });
+}
+__name(PluginImportModal, "PluginImportModal");
+function PluginDocsModal({
+  onClose,
+  notify,
+  locale,
+  t: t3
+}) {
+  const isEn = locale === "en";
+  const docMd = isEn ? PLUGIN_API_DOC_MD_EN : PLUGIN_API_DOC_MD;
+  const copyDocs = /* @__PURE__ */ __name(async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(docMd);
+        notify(t3.copied);
+        return;
+      }
+    } catch {
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = docMd;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      notify(ok ? t3.copied : "Clipboard unavailable");
+    } catch {
+      notify("Clipboard unavailable");
+    }
+  }, "copyDocs");
+  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", onClick: onClose, children: /* @__PURE__ */ u3(
+    "div",
+    {
+      class: "fab-modal",
+      style: "width: min(600px, calc(100vw - 32px)); max-height: 84vh; overflow: hidden; padding: 18px;",
+      onClick: (e3) => e3.stopPropagation(),
+      children: [
+        /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "flex-shrink: 0;", children: [
+          /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", children: isEn ? "Plugin SDK Docs" : "\u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863" }),
+          /* @__PURE__ */ u3("div", { style: "display: flex; gap: 6px; flex-shrink: 0;", children: [
+            /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: () => void copyDocs(), children: isEn ? "Copy MD" : "\u590D\u5236 MD" }),
+            /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, children: "\u2715" })
+          ] })
+        ] }),
+        /* @__PURE__ */ u3("div", { style: "flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px; border-radius: 10px; border: 1px solid var(--fab-line); background: var(--fab-surface-subtle); font-size: 12.5px; line-height: 1.65;", children: docMd.split(/(```[\s\S]*?```)/g).map((part, idx) => {
+          if (part.startsWith("```") && part.endsWith("```")) {
+            const code = part.replace(/^```[a-zA-Z]*\n?/, "").replace(/\n?```$/, "");
+            return /* @__PURE__ */ u3(
+              "pre",
+              {
+                style: "margin: 8px 0; padding: 10px; border-radius: 8px; background: var(--orca-background); border: 1px solid var(--fab-line); font-family: var(--fab-mono); font-size: 11.5px; overflow-x: auto; white-space: pre;",
+                children: code
+              },
+              idx
+            );
+          }
+          return part.split("\n").map((line, li) => {
+            const trimmed = line.trim();
+            if (!trimmed) return /* @__PURE__ */ u3("div", { style: "height: 6px;" }, `${idx}-${li}`);
+            if (trimmed.startsWith("# ")) {
+              return /* @__PURE__ */ u3("h3", { style: "margin: 0 0 8px; font-size: 15px; font-weight: 700;", children: trimmed.slice(2) }, `${idx}-${li}`);
+            }
+            if (trimmed.startsWith("## ")) {
+              return /* @__PURE__ */ u3("h4", { style: "margin: 12px 0 4px; font-size: 13.2px; font-weight: 650;", children: trimmed.slice(3) }, `${idx}-${li}`);
+            }
+            return /* @__PURE__ */ u3(
+              "div",
+              {
+                style: `margin: 3px 0; word-break: break-word; ${trimmed.startsWith("- ") ? "padding-left: 10px;" : ""}`,
+                children: renderInlineMarkdown(trimmed)
+              },
+              `${idx}-${li}`
+            );
+          });
+        }) })
+      ]
+    }
+  ) });
+}
+__name(PluginDocsModal, "PluginDocsModal");
+
 // src/panel/components/ScrollRow.tsx
 function ScrollRow({ children, className = "", align = "start" }) {
   const ref = A2(null);
@@ -1848,6 +2654,8 @@ function App() {
   const [pendingBotId, setPendingBotId] = d2(null);
   const [activeTab, setActiveTab] = d2("overview");
   const [showWizard, setShowWizard] = d2(false);
+  const [showPluginDocs, setShowPluginDocs] = d2(false);
+  const [showPluginImport, setShowPluginImport] = d2(false);
   const [confirmDeleteId, setConfirmDeleteId] = d2(null);
   const [confirmClearSessions, setConfirmClearSessions] = d2(null);
   const [toast, setToast] = d2("");
@@ -1888,6 +2696,7 @@ function App() {
     String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
   );
   const [draftAutoArtifactOnLongReply, setDraftAutoArtifactOnLongReply] = d2(true);
+  const [draftPlugins, setDraftPlugins] = d2({});
   const [saving, setSaving] = d2(false);
   const [refreshingAgents, setRefreshingAgents] = d2(false);
   const [testingBot, setTestingBot] = d2(false);
@@ -1941,6 +2750,7 @@ function App() {
     setDraftAutoFetchThreadContext(c3.autoFetchThreadContext ?? true);
     setDraftChatContextMessageLimit(String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT));
     setDraftAutoArtifactOnLongReply(c3.autoArtifactOnLongReply ?? true);
+    setDraftPlugins(c3.plugins ? JSON.parse(JSON.stringify(c3.plugins)) : {});
     setBotTestResult(null);
     setSaveError("");
   }
@@ -1948,7 +2758,7 @@ function App() {
   const isDirty = T2(() => {
     if (!draftBase) return false;
     const c3 = draftBase;
-    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true);
+    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
   }, [
     draftBase,
     draftName,
@@ -1983,7 +2793,8 @@ function App() {
     draftProactiveAlerts,
     draftAutoFetchThreadContext,
     draftChatContextMessageLimit,
-    draftAutoArtifactOnLongReply
+    draftAutoArtifactOnLongReply,
+    draftPlugins
   ]);
   const selectedConfig = selectedBot?.config;
   const configChanged = !!draftBase && !!selectedConfig && editableConfigKey(draftBase) !== editableConfigKey(selectedConfig);
@@ -2073,6 +2884,9 @@ function App() {
       }),
       window.orca.plugin.on("bridge.agentsUpdated", ({ agents }) => {
         setSnapshot((prev) => prev ? { ...prev, agents } : prev);
+      }),
+      window.orca.plugin.on("bridge.pluginsUpdated", ({ plugins }) => {
+        setSnapshot((prev) => prev ? { ...prev, plugins } : prev);
       })
     ];
     return () => {
@@ -2086,6 +2900,8 @@ function App() {
       if (pendingBotId) return;
       if (e3.key === "Escape") {
         setShowWizard(false);
+        setShowPluginDocs(false);
+        setShowPluginImport(false);
         setConfirmDeleteId(null);
         setConfirmClearSessions(null);
       } else if ((e3.metaKey || e3.ctrlKey) && e3.key.toLowerCase() === "s") {
@@ -2177,7 +2993,8 @@ function App() {
         proactiveAlerts: draftProactiveAlerts,
         autoFetchThreadContext: draftAutoFetchThreadContext,
         chatContextMessageLimit,
-        autoArtifactOnLongReply: draftAutoArtifactOnLongReply
+        autoArtifactOnLongReply: draftAutoArtifactOnLongReply,
+        plugins: draftPlugins
       };
       const { bot } = await requestWorker("bots.update", payload);
       setSnapshot((prev) => prev && {
@@ -2486,6 +3303,7 @@ function App() {
           ["overview", t3.tabOverview],
           ["rules", t3.tabRules],
           ["agent", t3.tabAgent],
+          ["plugins", t3.tabPlugins],
           ["sessions", `${t3.tabSessions} (${botSessions.length})`],
           ["logs", t3.tabLogs]
         ].map(([tabId, label]) => /* @__PURE__ */ u3(
@@ -3148,6 +3966,20 @@ function App() {
               ] }) })
             ] })
           ] }),
+          activeTab === "plugins" && /* @__PURE__ */ u3(
+            PluginsTab,
+            {
+              plugins: snapshot.plugins ?? [],
+              settings: draftPlugins,
+              onChange: setDraftPlugins,
+              onPluginsChanged: (plugins) => setSnapshot((prev) => prev ? { ...prev, plugins } : prev),
+              onOpenDocs: () => setShowPluginDocs(true),
+              onOpenImport: () => setShowPluginImport(true),
+              notify: showToast,
+              locale,
+              t: t3
+            }
+          ),
           activeTab === "sessions" && /* @__PURE__ */ u3("div", { class: "fab-card", children: [
             /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "gap: 10px;", children: [
               /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.tabSessions }),
@@ -3347,6 +4179,25 @@ function App() {
         onClose: () => setShowWizard(false),
         onTest: (input) => requestWorker("bots.testConnection", input),
         onCreate: handleCreateBot
+      }
+    ),
+    showPluginDocs && /* @__PURE__ */ u3(
+      PluginDocsModal,
+      {
+        onClose: () => setShowPluginDocs(false),
+        notify: showToast,
+        locale,
+        t: t3
+      }
+    ),
+    showPluginImport && /* @__PURE__ */ u3(
+      PluginImportModal,
+      {
+        onClose: () => setShowPluginImport(false),
+        onImported: (plugins) => setSnapshot((prev) => prev ? { ...prev, plugins } : prev),
+        notify: showToast,
+        locale,
+        t: t3
       }
     ),
     pendingBotId && /* @__PURE__ */ u3(

@@ -9,6 +9,7 @@ import {
   type BotConfig,
   type BotConnectionState,
   type BotCreateInput,
+  type BotPluginSetting,
   type BotUpdateInput,
   type BotView,
   type BridgeSnapshot,
@@ -27,11 +28,12 @@ import { AddBotWizard } from './components/AddBotWizard'
 import { CheckboxRow } from './components/CheckboxRow'
 import { BotStrokeIcon, CheckStrokeIcon, PlusStrokeIcon, RefreshStrokeIcon } from './components/Icons'
 import { BotListScroll } from './components/BotListScroll'
+import { PluginDocsModal, PluginImportModal, PluginsTab } from './components/PluginsTab'
 import { ScrollRow } from './components/ScrollRow'
 import { WorkspaceSelect } from './components/WorkspaceSelect'
 import { requestWorker } from './rpc'
 
-type DetailTab = 'overview' | 'rules' | 'agent' | 'sessions' | 'logs'
+type DetailTab = 'overview' | 'rules' | 'agent' | 'plugins' | 'sessions' | 'logs'
 
 function parseIdList(raw: string): string[] {
   return raw
@@ -99,6 +101,8 @@ export function App() {
   const [pendingBotId, setPendingBotId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<DetailTab>('overview')
   const [showWizard, setShowWizard] = useState(false)
+  const [showPluginDocs, setShowPluginDocs] = useState(false)
+  const [showPluginImport, setShowPluginImport] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [confirmClearSessions, setConfirmClearSessions] = useState<{
     botId: string
@@ -144,6 +148,7 @@ export function App() {
     String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
   )
   const [draftAutoArtifactOnLongReply, setDraftAutoArtifactOnLongReply] = useState(true)
+  const [draftPlugins, setDraftPlugins] = useState<Record<string, BotPluginSetting>>({})
 
   const [saving, setSaving] = useState(false)
   const [refreshingAgents, setRefreshingAgents] = useState(false)
@@ -202,6 +207,7 @@ export function App() {
     setDraftAutoFetchThreadContext(c.autoFetchThreadContext ?? true)
     setDraftChatContextMessageLimit(String(c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT))
     setDraftAutoArtifactOnLongReply(c.autoArtifactOnLongReply ?? true)
+    setDraftPlugins(c.plugins ? JSON.parse(JSON.stringify(c.plugins)) : {})
     setBotTestResult(null)
     setSaveError('')
   }
@@ -242,7 +248,8 @@ export function App() {
       draftProactiveAlerts !== (c.proactiveAlerts ?? true) ||
       draftAutoFetchThreadContext !== (c.autoFetchThreadContext ?? true) ||
       draftChatContextMessageLimit !== String(c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) ||
-      draftAutoArtifactOnLongReply !== (c.autoArtifactOnLongReply ?? true)
+      draftAutoArtifactOnLongReply !== (c.autoArtifactOnLongReply ?? true) ||
+      JSON.stringify(draftPlugins) !== JSON.stringify(c.plugins ?? {})
     )
   }, [
     draftBase,
@@ -278,7 +285,8 @@ export function App() {
     draftProactiveAlerts,
     draftAutoFetchThreadContext,
     draftChatContextMessageLimit,
-    draftAutoArtifactOnLongReply
+    draftAutoArtifactOnLongReply,
+    draftPlugins
   ])
 
   const selectedConfig = selectedBot?.config
@@ -379,6 +387,9 @@ export function App() {
       }),
       window.orca.plugin.on('bridge.agentsUpdated', ({ agents }) => {
         setSnapshot((prev) => (prev ? { ...prev, agents } : prev))
+      }),
+      window.orca.plugin.on('bridge.pluginsUpdated', ({ plugins }) => {
+        setSnapshot((prev) => (prev ? { ...prev, plugins } : prev))
       })
     ]
 
@@ -395,6 +406,8 @@ export function App() {
       if (pendingBotId) return
       if (e.key === 'Escape') {
         setShowWizard(false)
+        setShowPluginDocs(false)
+        setShowPluginImport(false)
         setConfirmDeleteId(null)
         setConfirmClearSessions(null)
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -498,7 +511,8 @@ export function App() {
         proactiveAlerts: draftProactiveAlerts,
         autoFetchThreadContext: draftAutoFetchThreadContext,
         chatContextMessageLimit,
-        autoArtifactOnLongReply: draftAutoArtifactOnLongReply
+        autoArtifactOnLongReply: draftAutoArtifactOnLongReply,
+        plugins: draftPlugins
       }
       const { bot } = await requestWorker('bots.update', payload)
       setSnapshot((prev) => prev && ({
@@ -865,6 +879,7 @@ export function App() {
                   ['overview', t.tabOverview],
                   ['rules', t.tabRules],
                   ['agent', t.tabAgent],
+                  ['plugins', t.tabPlugins],
                   ['sessions', `${t.tabSessions} (${botSessions.length})`],
                   ['logs', t.tabLogs]
                 ] as [DetailTab, string][]
@@ -1537,6 +1552,22 @@ export function App() {
                 </>
               )}
 
+              {activeTab === 'plugins' && (
+                <PluginsTab
+                  plugins={snapshot.plugins ?? []}
+                  settings={draftPlugins}
+                  onChange={setDraftPlugins}
+                  onPluginsChanged={(plugins) =>
+                    setSnapshot((prev) => (prev ? { ...prev, plugins } : prev))
+                  }
+                  onOpenDocs={() => setShowPluginDocs(true)}
+                  onOpenImport={() => setShowPluginImport(true)}
+                  notify={showToast}
+                  locale={locale}
+                  t={t}
+                />
+              )}
+
               {activeTab === 'sessions' && (
                 <div class="fab-card">
                   <div class="fab-card-header" style="gap: 10px;">
@@ -1758,6 +1789,25 @@ export function App() {
           onClose={() => setShowWizard(false)}
           onTest={(input) => requestWorker('bots.testConnection', input)}
           onCreate={handleCreateBot}
+        />
+      )}
+
+      {showPluginDocs && (
+        <PluginDocsModal
+          onClose={() => setShowPluginDocs(false)}
+          notify={showToast}
+          locale={locale}
+          t={t}
+        />
+      )}
+
+      {showPluginImport && (
+        <PluginImportModal
+          onClose={() => setShowPluginImport(false)}
+          onImported={(plugins) => setSnapshot((prev) => (prev ? { ...prev, plugins } : prev))}
+          notify={showToast}
+          locale={locale}
+          t={t}
         />
       )}
 
