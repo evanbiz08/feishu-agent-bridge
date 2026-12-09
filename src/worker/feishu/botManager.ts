@@ -329,9 +329,16 @@ export class FeishuBotManager {
       }
     })
 
+    if (managed.stopped) {
+      wsClient.close({ force: true })
+      return
+    }
     // start() schedules the SDK handshake. Only onReady / onReconnected
     // prove that the socket is actually open.
     await wsClient.start({ eventDispatcher })
+    if (managed.stopped) {
+      wsClient.close({ force: true })
+    }
   }
 
   private connectionFailed(botId: string, botName: string, managed: ManagedConnection, err: unknown): void {
@@ -355,6 +362,7 @@ export class FeishuBotManager {
     this.connections.delete(botId)
     try {
       existing.wsClient?.close({ force: true })
+      this.logs.info('feishu', 'WebSocket connection closed', botId)
     } catch {
       // Ignore close errors; callbacks on this connection are now stale.
     }

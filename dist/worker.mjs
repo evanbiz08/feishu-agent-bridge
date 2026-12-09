@@ -135609,7 +135609,14 @@ var FeishuBotManager = class {
         }
       }, "card.action.trigger")
     });
+    if (managed.stopped) {
+      wsClient.close({ force: true });
+      return;
+    }
     await wsClient.start({ eventDispatcher });
+    if (managed.stopped) {
+      wsClient.close({ force: true });
+    }
   }
   connectionFailed(botId, botName, managed, err) {
     if (managed.stopped) return;
@@ -135631,6 +135638,7 @@ var FeishuBotManager = class {
     this.connections.delete(botId);
     try {
       existing.wsClient?.close({ force: true });
+      this.logs.info("feishu", "WebSocket connection closed", botId);
     } catch {
     }
   }
