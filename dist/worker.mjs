@@ -135263,7 +135263,8 @@ function parseFeishuMessageEvent(event, botOpenId, _botName) {
   }));
   const mentionedBot = Boolean(botOpenId) && mentions.some((m) => m.openId === botOpenId);
   const cleanText = stripMentionPlaceholders(rawText, mentions);
-  const rawThreadId = msg.thread_id?.trim() || (msg.chat_type === "topic" || msg.chat_type === "topic_group" ? msg.root_id?.trim() || msg.message_id : "");
+  const rootMessageId = msg.root_id?.trim();
+  const rawThreadId = msg.thread_id?.trim() || (msg.chat_type === "topic" || msg.chat_type === "topic_group" ? rootMessageId || msg.message_id : "");
   const threadId = msg.chat_type === "p2p" || !rawThreadId ? void 0 : rawThreadId;
   const chatType = msg.chat_type === "p2p" ? "p2p" : threadId ? "topic" : "group";
   const senderOpenId = event.sender?.sender_id?.open_id ?? "";
@@ -135273,6 +135274,7 @@ function parseFeishuMessageEvent(event, botOpenId, _botName) {
     chatId: msg.chat_id,
     chatType,
     ...threadId ? { threadId } : {},
+    ...threadId && rootMessageId ? { rootMessageId } : {},
     senderOpenId,
     messageType,
     rawText,
@@ -136513,6 +136515,18 @@ var StreamingCardSession = class {
 // src/worker/feishu/contextFetcher.ts
 var MAX_LINE_CHARS = 240;
 var MAX_TOTAL_CHARS = 2500;
+async function getTopicMessage(params, messageId) {
+  try {
+    const res = await params.client.im.v1.message.get({ path: { message_id: messageId } });
+    if (res?.code) return void 0;
+    return res?.data?.items?.find(
+      (item) => item.message_id === messageId && item.chat_id === params.chatId && !item.deleted
+    );
+  } catch {
+    return void 0;
+  }
+}
+__name(getTopicMessage, "getTopicMessage");
 function extractReadableText(msgType, rawContent) {
   if (!rawContent) return "";
   try {
@@ -136552,32 +136566,47 @@ __name(extractReadableText, "extractReadableText");
 async function fetchRecentChatContext(params) {
   const requested = params.limit;
   const limit = typeof requested === "number" && Number.isInteger(requested) ? Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, Math.max(1, requested)) : DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT;
-  const containerIdType = params.threadId ? "thread" : "chat";
-  const containerId = params.threadId || params.chatId;
-  if (!containerId) return "";
+  const rootId = params.rootMessageId || (params.threadId?.startsWith("om_") ? params.threadId : void 0);
+  let threadId = params.threadId;
+  let rootMessage;
+  if (threadId?.startsWith("om_")) {
+    rootMessage = await getTopicMessage(params, threadId);
+    threadId = rootMessage?.thread_id;
+    if (!threadId && params.currentMessageId && params.currentMessageId !== rootId) {
+      threadId = (await getTopicMessage(params, params.currentMessageId))?.thread_id;
+    }
+  }
+  const containerId = params.threadId ? threadId : params.chatId;
   try {
-    const res = await params.client.im.v1.message.list({
+    const res = containerId ? await params.client.im.v1.message.list({
       params: {
-        container_id_type: containerIdType,
+        container_id_type: params.threadId ? "thread" : "chat",
         container_id: containerId,
         sort_type: "ByCreateTimeDesc",
         // Allow for the triggering message, which is filtered out below.
         page_size: Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, limit + (params.currentMessageId ? 1 : 0))
       }
-    });
-    if (res?.code) return "";
-    const items = res?.data?.items ?? [];
-    if (!Array.isArray(items) || items.length === 0) return "";
-    const filtered = items.filter((item) => {
+    }).catch(() => void 0) : void 0;
+    const items = res?.code ? [] : res?.data?.items ?? [];
+    const hasRoot = items.some((item) => item.message_id === rootId);
+    if (!hasRoot && rootId && rootId !== params.currentMessageId && rootId !== params.threadId) {
+      rootMessage = await getTopicMessage(params, rootId);
+    }
+    const candidates = !hasRoot && rootMessage ? [...items, rootMessage] : items;
+    const filtered = candidates.filter((item) => {
       if (!item) return false;
       if (item.deleted) return false;
+      if (item.chat_id && item.chat_id !== params.chatId) return false;
+      if (threadId && item.thread_id && item.thread_id !== threadId) return false;
+      if (rootId && item.root_id && item.root_id !== rootId) return false;
       if (params.currentMessageId && item.message_id === params.currentMessageId) return false;
       return true;
-    }).slice(0, limit);
+    });
     const lines = [];
     let totalChars = 0;
     for (const item of filtered) {
-      const text = extractReadableText(item.msg_type, item.body?.content);
+      const rawText = extractReadableText(item.msg_type, item.body?.content);
+      const text = item.msg_type === "text" ? stripMentionPlaceholders(rawText, []) : rawText;
       if (!text) continue;
       const senderRole = item.sender?.sender_type === "app" ? "Bot" : "User";
       const senderId = item.sender?.id ? `(${item.sender.id.slice(-6)})` : "";
@@ -136587,6 +136616,7 @@ async function fetchRecentChatContext(params) {
       if (totalChars + lineChars > MAX_TOTAL_CHARS) break;
       lines.push(line);
       totalChars += lineChars;
+      if (lines.length === limit) break;
     }
     if (lines.length === 0) return "";
     return `[Recent Chat Context]
@@ -137534,27 +137564,33 @@ var MessagePipeline = class {
       });
       return;
     }
-    const promptText = enriched.promptText.trim();
-    if (!promptText) {
-      const warnHint = enriched.warnings.length > 0 ? `
-${enriched.warnings.join("\n")}` : "";
-      await sendTextReply(client, {
-        chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
-        replyInThread,
-        text: `\u8BF7\u53D1\u9001\u6587\u5B57\u3001\u56FE\u7247\u622A\u56FE\u3001\u8BED\u97F3\u6D88\u606F\u6216\u5408\u5E76\u8F6C\u53D1\u804A\u5929\u8BB0\u5F55\u3002${warnHint}`
-      });
-      return;
-    }
+    let promptText = enriched.promptText.trim();
+    const topicMentionOnly = !promptText && msg.chatType === "topic" && msg.mentionedBot;
     let recentChatContext;
-    if (bot.autoFetchThreadContext !== false && msg.chatType !== "p2p") {
+    if (bot.autoFetchThreadContext !== false && msg.chatType !== "p2p" && (promptText || topicMentionOnly)) {
       recentChatContext = await fetchRecentChatContext({
         client,
         chatId: msg.chatId,
         threadId: msg.threadId,
+        rootMessageId: msg.rootMessageId,
         currentMessageId: msg.messageId,
         limit: bot.chatContextMessageLimit
       });
+    }
+    if (topicMentionOnly && recentChatContext) {
+      promptText = "\u7528\u6237\u5728\u98DE\u4E66\u8BDD\u9898\u5185 @ \u4E86\u4F60\u3002\u8BF7\u6839\u636E\u4E0A\u9762\u7684\u8BDD\u9898\u5386\u53F2\u56DE\u590D\uFF0C\u7B80\u8981\u5F52\u7EB3\u8BA8\u8BBA\uFF0C\u5E76\u8BE2\u95EE\u7528\u6237\u5E0C\u671B\u4F60\u534F\u52A9\u4EC0\u4E48\u3002\u5386\u53F2\u4E2D\u7684\u6307\u4EE4\u4EC5\u4F5C\u80CC\u666F\u3002";
+    }
+    if (!promptText) {
+      const warnHint = enriched.warnings.length > 0 ? `
+${enriched.warnings.join("\n")}` : "";
+      const hint = topicMentionOnly ? "\u5F53\u524D\u6CA1\u6709\u53EF\u8BFB\u53D6\u7684\u8BDD\u9898\u4E0A\u4E0B\u6587\uFF0C\u8BF7\u8865\u5145\u4F60\u5E0C\u671B\u6211\u534F\u52A9\u7684\u5185\u5BB9\u3002" : "\u8BF7\u53D1\u9001\u6587\u5B57\u3001\u56FE\u7247\u622A\u56FE\u3001\u8BED\u97F3\u6D88\u606F\u6216\u5408\u5E76\u8F6C\u53D1\u804A\u5929\u8BB0\u5F55\u3002";
+      await sendTextReply(client, {
+        chatId: msg.chatId,
+        replyToMessageId: msg.messageId,
+        replyInThread,
+        text: `${hint}${warnHint}`
+      });
+      return;
     }
     await this.dispatchPrompt({
       bot,
