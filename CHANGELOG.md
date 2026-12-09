@@ -2,6 +2,12 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.4.1] - 2026-12-09
+
+### Changed
+- Redesigned plugin cover (`assets/cover.webp`) and added 6 showcase screenshots (`assets/screenshots/`) in `orca-plugin.json`.
+- Refined plugin description in `orca-plugin.json` to highlight key capabilities upfront.
+
 ## [0.4.0] - 2026-12-09
 
 ### Added
