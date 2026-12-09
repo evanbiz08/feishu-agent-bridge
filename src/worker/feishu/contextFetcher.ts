@@ -3,17 +3,31 @@ import {
   DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
   MAX_CHAT_CONTEXT_MESSAGE_LIMIT
 } from '../../shared/types'
+import { stripMentionPlaceholders } from './messageParser'
 
 export interface FetchRecentChatContextParams {
   client: Lark.Client
   chatId: string
   threadId?: string
+  rootMessageId?: string
   currentMessageId?: string
   limit?: number
 }
 
 const MAX_LINE_CHARS = 240
 const MAX_TOTAL_CHARS = 2500
+
+async function getTopicMessage(params: FetchRecentChatContextParams, messageId: string) {
+  try {
+    const res = await params.client.im.v1.message.get({ path: { message_id: messageId } })
+    if (res?.code) return undefined
+    return res?.data?.items?.find(
+      (item) => item.message_id === messageId && item.chat_id === params.chatId && !item.deleted
+    )
+  } catch {
+    return undefined
+  }
+}
 
 function extractReadableText(msgType: string | undefined, rawContent: string | undefined): string {
   if (!rawContent) return ''
@@ -74,39 +88,55 @@ export async function fetchRecentChatContext(
   const limit = typeof requested === 'number' && Number.isInteger(requested)
     ? Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, Math.max(1, requested))
     : DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
-  const containerIdType = params.threadId ? 'thread' : 'chat'
-  const containerId = params.threadId || params.chatId
-  if (!containerId) return ''
+  const rootId = params.rootMessageId ||
+    (params.threadId?.startsWith('om_') ? params.threadId : undefined)
+  let threadId = params.threadId
+  let rootMessage: Awaited<ReturnType<typeof getTopicMessage>>
+  if (threadId?.startsWith('om_')) {
+    rootMessage = await getTopicMessage(params, threadId)
+    threadId = rootMessage?.thread_id
+    if (!threadId && params.currentMessageId && params.currentMessageId !== rootId) {
+      threadId = (await getTopicMessage(params, params.currentMessageId))?.thread_id
+    }
+  }
+  // A topic with no resolved thread ID must never fall back to group history.
+  const containerId = params.threadId ? threadId : params.chatId
 
   try {
-    const res = await params.client.im.v1.message.list({
+    const res = containerId ? await params.client.im.v1.message.list({
       params: {
-        container_id_type: containerIdType,
+        container_id_type: params.threadId ? 'thread' : 'chat',
         container_id: containerId,
         sort_type: 'ByCreateTimeDesc',
         // Allow for the triggering message, which is filtered out below.
         page_size: Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, limit + (params.currentMessageId ? 1 : 0))
       }
-    })
+    }).catch(() => undefined) : undefined
 
-    if (res?.code) return ''
-    const items = res?.data?.items ?? []
-    if (!Array.isArray(items) || items.length === 0) return ''
+    const items = res?.code ? [] : res?.data?.items ?? []
+    const hasRoot = items.some((item) => item.message_id === rootId)
+    if (!hasRoot && rootId && rootId !== params.currentMessageId && rootId !== params.threadId) {
+      rootMessage = await getTopicMessage(params, rootId)
+    }
+    const candidates = !hasRoot && rootMessage ? [...items, rootMessage] : items
 
-    const filtered = items
+    const filtered = candidates
       .filter((item) => {
         if (!item) return false
         if (item.deleted) return false
+        if (item.chat_id && item.chat_id !== params.chatId) return false
+        if (threadId && item.thread_id && item.thread_id !== threadId) return false
+        if (rootId && item.root_id && item.root_id !== rootId) return false
         if (params.currentMessageId && item.message_id === params.currentMessageId) return false
         return true
       })
-      .slice(0, limit)
 
     // Spend the prompt budget on the newest messages, then present them chronologically.
     const lines: string[] = []
     let totalChars = 0
     for (const item of filtered) {
-      const text = extractReadableText(item.msg_type, item.body?.content)
+      const rawText = extractReadableText(item.msg_type, item.body?.content)
+      const text = item.msg_type === 'text' ? stripMentionPlaceholders(rawText, []) : rawText
       if (!text) continue
       const senderRole = item.sender?.sender_type === 'app' ? 'Bot' : 'User'
       const senderId = item.sender?.id ? `(${item.sender.id.slice(-6)})` : ''
@@ -117,6 +147,7 @@ export async function fetchRecentChatContext(
       if (totalChars + lineChars > MAX_TOTAL_CHARS) break
       lines.push(line)
       totalChars += lineChars
+      if (lines.length === limit) break
     }
 
     if (lines.length === 0) return ''

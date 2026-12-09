@@ -5,6 +5,7 @@ import {
   parseFeishuMessageEvent
 } from '../src/worker/feishu/messageParser.ts'
 import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
+import { MessagePipeline } from '../src/worker/pipeline.ts'
 import {
   evaluateTriggerRules,
   isBotAdmin,
@@ -49,6 +50,121 @@ function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
     ...overrides
   }
 }
+
+describe('Feishu mention-only messages', () => {
+  async function receiveMention({
+    chatType = 'topic',
+    threadId,
+    includeHistory = true,
+    autoFetchThreadContext = true
+  }: {
+    chatType?: 'group' | 'topic'
+    threadId?: string
+    includeHistory?: boolean
+    autoFetchThreadContext?: boolean
+  } = {}) {
+    const bot = makeBot({
+      autoFetchThreadContext,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const parsed = parseFeishuMessageEvent({
+      sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
+      message: {
+        message_id: 'om_mention',
+        chat_id: 'oc_team',
+        chat_type: chatType,
+        root_id: 'om_root',
+        thread_id: threadId,
+        content: JSON.stringify({ text: '@_user_1' }),
+        mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }]
+      }
+    }, bot.botOpenId)
+    assert.ok(parsed)
+
+    const requests: string[] = []
+    const replies: Array<{ path: { message_id: string }; data: { content: string; reply_in_thread?: boolean } }> = []
+    const dispatched: Array<{ prompt: string; recentChatContext?: string; chatType: string }> = []
+    const pipeline = new MessagePipeline({
+      orca: { panels: { post: () => undefined } },
+      botStore: { recordMessageReceived: async () => undefined },
+      sessions: { get: () => undefined },
+      logs: { info: () => undefined }
+    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
+    Object.assign(pipeline, {
+      dispatchPrompt: async (params: typeof dispatched[number]) => { dispatched.push(params) }
+    })
+
+    const message = (messageId: string, text: string, topicId = 'omt_topic') => ({
+      message_id: messageId,
+      chat_id: 'oc_team',
+      thread_id: topicId,
+      msg_type: 'text',
+      body: { content: JSON.stringify({ text }) }
+    })
+    const api = {
+      get: async ({ path }: { path: { message_id: string } }) => {
+        requests.push(`get:${path.message_id}`)
+        return includeHistory
+          ? { data: { items: [message('om_root', '首帖：导入 CSV 支持分号')] } }
+          : { code: 230002 }
+      },
+      list: async ({ params }: { params: { container_id_type: string; container_id: string } }) => {
+        requests.push(`list:${params.container_id_type}:${params.container_id}`)
+        return includeHistory
+          ? { data: { items: [
+              message('om_mention', '@_user_1'),
+              message('om_older_mention', '@_user_2'),
+              message('om_detail', '补充：引号内的分号要保留'),
+              message('om_other', '另一个话题', 'omt_other')
+            ] } }
+          : { code: 230002 }
+      },
+      reply: async (reply: typeof replies[number]) => {
+        replies.push(reply)
+        return { data: { message_id: 'om_reply' } }
+      }
+    }
+    const client = { im: { v1: { message: api } } } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+    await pipeline.handleIncomingMessage(bot, client, parsed)
+    return { requests, replies, dispatched }
+  }
+
+  it('loads the root and replies when the user only @mentions the bot in a topic', async () => {
+    const { requests, replies, dispatched } = await receiveMention()
+    assert.deepEqual(requests, ['get:om_root', 'list:thread:omt_topic'])
+    assert.deepEqual(replies, [])
+    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0]?.chatType, 'topic')
+    assert.match(dispatched[0]?.prompt ?? '', /归纳讨论/)
+    assert.match(dispatched[0]?.recentChatContext ?? '', /导入 CSV 支持分号[\s\S]*引号内的分号/)
+    assert.doesNotMatch(dispatched[0]?.recentChatContext ?? '', /@_user_|另一个话题/)
+  })
+
+  it('uses the thread ID provided by Feishu in group events', async () => {
+    const { requests, dispatched } = await receiveMention({ chatType: 'group', threadId: 'omt_topic' })
+    assert.deepEqual(requests, ['list:thread:omt_topic', 'get:om_root'])
+    assert.equal(dispatched.length, 1)
+  })
+
+  it('replies in the topic when its history cannot be read', async () => {
+    const { requests, replies, dispatched } = await receiveMention({ includeHistory: false })
+    assert.deepEqual(requests, ['get:om_root', 'get:om_mention'])
+    assert.deepEqual(dispatched, [])
+    assert.equal(replies[0]?.path.message_id, 'om_mention')
+    assert.equal(replies[0]?.data.reply_in_thread, true)
+    assert.match(replies[0]?.data.content ?? '', /没有可读取的话题上下文/)
+  })
+
+  it('respects the history setting and keeps plain group mentions unchanged', async () => {
+    const disabled = await receiveMention({ autoFetchThreadContext: false })
+    assert.deepEqual(disabled.requests, [])
+    assert.deepEqual(disabled.dispatched, [])
+    const group = await receiveMention({ chatType: 'group' })
+    assert.deepEqual(group.requests, [])
+    assert.deepEqual(group.dispatched, [])
+    assert.match(group.replies[0]?.data.content ?? '', /请发送文字/)
+  })
+})
 
 describe('Feishu messageParser', () => {
   it('parses plain text and strips @mention placeholders', () => {

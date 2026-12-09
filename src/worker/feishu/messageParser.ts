@@ -17,8 +17,9 @@ export interface ParsedFeishuMessage {
   messageId: string
   chatId: string
   chatType: FeishuChatType
-  /** Present when message belongs to a Feishu group topic / message thread (omt_...). */
+  /** Topic session key. May fall back to a root message ID for topic-group events. */
   threadId?: string
+  rootMessageId?: string
   senderOpenId: string
   messageType: string
   rawText: string
@@ -260,10 +261,11 @@ export function parseFeishuMessageEvent(
   const mentionedBot = Boolean(botOpenId) && mentions.some((m) => m.openId === botOpenId)
 
   const cleanText = stripMentionPlaceholders(rawText, mentions)
+  const rootMessageId = msg.root_id?.trim()
   const rawThreadId =
     msg.thread_id?.trim() ||
     (msg.chat_type === 'topic' || msg.chat_type === 'topic_group'
-      ? msg.root_id?.trim() || msg.message_id
+      ? rootMessageId || msg.message_id
       : '')
   const threadId = msg.chat_type === 'p2p' || !rawThreadId ? undefined : rawThreadId
   const chatType: FeishuChatType =
@@ -276,6 +278,7 @@ export function parseFeishuMessageEvent(
     chatId: msg.chat_id,
     chatType,
     ...(threadId ? { threadId } : {}),
+    ...(threadId && rootMessageId ? { rootMessageId } : {}),
     senderOpenId,
     messageType,
     rawText,
