@@ -43,6 +43,14 @@ function getEnvPathKey(env: NodeJS.ProcessEnv): string {
   return Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH'
 }
 
+// Strip Node.js parent-child IPC channel variables inherited by the plugin worker.
+// Forwarding them to a spawned Node/Orca CLI child causes it to attach to an
+// invalid or closed IPC FD and abort with SIGABRT on startup (notably on Linux).
+const STRIPPED_CHILD_ENV_KEYS = [
+  'NODE_CHANNEL_FD',
+  'NODE_CHANNEL_SERIALIZATION_MODE'
+] as const
+
 export async function buildAugmentedEnv(): Promise<NodeJS.ProcessEnv> {
   const extra = await getExtraPathDirs()
   const pathKey = getEnvPathKey(process.env)
@@ -51,10 +59,15 @@ export async function buildAugmentedEnv(): Promise<NodeJS.ProcessEnv> {
   for (const d of extra) {
     if (!merged.includes(d)) merged.push(d)
   }
-  return {
+  // Build a fresh copy so stripping child-only IPC vars never mutates process.env.
+  const env: NodeJS.ProcessEnv = {
     ...process.env,
     [pathKey]: merged.join(path.delimiter)
   }
+  for (const key of STRIPPED_CHILD_ENV_KEYS) {
+    delete env[key]
+  }
+  return env
 }
 
 function isExplicitPath(binaryName: string): boolean {

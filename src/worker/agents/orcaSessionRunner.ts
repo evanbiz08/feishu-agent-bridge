@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { deliverChatMail } from './orcaChatRelay'
 import type { FeishuChatType, OrcaEnvironmentOption, SafetyMode, WorkspaceOption } from '../../shared/types'
 import { findBinary, spawnCli } from './cliRunner'
@@ -81,11 +82,32 @@ function normalizeWorkspacePath(raw: string): string {
   return process.platform === 'win32' ? unified.toLowerCase() : unified
 }
 
+/**
+ * On Linux, Orca's install root contains both the Electron GUI binary (`<root>/orca-ide`)
+ * and the actual CLI launcher script (`<root>/resources/bin/orca-ide`).
+ * Given a candidate executable (or symlink to it), returns the sibling CLI launcher if present.
+ */
+async function findSiblingLinuxOrcaCli(binaryPath: string): Promise<string | null> {
+  const resolved = await realpath(binaryPath).catch(() => binaryPath)
+  const siblingCli = join(dirname(resolved), 'resources', 'bin', 'orca-ide')
+  return findBinary(siblingCli)
+}
+
+/**
+ * Redirects a Linux Electron GUI binary (or symlink to it) to its sibling CLI launcher
+ * (`<appDir>/resources/bin/orca-ide`), while leaving standalone wrapper scripts unchanged.
+ */
+export async function resolveLinuxOrcaCliPath(binaryPath: string): Promise<string> {
+  return (await findSiblingLinuxOrcaCli(binaryPath)) ?? binaryPath
+}
+
 export async function resolveOrcaBinary(): Promise<string | null> {
   const fromEnv = process.env.ORCA_CLI_COMMAND?.trim()
   if (fromEnv) {
     const found = await findBinary(fromEnv)
-    if (found) return found
+    if (found) {
+      return process.platform === 'linux' ? resolveLinuxOrcaCliPath(found) : found
+    }
   }
   if (process.platform === 'linux') {
     const configHome = process.env.XDG_CONFIG_HOME
@@ -93,9 +115,13 @@ export async function resolveOrcaBinary(): Promise<string | null> {
       ? configHome
       : join(homedir(), '.config')
     // Bare `orca` on Linux can launch GNOME's screen reader instead of Orca IDE.
-    return (await findBinary('orca-ide'))
+    // Also, the plugin host's PATH can include Orca's install root (e.g. `/opt/stably-orca`),
+    // causing `findBinary('orca-ide')` to match the Electron GUI binary instead of `resources/bin/orca-ide`.
+    const found = (await findBinary('orca-ide'))
       ?? (await findBinary('/opt/stably-orca/resources/bin/orca-ide'))
-      ?? findBinary(join(configDir, 'orca', 'linux-orca-cli-shim', 'orca'))
+      ?? (await findBinary(join(configDir, 'orca', 'linux-orca-cli-shim', 'orca')))
+      ?? (await findSiblingLinuxOrcaCli(process.execPath))
+    return found ? resolveLinuxOrcaCliPath(found) : null
   }
   return findBinary('orca')
 }
