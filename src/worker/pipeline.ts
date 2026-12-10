@@ -23,7 +23,7 @@ import {
   sendTextReply,
   StreamingCardSession
 } from './feishu/cardBuilder'
-import { fetchRecentChatContext } from './feishu/contextFetcher'
+import { fetchQuotedCardContext, fetchRecentChatContext } from './feishu/contextFetcher'
 import { extractAiFollowUps, pushFeishuFollowUps } from './feishu/followUp'
 import type { ParsedFeishuMessage } from './feishu/messageParser'
 import { enrichIncomingMessage } from './feishu/multimodal'
@@ -55,6 +55,7 @@ interface PendingConfirmation {
   cwd: string
   prompt: string
   recentChatContext?: string
+  quotedCardContext?: string
   voiceTranscript?: string
   mergedCount?: number
   hasImages?: boolean
@@ -81,6 +82,23 @@ const MAX_TASK_HISTORY = 50
 
 function jsonClean<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
+}
+
+/**
+ * Builds the final prompt handed to the agent. Fetched history and quoted
+ * cards are prepended as reference material; the user's own text stays last.
+ */
+export function composeAgentPrompt(params: {
+  prompt: string
+  recentChatContext?: string
+  quotedCardContext?: string
+}): string {
+  const contextBlocks = [params.recentChatContext, params.quotedCardContext].filter(
+    (block): block is string => Boolean(block)
+  )
+  return contextBlocks.length > 0
+    ? `${contextBlocks.join('\n\n')}\n\n${params.prompt}`
+    : params.prompt
 }
 
 /** Sends a non-card reply in the bot's configured format. */
@@ -472,6 +490,19 @@ export class MessagePipeline {
       promptText = beforeOutcome.prompt
     }
 
+    // The user already passed whitelist/sender/chat/@ checks above. Attach a
+    // quoted card only when it is verifiably readable in this same chat; any
+    // rejection or failure falls back to the user's own text.
+    let quotedCardContext: string | undefined
+    if (promptText && msg.parentMessageId) {
+      const quoted = await fetchQuotedCardContext({
+        client,
+        chatId: msg.chatId,
+        parentMessageId: msg.parentMessageId
+      })
+      if (quoted) quotedCardContext = quoted
+    }
+
     await this.dispatchPrompt({
       bot,
       client,
@@ -483,6 +514,7 @@ export class MessagePipeline {
       sessionKey,
       prompt: promptText,
       recentChatContext,
+      quotedCardContext,
       voiceTranscript: enriched.voiceTranscript,
       mergedCount: enriched.mergedCount,
       hasImages: enriched.downloadedImages.length > 0,
@@ -501,6 +533,7 @@ export class MessagePipeline {
     sessionKey: string
     prompt: string
     recentChatContext?: string
+    quotedCardContext?: string
     voiceTranscript?: string
     mergedCount?: number
     hasImages?: boolean
@@ -596,6 +629,7 @@ export class MessagePipeline {
         cwd,
         prompt: params.prompt,
         recentChatContext: params.recentChatContext,
+        quotedCardContext: params.quotedCardContext,
         voiceTranscript: params.voiceTranscript,
         mergedCount: params.mergedCount,
         hasImages: params.hasImages,
@@ -621,6 +655,7 @@ export class MessagePipeline {
       cwd,
       prompt: params.prompt,
       recentChatContext: params.recentChatContext,
+      quotedCardContext: params.quotedCardContext,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
       hasImages: params.hasImages,
@@ -940,6 +975,7 @@ export class MessagePipeline {
     cwd: string
     prompt: string
     recentChatContext?: string
+    quotedCardContext?: string
     voiceTranscript?: string
     mergedCount?: number
     hasImages?: boolean
@@ -968,6 +1004,7 @@ export class MessagePipeline {
       cwd: params.cwd,
       prompt: params.prompt,
       recentChatContext: params.recentChatContext,
+      quotedCardContext: params.quotedCardContext,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
       hasImages: params.hasImages,
@@ -1254,6 +1291,7 @@ export class MessagePipeline {
       cwd: pending.cwd,
       prompt: pending.prompt,
       recentChatContext: pending.recentChatContext,
+      quotedCardContext: pending.quotedCardContext,
       voiceTranscript: pending.voiceTranscript,
       mergedCount: pending.mergedCount,
       hasImages: pending.hasImages,
@@ -1307,6 +1345,7 @@ export class MessagePipeline {
     cwd: string
     prompt: string
     recentChatContext?: string
+    quotedCardContext?: string
     voiceTranscript?: string
     mergedCount?: number
     hasImages?: boolean
@@ -1419,10 +1458,13 @@ export class MessagePipeline {
         : undefined
 
       const modelLabel = params.model ? ` (${params.model})` : ''
-      // Keep fetched chat history out of the confirmation preview and the saved user turn.
-      const agentPrompt = params.recentChatContext
-        ? `${params.recentChatContext}\n\n${params.prompt}`
-        : params.prompt
+      // Keep fetched chat history and quoted cards out of the confirmation
+      // preview and the saved user turn. Both are reference material only.
+      const agentPrompt = composeAgentPrompt({
+        prompt: params.prompt,
+        recentChatContext: params.recentChatContext,
+        quotedCardContext: params.quotedCardContext
+      })
 
       // Execute exclusively via Orca Workspace Session (zero raw CLI fallback)
       const result = await adapter.run(

@@ -8,6 +8,55 @@ export type ReplyStyle = 'stream' | 'once'
 
 export type SafetyMode = 'read-only' | 'confirm' | 'full'
 
+/**
+ * How narrowly a trusted source bot is accepted.
+ *
+ * - `chat`: only groups in the merged `triggers.allowChats` list, or the legacy
+ *   `chatId` pin when one is present (legacy keeps precedence so loading an old
+ *   config never widens). A missing scope in older configs means this, never
+ *   the broader one.
+ * - `anyGroup`: any group chat this same bot can see, still requiring the
+ *   exact source-bot app open_id, a structured mention and the tenant check.
+ *
+ * The broader scope is never inferred from an empty group list or a missing
+ * field: the operator must choose it explicitly.
+ */
+export type TrustedNotificationScope = 'chat' | 'anyGroup'
+
+/**
+ * Narrow opt-in for notifications posted by one trusted bot.
+ * Disabled by default. See `worker/feishu/trustedNotification.ts`.
+ */
+export interface TrustedNotificationConfig {
+  enabled: boolean
+  /** Absent in older configs; readers must treat that as `chat`. */
+  scope?: TrustedNotificationScope
+  /**
+   * Legacy/explicit group pin.
+   *
+   * When non-empty it is the only group the trusted `chat` scope accepts, so
+   * loading an old config keeps exactly its previous range. It is deliberately
+   * *not* copied into `triggers.allowChats` on load: that list also admits
+   * ordinary users in those groups, so migration must not broaden user access.
+   * The panel clears this field only after the operator explicitly edits the
+   * merged group list; from then on `triggers.allowChats` is authoritative.
+   */
+  chatId: string
+  /**
+   * @deprecated Migration-only field from older configs. It is merged into the
+   * single allowed-sender list (`triggers.allowUsers`) on load and is never
+   * consulted at runtime.
+   */
+  senderBotOpenId?: string
+}
+
+export const DEFAULT_TRUSTED_NOTIFICATION_CONFIG: TrustedNotificationConfig = {
+  enabled: false,
+  scope: 'chat',
+  chatId: ''
+}
+
+
 export type BotConnectionState =
   | 'stopped'
   | 'connecting'
@@ -77,6 +126,8 @@ export interface BotConfig {
   autoArtifactOnLongReply: boolean
   /** Per-bot plugin enablement and configuration, keyed by plugin id. */
   plugins?: Record<string, BotPluginSetting>
+  /** Narrow opt-in for a pinned trusted-notification bot. Disabled when absent. */
+  trustedNotifications?: TrustedNotificationConfig
   replyStyle: ReplyStyle
   safetyMode: SafetyMode
   /** Max single task duration in seconds (10..600). */
@@ -148,6 +199,7 @@ export interface BotCreateInput {
   chatContextMessageLimit?: number
   autoArtifactOnLongReply?: boolean
   plugins?: Record<string, BotPluginSetting>
+  trustedNotifications?: TrustedNotificationConfig
   replyStyle?: ReplyStyle
   safetyMode?: SafetyMode
   timeoutSec?: number
@@ -183,11 +235,74 @@ export interface BotUpdateInput {
   chatContextMessageLimit?: number
   autoArtifactOnLongReply?: boolean
   plugins?: Record<string, BotPluginSetting>
+  trustedNotifications?: TrustedNotificationConfig
   replyStyle?: ReplyStyle
   safetyMode?: SafetyMode
   timeoutSec?: number
   maxConcurrency?: number
   maxHistoryTurns?: number
+}
+
+/**
+ * One group the selected bot has joined, as returned by the Feishu
+ * "get chat list the bot belongs to" API. `chatId` is copied verbatim from
+ * the API response; entries without a verifiable `oc_...` id are dropped.
+ */
+export interface ChatDirectoryEntry {
+  chatId: string
+  name: string
+  description: string
+  chatMode: 'group' | 'topic' | 'unknown'
+  external: boolean
+  ownerId: string
+  /** True when another listed group has the same (trimmed, case-insensitive) name. */
+  duplicateName: boolean
+}
+
+export interface ChatDirectoryPage {
+  items: ChatDirectoryEntry[]
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+  hasMore: boolean
+  /** True when the server-side scan stopped at a bounded page count. */
+  truncated: boolean
+}
+
+export type ChatDirectoryStatus =
+  | 'ok'
+  | 'permission_denied'
+  | 'identity_unavailable'
+  | 'error'
+
+/**
+ * A source-bot open_id that was previously verified by the trusted
+ * notification gate for exactly this bot and group. The UI may offer it, but
+ * only after an explicit click; it is never applied automatically.
+ */
+export interface VerifiedSenderSuggestion {
+  chatId: string
+  openId: string
+  verifiedAt: number
+}
+
+export interface ListBotChatsInput {
+  botId: string
+  /** Case-insensitive group-name filter. Empty lists the first page. */
+  query?: string
+  /** 1-based page of the filtered result set. */
+  page?: number
+  pageSize?: number
+}
+
+export interface ListBotChatsResult {
+  status: ChatDirectoryStatus
+  /** Feishu API error code when one was returned; never a credential. */
+  errorCode?: number
+  page?: ChatDirectoryPage
+  /** Only entries for this exact bot, verified by an accepted trusted event. */
+  verifiedSenders: VerifiedSenderSuggestion[]
 }
 
 export interface TestConnectionInput {

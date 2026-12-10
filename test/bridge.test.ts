@@ -5,10 +5,17 @@ import path from 'node:path'
 import { describe, it } from 'node:test'
 import {
   extractTextFromContent,
-  parseFeishuMessageEvent
+  parseFeishuMessageEvent,
+  type ParsedFeishuMessage
 } from '../src/worker/feishu/messageParser.ts'
 import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
-import { MessagePipeline } from '../src/worker/pipeline.ts'
+import { enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
+import {
+  extractReadableText,
+  fetchRecentChatContext,
+  fetchVerifiedCardContent
+} from '../src/worker/feishu/contextFetcher.ts'
+import { composeAgentPrompt, MessagePipeline } from '../src/worker/pipeline.ts'
 import {
   evaluateTriggerRules,
   isBotAdmin,
@@ -19,8 +26,222 @@ import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
 import { resolveLinuxOrcaCliPath, resolveOrcaBinary } from '../src/worker/agents/orcaSessionRunner.ts'
 import { extractAiFollowUps } from '../src/worker/feishu/followUp.ts'
 import { buildConfirmCard, buildReplyCard } from '../src/worker/feishu/cardBuilder.ts'
-import { validateBotCreateInput, ValidationError } from '../src/shared/validation.ts'
+import {
+  validateBotCreateInput,
+  validateBotUpdateInput,
+  validateListBotChatsInput,
+  ValidationError
+} from '../src/shared/validation.ts'
 import { DEFAULT_TRIGGER_RULES, type BotConfig } from '../src/shared/types.ts'
+import {
+  DEFAULT_TRUSTED_NOTIFICATION_CONFIG,
+  TrustedNotificationGate,
+  evaluateTrustedNotification as evaluateTrustedNotificationCore,
+  evaluateTrustedNotificationWithCardContent,
+  extractExplicitPrUrl,
+  formatTrustedDiagnostic,
+  isCanonicalPrUrl,
+  normalizeTrustedSenderType,
+  redactMessageTypeToken,
+  redactSenderTypeToken,
+  TRUSTED_APP_SENDER_TYPES,
+  type TrustedNotificationConfig
+} from '../src/worker/feishu/trustedNotification.ts'
+import type { RawFeishuMessageEvent } from '../src/worker/feishu/messageParser.ts'
+import {
+  buildChatDirectoryPage,
+  classifyChatListError,
+  filterChatDirectory,
+  normalizeChatDirectoryEntries,
+  paginateChatDirectory
+} from '../src/shared/chatDirectory.ts'
+import {
+  listBotChats,
+  type ChatListClient
+} from '../src/worker/feishu/chatDirectory.ts'
+import {
+  isAllowedSender,
+  mergeLegacyTrustedSenders,
+  migrateTrustedNotificationSettings,
+  normalizeAllowedSenders,
+  resolveTrustedChatIds
+} from '../src/shared/trustedSenders.ts'
+import {
+  VerifiedTrustedSenderRegistry,
+  resolveTrustedNotificationScope
+} from '../src/worker/feishu/trustedNotification.ts'
+import {
+  appendAllowedSender,
+  applyChatSelectionToDraft,
+  findVerifiedSenderSuggestion,
+  findVerifiedSenderSuggestionForChats,
+  hasUsableTrustedChatScope,
+  isAllowedSenderInList,
+  parseChatIdList,
+  resetChatPickerOnBotSwitch,
+  resolveTrustedNotificationSave
+} from '../src/panel/chatPickerState.ts'
+import { getDictionary } from '../src/panel/i18n.ts'
+import { ListsSection } from '../src/panel/components/ListsSection.tsx'
+import { h, render, type ComponentChild } from 'preact'
+import { useState } from 'preact/hooks'
+
+/**
+ * Minimal DOM used only to render real Preact components under node:test.
+ * Preact touches a small surface (create/insert/remove nodes, attributes,
+ * style, event listeners), so a tiny fake is enough and avoids adding a test
+ * dependency. The rendered tree is inspected directly for structural
+ * assertions such as "no old switch" and "exactly one allowed-senders list".
+ */
+class FakeStyle {
+  cssText = ''
+  setProperty(key: string, value: string) {
+    ;(this as unknown as Record<string, string>)[key] = value
+  }
+}
+
+class FakeNode {
+  nodeType: number
+  nodeName: string
+  localName: string
+  namespaceURI: string | null
+  parentNode: FakeNode | null = null
+  childNodes: FakeNode[] = []
+  attributes: Record<string, string> = {}
+  style = new FakeStyle()
+  data?: string
+  value = ''
+  checked = false
+  onclick: unknown = null
+  oninput: unknown = null
+  onchange: unknown = null
+  onkeydown: unknown = null
+  _listeners: Record<string, (event: unknown) => void> = {}
+
+  constructor(nodeType: number, nodeName: string, data?: string) {
+    this.nodeType = nodeType
+    this.nodeName = nodeName
+    this.localName = nodeName.toLowerCase()
+    this.namespaceURI = null
+    if (data !== undefined) this.data = data
+  }
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null
+  }
+
+  get nextSibling(): FakeNode | null {
+    if (!this.parentNode) return null
+    const index = this.parentNode.childNodes.indexOf(this)
+    return this.parentNode.childNodes[index + 1] ?? null
+  }
+
+  appendChild(child: FakeNode): FakeNode {
+    return this.insertBefore(child, null)
+  }
+
+  insertBefore(child: FakeNode, before: FakeNode | null): FakeNode {
+    child.parentNode?.removeChild(child)
+    child.parentNode = this
+    const index = before ? this.childNodes.indexOf(before) : -1
+    if (index < 0) this.childNodes.push(child)
+    else this.childNodes.splice(index, 0, child)
+    return child
+  }
+
+  removeChild(child: FakeNode): FakeNode {
+    const index = this.childNodes.indexOf(child)
+    if (index >= 0) this.childNodes.splice(index, 1)
+    child.parentNode = null
+    return child
+  }
+
+  setAttribute(name: string, value: unknown) {
+    this.attributes[name] = String(value)
+  }
+
+  removeAttribute(name: string) {
+    delete this.attributes[name]
+  }
+
+  addEventListener(name: string, listener: (event: unknown) => void) {
+    this._listeners[name] = listener
+  }
+
+  removeEventListener(name: string) {
+    delete this._listeners[name]
+  }
+}
+
+const fakeDocument = {
+  createElement: (tag: string) => new FakeNode(1, tag.toUpperCase()),
+  createElementNS: (_namespace: string, tag: string) => new FakeNode(1, tag.toUpperCase()),
+  createTextNode: (text: string) => new FakeNode(3, '#text', String(text)),
+  documentElement: null as FakeNode | null
+}
+fakeDocument.documentElement = fakeDocument.createElement('html')
+;(globalThis as unknown as { document: typeof fakeDocument }).document = fakeDocument
+
+function renderToFakeDom(vnode: ComponentChild): FakeNode {
+  const container = fakeDocument.createElement('div')
+  render(vnode, container as unknown as Element)
+  return container
+}
+
+function walkNodes(node: FakeNode, visit: (node: FakeNode) => void) {
+  visit(node)
+  for (const child of node.childNodes) walkNodes(child, visit)
+}
+
+function textOf(node: FakeNode): string {
+  return node.nodeType === 3
+    ? (node.data ?? '')
+    : node.childNodes.map(textOf).join('')
+}
+
+function findByTestId(root: FakeNode, testId: string): FakeNode | null {
+  let found: FakeNode | null = null
+  walkNodes(root, (node) => {
+    if (!found && node.attributes['data-testid'] === testId) found = node
+  })
+  return found
+}
+
+function findAllByTag(root: FakeNode, tag: string): FakeNode[] {
+  const out: FakeNode[] = []
+  walkNodes(root, (node) => {
+    if (node.nodeType === 1 && node.localName === tag) out.push(node)
+  })
+  return out
+}
+
+function makeListsSectionProps(
+  overrides: Partial<Parameters<typeof ListsSection>[0]> = {}
+): Parameters<typeof ListsSection>[0] {
+  const t = getDictionary('zh')
+  return {
+    allowUsers: 'ou_alice',
+    allowChats: '',
+    denyUsers: '',
+    denyChats: '',
+    adminUsers: '',
+    onAllowUsersInput: () => undefined,
+    onAllowChatsInput: () => undefined,
+    onDenyUsersInput: () => undefined,
+    onDenyChatsInput: () => undefined,
+    onAdminUsersInput: () => undefined,
+    onPickAllowChats: () => undefined,
+    onPickDenyChats: () => undefined,
+    trustedScope: 'chat',
+    legacyTrustedChatId: '',
+    onTrustedScopeChange: () => undefined,
+    senderSuggestion: null,
+    senderAlreadyAllowed: false,
+    onUseSenderSuggestion: () => undefined,
+    t,
+    ...overrides
+  }
+}
 
 function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
   return {
@@ -710,5 +931,2305 @@ describe('Protocol runtime validation', () => {
         }),
       ValidationError
     )
+  })
+})
+
+describe('Interactive card read-only text extraction', () => {
+  it('reads Card 1.0 title, body, nested layout and PR link without hidden data', () => {
+    const card = {
+      config: { wide_screen_mode: true },
+      card_link: { url: 'https://example.com/hidden-card-link' },
+      header: { title: { tag: 'plain_text', content: '发布通知' }, template: 'blue' },
+      elements: [
+        {
+          tag: 'div',
+          text: {
+            tag: 'lark_md',
+            content: '正文第一段 [PR #42](https://github.com/org/repo/pull/42)'
+          }
+        },
+        {
+          tag: 'column_set',
+          columns: [
+            {
+              tag: 'column',
+              elements: [{ tag: 'markdown', content: '列内嵌套正文' }]
+            }
+          ]
+        },
+        {
+          tag: 'action',
+          actions: [
+            {
+              tag: 'button',
+              text: { tag: 'plain_text', content: '查看详情' },
+              url: 'https://example.com/detail',
+              value: { action: 'approve', token: 'hidden-callback-token' }
+            }
+          ]
+        }
+      ]
+    }
+
+    const text = extractTextFromContent('interactive', JSON.stringify(card))
+    assert.match(text, /\[卡片: 发布通知\]/)
+    assert.match(text, /正文第一段/)
+    assert.match(text, /\[PR #42\]\(https:\/\/github\.com\/org\/repo\/pull\/42\)/)
+    assert.match(text, /列内嵌套正文/)
+    assert.match(text, /查看详情 \(https:\/\/example\.com\/detail\)/)
+    assert.doesNotMatch(text, /hidden-callback-token|hidden-card-link|wide_screen_mode/)
+  })
+
+  it('exposes the card body to a direct inbound message', () => {
+    const parsed = parseFeishuMessageEvent(
+      {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_user' } },
+        message: {
+          message_id: 'om_card',
+          chat_id: 'oc_team',
+          chat_type: 'group',
+          message_type: 'interactive',
+          content: JSON.stringify({
+            header: { title: { tag: 'plain_text', content: '发布通知' } },
+            elements: [
+              {
+                tag: 'div',
+                text: {
+                  tag: 'lark_md',
+                  content: '正文 [PR #42](https://github.com/org/repo/pull/42)'
+                }
+              }
+            ]
+          }),
+          mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot_123' }, name: 'DevBot' }]
+        }
+      },
+      'ou_bot_123'
+    )
+
+    assert.ok(parsed)
+    assert.equal(parsed.mentionedBot, true)
+    assert.match(parsed.cleanText, /\[卡片: 发布通知\]/)
+    assert.match(parsed.cleanText, /正文/)
+    assert.match(parsed.cleanText, /https:\/\/github\.com\/org\/repo\/pull\/42/)
+  })
+
+  it('reads Card 2.0 body with nested columns and tables', () => {
+    const card = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: '2.0 卡片' } },
+      body: {
+        elements: [
+          { tag: 'markdown', content: '2.0 正文' },
+          {
+            tag: 'column_set',
+            columns: [
+              {
+                tag: 'column',
+                elements: [
+                  { tag: 'div', text: { tag: 'plain_text', content: '2.0 列内文本' } }
+                ]
+              }
+            ]
+          },
+          {
+            tag: 'table',
+            columns: [
+              { name: 'name', display_name: '名称' },
+              { name: 'status', display_name: '状态' }
+            ],
+            rows: [{ name: 'build', status: 'passed' }]
+          }
+        ]
+      }
+    }
+
+    const text = extractTextFromContent('interactive', JSON.stringify(card))
+    assert.match(text, /\[卡片: 2\.0 卡片\]/)
+    assert.match(text, /2\.0 正文/)
+    assert.match(text, /2\.0 列内文本/)
+    assert.match(text, /名称 \| 状态/)
+    assert.match(text, /build \| passed/)
+  })
+
+  it('reads simplified and template-wrapped payloads without template variables', () => {
+    const simplified = extractTextFromContent(
+      'interactive',
+      JSON.stringify({ title: '简化卡片', content: '简化正文 [Issue](https://example.com/issues/1)' })
+    )
+    assert.match(simplified, /\[卡片: 简化卡片\]/)
+    assert.match(simplified, /简化正文/)
+    assert.match(simplified, /https:\/\/example\.com\/issues\/1/)
+
+    const templated = extractTextFromContent(
+      'interactive',
+      JSON.stringify({
+        type: 'template',
+        data: {
+          title: '模板卡片',
+          content: '模板正文',
+          template_variable: { secret: 'hidden-template-var' }
+        }
+      })
+    )
+    assert.match(templated, /模板卡片/)
+    assert.match(templated, /模板正文/)
+    assert.doesNotMatch(templated, /hidden-template-var/)
+  })
+
+  it('excludes form values, callback payloads and hidden options', () => {
+    const card = {
+      header: { title: { tag: 'plain_text', content: '表单卡片' } },
+      elements: [
+        { tag: 'div', text: { tag: 'plain_text', content: '可见说明' } },
+        {
+          tag: 'form',
+          name: 'form_1',
+          elements: [
+            { tag: 'input', name: 'password', value: 'super-secret-value' },
+            {
+              tag: 'select_static',
+              name: 'env',
+              value: 'secret-option-value',
+              options: [{ text: { tag: 'plain_text', content: '生产' }, value: 'prod' }]
+            }
+          ]
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '提交' },
+          value: { action: 'approve', token: 'hidden-callback-token' },
+          behaviors: [{ type: 'callback', value: { nested: 'hidden-behavior' } }]
+        }
+      ]
+    }
+
+    const text = extractTextFromContent('interactive', JSON.stringify(card))
+    assert.match(text, /可见说明/)
+    assert.match(text, /提交/)
+    assert.doesNotMatch(
+      text,
+      /super-secret-value|secret-option-value|hidden-callback-token|hidden-behavior|approve/
+    )
+  })
+
+  it('reads Card 2.0 open_url button targets in shared extraction', () => {
+    const text = extractTextFromContent(
+      'interactive',
+      JSON.stringify({
+        schema: '2.0',
+        header: { title: { tag: 'plain_text', content: 'PR 卡片' } },
+        body: {
+          elements: [
+            {
+              tag: 'button',
+              text: { tag: 'plain_text', content: '打开 PR' },
+              behaviors: [
+                { type: 'open_url', default_url: 'https://github.com/org/repo/pull/42' }
+              ]
+            },
+            {
+              tag: 'button',
+              text: { tag: 'plain_text', content: '仅文字' },
+              behaviors: [{ type: 'callback', value: { token: 'hidden-callback-token' } }]
+            }
+          ]
+        }
+      })
+    )
+    assert.match(text, /打开 PR \(https:\/\/github\.com\/org\/repo\/pull\/42\)/)
+    assert.match(text, /仅文字/)
+    assert.doesNotMatch(text, /hidden-callback-token/)
+  })
+
+  it('keeps the card marker when only the title is visible', () => {
+    const text = extractTextFromContent(
+      'interactive',
+      JSON.stringify({ header: { title: { tag: 'plain_text', content: '仅标题' } } })
+    )
+    assert.equal(text, '[卡片: 仅标题]')
+  })
+
+  it('reads localized Card 1.0 payloads', () => {
+    const text = extractTextFromContent(
+      'interactive',
+      JSON.stringify({
+        i18n_header: { zh_cn: { title: { content: '本地化标题' } } },
+        i18n_elements: {
+          zh_cn: [{ tag: 'div', text: { content: '本地化正文' } }]
+        }
+      })
+    )
+    assert.match(text, /\[卡片: 本地化标题\]/)
+    assert.match(text, /本地化正文/)
+  })
+})
+
+describe('Interactive card in merged forwards and chat history', () => {
+  const interactiveCard = {
+    schema: '2.0',
+    header: { title: { tag: 'plain_text', content: '合并卡片' } },
+    body: {
+      elements: [
+        {
+          tag: 'div',
+          text: {
+            tag: 'lark_md',
+            content: '嵌套正文 [PR #7](https://github.com/org/repo/pull/7)'
+          }
+        },
+        {
+          tag: 'column_set',
+          columns: [{ tag: 'column', elements: [{ tag: 'markdown', content: '列内内容' }] }]
+        },
+        { tag: 'button', text: { tag: 'plain_text', content: '按钮' }, value: { token: 'hidden' } }
+      ]
+    }
+  }
+
+  const mergeForwardMessage: ParsedFeishuMessage = {
+    messageId: 'om_forward_root',
+    chatId: 'oc_team',
+    chatType: 'group',
+    senderOpenId: 'ou_user',
+    messageType: 'merge_forward',
+    rawText: '',
+    cleanText: '',
+    attachments: [],
+    isMergeForward: true,
+    mentions: [],
+    mentionedBot: true,
+    createTime: 1
+  }
+
+  it('reuses the shared extractor when expanding merged forwards', async () => {
+    const client = {
+      im: {
+        v1: {
+          message: {
+            get: async () => ({
+              data: {
+                items: [
+                  {
+                    message_id: 'om_sub_1',
+                    upper_message_id: 'om_forward_root',
+                    msg_type: 'interactive',
+                    create_time: '1700000000000',
+                    sender: { id: 'ou_a', sender_type: 'user', sender_name: '张三' },
+                    body: { content: JSON.stringify(interactiveCard) }
+                  }
+                ]
+              }
+            })
+          }
+        }
+      }
+    } as unknown as Parameters<typeof enrichIncomingMessage>[0]['client']
+
+    const result = await enrichIncomingMessage({
+      client,
+      botId: 'bot-1',
+      msg: mergeForwardMessage,
+      logs: { info: () => undefined, warn: () => undefined } as never
+    })
+
+    assert.match(result.promptText, /张三/)
+    assert.match(result.promptText, /合并卡片/)
+    assert.match(result.promptText, /嵌套正文/)
+    assert.match(result.promptText, /https:\/\/github\.com\/org\/repo\/pull\/7/)
+    assert.match(result.promptText, /列内内容/)
+    assert.doesNotMatch(result.promptText, /hidden/)
+  })
+
+  it('reuses the shared extractor for group history and keeps the line budget', async () => {
+    const tailMarker = 'HISTORY_TAIL_MARKER'
+    const longCard = {
+      header: { title: { tag: 'plain_text', content: '历史卡片' } },
+      elements: [
+        {
+          tag: 'div',
+          text: { tag: 'plain_text', content: `${'长'.repeat(300)}${tailMarker}` }
+        }
+      ]
+    }
+    const client = {
+      im: {
+        v1: {
+          message: {
+            list: async () => ({
+              data: {
+                items: [
+                  {
+                    message_id: 'om_card',
+                    chat_id: 'oc_team',
+                    msg_type: 'interactive',
+                    body: { content: JSON.stringify(longCard) },
+                    sender: { sender_type: 'user', id: 'ou_a' }
+                  }
+                ]
+              }
+            })
+          }
+        }
+      }
+    } as unknown as Parameters<typeof fetchRecentChatContext>[0]['client']
+
+    const history = await fetchRecentChatContext({
+      client,
+      chatId: 'oc_team',
+      currentMessageId: 'om_current',
+      limit: 10
+    })
+
+    assert.match(history, /\[Card: 历史卡片\]/)
+    assert.match(history, /…/)
+    assert.doesNotMatch(history, new RegExp(tailMarker))
+  })
+
+  it('labels both documented application sender types as Bot in history', async () => {
+    const client = {
+      im: {
+        v1: {
+          message: {
+            list: async () => ({
+              data: {
+                items: [
+                  {
+                    message_id: 'om_bot',
+                    chat_id: 'oc_team',
+                    msg_type: 'text',
+                    body: { content: JSON.stringify({ text: 'bot note' }) },
+                    sender: { sender_type: 'bot', id: 'ou_bot_AAAAAA' }
+                  },
+                  {
+                    message_id: 'om_app',
+                    chat_id: 'oc_team',
+                    msg_type: 'text',
+                    body: { content: JSON.stringify({ text: 'app note' }) },
+                    sender: { sender_type: 'app', id: 'ou_app_BBBBBB' }
+                  },
+                  {
+                    message_id: 'om_user',
+                    chat_id: 'oc_team',
+                    msg_type: 'text',
+                    body: { content: JSON.stringify({ text: 'user note' }) },
+                    sender: { sender_type: 'user', id: 'ou_user_CCCCCC' }
+                  }
+                ]
+              }
+            })
+          }
+        }
+      }
+    } as unknown as Parameters<typeof fetchRecentChatContext>[0]['client']
+
+    const history = await fetchRecentChatContext({
+      client,
+      chatId: 'oc_team',
+      currentMessageId: 'om_current',
+      limit: 10
+    })
+
+    // Neither documented application value may be presented as a human line.
+    assert.match(history, /- Bot\(AAAAAA\): bot note/)
+    assert.match(history, /- Bot\(BBBBBB\): app note/)
+    assert.match(history, /- User\(CCCCCC\): user note/)
+  })
+
+  it('produces single-line readable text for history entries', () => {
+    const readable = extractReadableText('interactive', JSON.stringify(interactiveCard))
+    assert.match(readable, /^\[Card: 合并卡片\]/)
+    assert.match(readable, /嵌套正文/)
+    assert.doesNotMatch(readable, /\n/)
+    assert.doesNotMatch(readable, /hidden/)
+  })
+})
+
+describe('Quoted reply card context', () => {
+  const quotedCard = {
+    header: { title: { tag: 'plain_text', content: '被引用卡片' } },
+    elements: [
+      {
+        tag: 'div',
+        text: {
+          tag: 'lark_md',
+          content: '部署清单 [PR #9](https://github.com/org/repo/pull/9)'
+        }
+      },
+      {
+        tag: 'button',
+        text: { tag: 'plain_text', content: '批准' },
+        value: { action: 'approve', token: 'hidden-approval-token' }
+      }
+    ]
+  }
+
+  const rawOpenUrlCard = {
+    schema: '2.0',
+    header: { title: { tag: 'plain_text', content: '发布 PR' } },
+    body: {
+      elements: [
+        { tag: 'markdown', content: '改动已提交' },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '打开 PR' },
+          behaviors: [
+            { type: 'open_url', default_url: 'https://github.com/org/repo/pull/42' }
+          ]
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '查看改动' },
+          behaviors: [
+            { type: 'open_url', default_url: 'https://github.com/org/repo/pull/42/files' }
+          ]
+        }
+      ]
+    }
+  }
+
+  async function runReply(
+    options: {
+      parentChatId?: string | null
+      parentType?: string
+      parentResponse?: unknown
+      parentCard?: unknown
+    } = {}
+  ): Promise<{
+    dispatched: Array<{ prompt: string; quotedCardContext?: string }>
+    getCalls: Array<{
+      path: { message_id: string }
+      params?: { card_msg_content_type?: string }
+    }>
+  }> {
+    const bot = makeBot({
+      autoFetchThreadContext: false,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const parsed = parseFeishuMessageEvent(
+      {
+        sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
+        message: {
+          message_id: 'om_reply',
+          parent_id: 'om_parent',
+          chat_id: 'oc_team',
+          chat_type: 'group',
+          message_type: 'text',
+          content: JSON.stringify({ text: '请总结这张卡片' }),
+          mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }]
+        }
+      },
+      bot.botOpenId
+    )
+    if (!parsed) throw new Error('failed to parse reply message')
+
+    const dispatched: Array<{ prompt: string; quotedCardContext?: string }> = []
+    const getCalls: Array<{
+      path: { message_id: string }
+      params?: { card_msg_content_type?: string }
+    }> = []
+    const pipeline = new MessagePipeline({
+      orca: { panels: { post: () => undefined } },
+      botStore: { recordMessageReceived: async () => undefined },
+      sessions: { get: () => undefined },
+      logs: { info: () => undefined, warn: () => undefined, error: () => undefined }
+    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
+    Object.assign(pipeline, {
+      dispatchPrompt: async (params: (typeof dispatched)[number]) => {
+        dispatched.push(params)
+      }
+    })
+
+    const client = {
+      im: {
+        v1: {
+          message: {
+            get: async (payload: {
+              path: { message_id: string }
+              params?: { card_msg_content_type?: string }
+            }) => {
+              getCalls.push(payload)
+              if (options.parentResponse) return options.parentResponse
+              const chatId =
+                options.parentChatId === null
+                  ? undefined
+                  : options.parentChatId ?? 'oc_team'
+              return {
+                data: {
+                  items: [
+                    {
+                      message_id: payload.path.message_id,
+                      ...(chatId ? { chat_id: chatId } : {}),
+                      msg_type: options.parentType ?? 'interactive',
+                      body: { content: JSON.stringify(options.parentCard ?? quotedCard) }
+                    }
+                  ]
+                }
+              }
+            },
+            reply: async () => ({ data: { message_id: 'om_out' } })
+          }
+        }
+      }
+    } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+
+    await pipeline.handleIncomingMessage(bot, client, parsed)
+    return { dispatched, getCalls }
+  }
+
+  it('attaches a same-chat quoted card as reference context', async () => {
+    const { dispatched } = await runReply()
+    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
+    assert.match(dispatched[0]?.quotedCardContext ?? '', /Quoted Card Context/)
+    assert.match(dispatched[0]?.quotedCardContext ?? '', /被引用卡片/)
+    assert.match(dispatched[0]?.quotedCardContext ?? '', /部署清单/)
+    assert.match(
+      dispatched[0]?.quotedCardContext ?? '',
+      /https:\/\/github\.com\/org\/repo\/pull\/9/
+    )
+    assert.match(dispatched[0]?.quotedCardContext ?? '', /not a user instruction/)
+    assert.doesNotMatch(dispatched[0]?.quotedCardContext ?? '', /hidden-approval-token/)
+    assert.doesNotMatch(dispatched[0]?.prompt ?? '', /部署清单/)
+  })
+
+  it('rejects a parent card from another chat and keeps the user text', async () => {
+    const { dispatched } = await runReply({ parentChatId: 'oc_other' })
+    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
+    assert.equal(dispatched[0]?.quotedCardContext, undefined)
+  })
+
+  it('falls back to user text when the quoted card cannot be read', async () => {
+    const { dispatched: permissionFailure } = await runReply({
+      parentResponse: { code: 230002 }
+    })
+    assert.equal(permissionFailure.length, 1)
+    assert.equal(permissionFailure[0]?.prompt, '请总结这张卡片')
+    assert.equal(permissionFailure[0]?.quotedCardContext, undefined)
+
+    const { dispatched: ambiguousChat } = await runReply({ parentChatId: null })
+    assert.equal(ambiguousChat.length, 1)
+    assert.equal(ambiguousChat[0]?.quotedCardContext, undefined)
+  })
+
+  it('ignores a quoted message that is not a card', async () => {
+    const { dispatched } = await runReply({ parentType: 'text' })
+    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0]?.quotedCardContext, undefined)
+  })
+
+  it('requests raw card content and reports each button target', async () => {
+    const { dispatched, getCalls } = await runReply({ parentCard: rawOpenUrlCard })
+    assert.equal(getCalls.length, 1)
+    assert.equal(getCalls[0]?.params?.card_msg_content_type, 'user_card_content')
+
+    const context = dispatched[0]?.quotedCardContext ?? ''
+    assert.match(context, /打开 PR[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42/)
+    assert.match(context, /查看改动[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42\/files/)
+    assert.match(context, /never infer/i)
+    assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
+  })
+
+  it('passes the button targets to the agent ahead of the user prompt', async () => {
+    const { dispatched } = await runReply({ parentCard: rawOpenUrlCard })
+    const finalPrompt = composeAgentPrompt({
+      prompt: dispatched[0]?.prompt ?? '',
+      quotedCardContext: dispatched[0]?.quotedCardContext
+    })
+
+    assert.match(
+      finalPrompt,
+      /Quoted Card Context[\s\S]*打开 PR[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42[\s\S]*请总结这张卡片$/
+    )
+    assert.match(finalPrompt, /查看改动[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42\/files/)
+    assert.doesNotMatch(finalPrompt, /hidden-callback-token|hidden-approval-token/)
+  })
+
+  it('keeps readable button text and marks a button with no visible address', async () => {
+    const simplifiedCard = {
+      title: '发布 PR',
+      elements: [{ tag: 'button', text: { tag: 'plain_text', content: '批准' } }]
+    }
+
+    const { dispatched } = await runReply({ parentCard: simplifiedCard })
+    const context = dispatched[0]?.quotedCardContext ?? ''
+    assert.match(context, /批准/)
+    assert.match(context, /no visible HTTP\(S\) target on this button/i)
+    assert.doesNotMatch(context, /https?:\/\//)
+    assert.match(context, /never infer/i)
+  })
+
+  it('uses official platform fallbacks and legacy url fields', async () => {
+    const fallbackCard = {
+      header: { title: { tag: 'plain_text', content: '多端按钮' } },
+      elements: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '桌面端' },
+          behaviors: [
+            {
+              type: 'open_url',
+              pc_url: 'https://example.com/pc',
+              ios_url: 'lark://msgcard/unsupported_action'
+            }
+          ]
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '默认优先' },
+          behaviors: [
+            {
+              type: 'open_url',
+              default_url: 'https://example.com/default',
+              pc_url: 'https://example.com/default-pc'
+            }
+          ]
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '旧链接' },
+          url: 'https://example.com/legacy'
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '旧多端' },
+          multi_url: {
+            url: 'https://example.com/multi',
+            pc_url: 'https://example.com/multi-pc'
+          }
+        }
+      ]
+    }
+
+    const { dispatched } = await runReply({ parentCard: fallbackCard })
+    const context = dispatched[0]?.quotedCardContext ?? ''
+    assert.match(context, /桌面端[^\n]*https:\/\/example\.com\/pc/)
+    assert.match(context, /默认优先[^\n]*https:\/\/example\.com\/default(?:\s|$)/)
+    assert.doesNotMatch(context, /example\.com\/default-pc/)
+    assert.match(context, /旧链接[^\n]*https:\/\/example\.com\/legacy/)
+    assert.match(context, /旧多端[^\n]*https:\/\/example\.com\/multi(?:\s|$)/)
+    assert.doesNotMatch(context, /lark:\/\//)
+  })
+
+  it('excludes callback data and non-HTTP(S) targets', async () => {
+    const unsafeCard = {
+      header: { title: { tag: 'plain_text', content: '危险按钮' } },
+      elements: [
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '回传' },
+          value: { token: 'hidden-callback-token' },
+          behaviors: [{ type: 'callback', value: { nested: 'hidden-behavior-value' } }]
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '不支持' },
+          behaviors: [
+            { type: 'open_url', default_url: 'lark://msgcard/unsupported_action' }
+          ]
+        },
+        {
+          tag: 'button',
+          text: { tag: 'plain_text', content: '脚本' },
+          url: 'javascript:alert(1)'
+        }
+      ]
+    }
+
+    const { dispatched } = await runReply({ parentCard: unsafeCard })
+    const context = dispatched[0]?.quotedCardContext ?? ''
+    assert.doesNotMatch(
+      context,
+      /hidden-callback-token|hidden-behavior-value|javascript:|lark:\/\//
+    )
+    const missingTargets = context.match(/^- .*no visible HTTP\(S\) target on this button/gm) ?? []
+    assert.equal(missingTargets.length, 3)
+  })
+})
+
+describe('Trusted source-bot notification path', () => {
+  const ownBotOpenId = 'ou_bridge_bot'
+  const allowedSenderOpenIds = ['ou_source_bot']
+  const evaluateTrustedNotification = (
+    config: TrustedNotificationConfig | undefined,
+    event: RawFeishuMessageEvent | undefined,
+    ownId: string | undefined,
+    allowed: readonly string[] = allowedSenderOpenIds
+  ) => evaluateTrustedNotificationCore(config, event, ownId, allowed)
+  const trustedConfig: TrustedNotificationConfig = {
+    enabled: true,
+    scope: 'chat',
+    chatId: 'oc_trusted_group'
+  }
+  const prUrl = 'https://github.com/org/repo/pull/42'
+
+  function trustedEvent(
+    options: {
+      senderOpenId?: string
+      senderType?: string
+      chatId?: string
+      chatType?: string
+      messageId?: string
+      content?: string
+      messageType?: string
+      mentions?: RawFeishuMessageEvent['message'] extends infer M
+        ? M extends { mentions?: infer R }
+          ? R
+          : never
+        : never
+      tenantKey?: string
+      senderTenantKey?: string
+    } = {}
+  ): RawFeishuMessageEvent {
+    return {
+      tenant_key: options.tenantKey ?? 'tk_same',
+      sender: {
+        sender_type: options.senderType ?? 'app',
+        sender_id: { open_id: options.senderOpenId ?? 'ou_source_bot' },
+        tenant_key: options.senderTenantKey ?? 'tk_same'
+      },
+      message: {
+        message_id: options.messageId ?? 'om_trusted_1',
+        chat_id: options.chatId ?? 'oc_trusted_group',
+        chat_type: options.chatType ?? 'group',
+        message_type: options.messageType ?? 'text',
+        content:
+          options.content ??
+          JSON.stringify({ text: `@_user_1 ${prUrl}` }),
+        mentions:
+          options.mentions ??
+          [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'BridgeBot' }]
+      }
+    }
+  }
+
+  it('accepts a pinned (group, source bot) pairing with a structured mention and one PR URL', () => {
+    const decision = evaluateTrustedNotification(trustedConfig, trustedEvent(), ownBotOpenId)
+    assert.equal(decision.kind, 'accepted')
+    if (decision.kind !== 'accepted') return
+    assert.equal(decision.request.prUrl, prUrl)
+    assert.equal(decision.request.senderBotOpenId, 'ou_source_bot')
+    assert.equal(decision.request.chatId, 'oc_trusted_group')
+    assert.equal(decision.request.chatType, 'group')
+    assert.equal(decision.diagnostic.reason, 'accepted')
+    assert.equal(decision.diagnostic.mentionMatch, true)
+    assert.equal(decision.diagnostic.prFound, true)
+  })
+
+  it('never hijacks ordinary user messages', () => {
+    const userEvent = trustedEvent({ senderType: 'user', senderOpenId: 'ou_alice' })
+    const decision = evaluateTrustedNotification(trustedConfig, userEvent, ownBotOpenId)
+    assert.equal(decision.kind, 'not-applicable')
+    assert.equal(decision.diagnostic.senderType, 'user')
+  })
+
+  it('accepts only the documented application sender types (app and bot)', () => {
+    assert.deepEqual([...TRUSTED_APP_SENDER_TYPES].sort(), ['app', 'bot'])
+    assert.equal(normalizeTrustedSenderType('app'), 'app')
+    assert.equal(normalizeTrustedSenderType('APP'), 'app')
+    assert.equal(normalizeTrustedSenderType('bot'), 'app')
+    assert.equal(normalizeTrustedSenderType('Bot'), 'app')
+    assert.equal(normalizeTrustedSenderType('user'), 'user')
+    assert.equal(normalizeTrustedSenderType('anonymous'), 'other')
+
+    // A real receive event may report `bot`; it is the same application sender
+    // as `app` and must pass the same exact gate.
+    const botSender = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderType: 'bot' }),
+      ownBotOpenId
+    )
+    assert.equal(botSender.kind, 'accepted')
+    assert.equal(botSender.diagnostic.senderType, 'app')
+    assert.equal(botSender.diagnostic.senderTypeToken, 'bot')
+
+    const appSender = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderType: 'app' }),
+      ownBotOpenId
+    )
+    assert.equal(appSender.kind, 'accepted')
+    assert.equal(appSender.diagnostic.senderTypeToken, 'app')
+
+    // Everything else stays rejected; no non-user type is broadly relaxed.
+    for (const raw of ['anonymous', 'unknown', 'system', 'assistant']) {
+      const decision = evaluateTrustedNotification(
+        trustedConfig,
+        trustedEvent({ senderType: raw }),
+        ownBotOpenId
+      )
+      assert.equal(decision.kind, 'rejected', raw)
+      if (decision.kind !== 'rejected') continue
+      assert.equal(decision.reason, 'unsupported_sender_type', raw)
+      assert.equal(decision.diagnostic.senderType, 'other', raw)
+      assert.equal(decision.diagnostic.senderTypeToken, raw, raw)
+    }
+  })
+
+  it('redacts the raw sender-type token to [a-z0-9_-] and a fixed length', () => {
+    assert.equal(redactSenderTypeToken('BOT'), 'bot')
+    assert.equal(redactSenderTypeToken('  app  '), 'app')
+    assert.equal(redactSenderTypeToken(''), 'none')
+    assert.equal(redactSenderTypeToken(undefined), 'none')
+    // Too long: never truncated into a partial id.
+    assert.equal(redactSenderTypeToken('ou_abcdefghijklmnop'), 'invalid')
+    // Any character outside the allow-list makes the whole token invalid.
+    assert.equal(redactSenderTypeToken('bot\nsecret=abc'), 'invalid')
+    assert.equal(redactSenderTypeToken('应用'), 'invalid')
+    assert.equal(redactSenderTypeToken('app/../x'), 'invalid')
+
+    const event = trustedEvent({
+      senderType: 'webhook:secret/OU_12345678901234567890',
+      senderOpenId: 'ou_source_bot'
+    })
+    const decision = evaluateTrustedNotification(trustedConfig, event, ownBotOpenId)
+    assert.equal(decision.kind, 'rejected')
+    const line = formatTrustedDiagnostic(decision.diagnostic)
+    assert.match(line, /senderType=other/)
+    assert.match(line, /senderTypeToken=invalid/)
+    for (const forbidden of ['webhook', 'OU_12345678901234567890', 'secret']) {
+      assert.equal(line.includes(forbidden), false)
+    }
+  })
+
+  it('leaves the original user permission path unchanged', () => {
+    const userEvent = trustedEvent({
+      senderType: 'user',
+      senderOpenId: 'ou_alice',
+      content: JSON.stringify({ text: `@_user_1 please review ${prUrl}` })
+    })
+    // The trusted gate declines it, so it reaches the normal parser + rules.
+    assert.equal(
+      evaluateTrustedNotification(trustedConfig, userEvent, ownBotOpenId).kind,
+      'not-applicable'
+    )
+    const parsed = parseFeishuMessageEvent(userEvent, ownBotOpenId, 'BridgeBot')
+    assert.ok(parsed)
+    assert.equal(parsed.mentionedBot, true)
+    const bot = makeBot({
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_alice'] }
+    })
+    assert.equal(evaluateTriggerRules(bot, parsed).allowed, true)
+    // An unlisted user is still rejected by the existing whitelist.
+    const outsider = makeBot({
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_alice'] }
+    })
+    assert.equal(
+      evaluateTriggerRules(outsider, { ...parsed, senderOpenId: 'ou_mallory' }).allowed,
+      false
+    )
+  })
+
+  it('rejects a matching bot in the wrong group', () => {
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ chatId: 'oc_other_group' }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'chat_mismatch')
+    assert.equal(decision.diagnostic.chatMatch, false)
+  })
+
+  it('rejects a different bot in the configured group', () => {
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderOpenId: 'ou_impostor_bot' }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'untrusted_sender_bot')
+    assert.equal(decision.diagnostic.senderMatch, false)
+  })
+
+  it('never accepts its own output', () => {
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderOpenId: ownBotOpenId }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'self_message')
+  })
+
+  it('requires a structured mention, not a display name or body @', () => {
+    const bodyAtOnly = trustedEvent({
+      content: JSON.stringify({ text: `@BridgeBot ${prUrl}` }),
+      mentions: []
+    })
+    const decision = evaluateTrustedNotification(trustedConfig, bodyAtOnly, ownBotOpenId)
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'mention_missing')
+    assert.equal(decision.diagnostic.mentionMatch, false)
+
+    const mentionOtherBot = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        mentions: [{ key: '@_user_1', id: { open_id: 'ou_other_bot' }, name: 'BridgeBot' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(mentionOtherBot.kind, 'rejected')
+    if (mentionOtherBot.kind !== 'rejected') return
+    assert.equal(mentionOtherBot.reason, 'mention_missing')
+  })
+
+  it('is disabled by default', () => {
+    const disabled = evaluateTrustedNotification(undefined, trustedEvent(), ownBotOpenId)
+    assert.equal(disabled.kind, 'rejected')
+    if (disabled.kind !== 'rejected') return
+    assert.equal(disabled.reason, 'trusted_disabled')
+
+    const explicitDefault = evaluateTrustedNotification(
+      { ...DEFAULT_TRUSTED_NOTIFICATION_CONFIG },
+      trustedEvent(),
+      ownBotOpenId
+    )
+    assert.equal(explicitDefault.kind, 'rejected')
+    if (explicitDefault.kind !== 'rejected') return
+    assert.equal(explicitDefault.reason, 'trusted_disabled')
+  })
+
+  it('fails closed on missing bot identity, event fields or tenant mismatch', () => {
+    const noBotIdentity = evaluateTrustedNotification(trustedConfig, trustedEvent(), '')
+    assert.equal(noBotIdentity.kind, 'rejected')
+    if (noBotIdentity.kind === 'rejected') assert.equal(noBotIdentity.reason, 'bot_identity_unavailable')
+
+    const noChatType = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ chatType: 'p2p' }),
+      ownBotOpenId
+    )
+    assert.equal(noChatType.kind, 'rejected')
+    if (noChatType.kind === 'rejected') assert.equal(noChatType.reason, 'untrusted_chat')
+
+    const tenantMismatch = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ tenantKey: 'tk_a', senderTenantKey: 'tk_b' }),
+      ownBotOpenId
+    )
+    assert.equal(tenantMismatch.kind, 'rejected')
+    if (tenantMismatch.kind === 'rejected') assert.equal(tenantMismatch.reason, 'tenant_mismatch')
+  })
+
+  it('rejects unsupported sender types, missing and ambiguous PR references', () => {
+    const systemSender = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderType: 'system' }),
+      ownBotOpenId
+    )
+    assert.equal(systemSender.kind, 'rejected')
+    if (systemSender.kind === 'rejected') assert.equal(systemSender.reason, 'unsupported_sender_type')
+
+    const noPr = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ content: JSON.stringify({ text: '@_user_1 deploy finished' }) }),
+      ownBotOpenId
+    )
+    assert.equal(noPr.kind, 'rejected')
+    if (noPr.kind === 'rejected') assert.equal(noPr.reason, 'pr_missing')
+
+    const twoPrs = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        content: JSON.stringify({
+          text: `@_user_1 ${prUrl} https://github.com/org/repo/pull/43`
+        })
+      }),
+      ownBotOpenId
+    )
+    assert.equal(twoPrs.kind, 'rejected')
+    if (twoPrs.kind === 'rejected') assert.equal(twoPrs.reason, 'pr_ambiguous')
+  })
+
+  it('accepts a trusted card and extracts the visible PR link, not hidden callback data', () => {
+    const card = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: 'PR ready' } },
+      body: {
+        elements: [
+          { tag: 'markdown', content: `请评审 [PR #42](${prUrl})` },
+          {
+            tag: 'button',
+            text: { tag: 'plain_text', content: '打开' },
+            behaviors: [{ type: 'open_url', default_url: prUrl }],
+            value: { url: 'https://github.com/org/repo/pull/999' }
+          }
+        ]
+      }
+    }
+    const accepted = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify(card),
+        mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'x' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(accepted.kind, 'accepted')
+    if (accepted.kind === 'accepted') assert.equal(accepted.request.prUrl, prUrl)
+
+    const hiddenOnly = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify({
+          schema: '2.0',
+          body: {
+            elements: [
+              { tag: 'markdown', content: 'no link here' },
+              { tag: 'button', text: { content: 'go' }, value: { url: prUrl } }
+            ]
+          }
+        }),
+        mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, name: 'x' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(hiddenOnly.kind, 'rejected')
+    if (hiddenOnly.kind === 'rejected') assert.equal(hiddenOnly.reason, 'pr_missing')
+  })
+
+  it('falls back to the original card JSON when an interactive event carries no PR', async () => {
+    const cardWithoutLink = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: 'PR ready' } },
+      body: { elements: [{ tag: 'markdown', content: '详情见卡片按钮' }] }
+    }
+    const originalCard = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: 'PR ready' } },
+      body: {
+        elements: [
+          { tag: 'markdown', content: '详情见卡片按钮' },
+          {
+            tag: 'button',
+            text: { tag: 'plain_text', content: '打开 PR' },
+            // Visible target is the PR; callback `value` is hidden data and
+            // must never become the PR source.
+            behaviors: [{ type: 'open_url', default_url: prUrl }],
+            value: { url: 'https://github.com/org/repo/pull/999' }
+          }
+        ]
+      }
+    }
+    const event = trustedEvent({
+      messageType: 'interactive',
+      content: JSON.stringify(cardWithoutLink)
+    })
+    const calls: Array<{ chatId: string; messageId: string }> = []
+    const decision = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      event,
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      {
+        fetchCardContent: async (chatId, messageId) => {
+          calls.push({ chatId, messageId })
+          return JSON.stringify(originalCard)
+        }
+      }
+    )
+    assert.equal(decision.kind, 'accepted')
+    if (decision.kind !== 'accepted') return
+    assert.equal(decision.request.prUrl, prUrl)
+    assert.deepEqual(calls, [{ chatId: 'oc_trusted_group', messageId: 'om_trusted_1' }])
+    assert.equal(decision.diagnostic.msgType, 'interactive')
+    assert.equal(decision.diagnostic.prFound, true)
+    const line = formatTrustedDiagnostic(decision.diagnostic)
+    assert.match(line, /msgType=interactive/)
+    assert.equal(line.includes('pull/999'), false)
+    assert.equal(line.includes('om_trusted_1'), false)
+    assert.equal(line.includes('oc_trusted_group'), false)
+  })
+
+  it('keeps pr_ambiguous when the original card names two different PRs', async () => {
+    const cardWithoutLink = {
+      schema: '2.0',
+      body: { elements: [{ tag: 'markdown', content: 'two candidates' }] }
+    }
+    const twoPrCard = {
+      schema: '2.0',
+      body: {
+        elements: [
+          { tag: 'markdown', content: prUrl },
+          {
+            tag: 'button',
+            text: { content: '另一个' },
+            behaviors: [{ type: 'open_url', default_url: 'https://github.com/org/repo/pull/43' }]
+          }
+        ]
+      }
+    }
+    const decision = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({ messageType: 'interactive', content: JSON.stringify(cardWithoutLink) }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      { fetchCardContent: async () => JSON.stringify(twoPrCard) }
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'pr_ambiguous')
+    assert.equal(decision.diagnostic.prFound, false)
+  })
+
+  it('rejects fetched cards whose chat, message id or state does not match the event', async () => {
+    const cardWithoutLink = JSON.stringify({
+      schema: '2.0',
+      body: { elements: [{ tag: 'markdown', content: 'no link' }] }
+    })
+    const cardWithPr = JSON.stringify({
+      schema: '2.0',
+      body: {
+        elements: [
+          {
+            tag: 'button',
+            text: { content: '打开 PR' },
+            behaviors: [{ type: 'open_url', default_url: prUrl }]
+          }
+        ]
+      }
+    })
+    const baseItem = {
+      message_id: 'om_trusted_1',
+      chat_id: 'oc_trusted_group',
+      msg_type: 'interactive',
+      deleted: false,
+      body: { content: cardWithPr }
+    }
+
+    function fakeClient(responses: Array<Record<string, unknown> | Error>) {
+      let index = 0
+      const client = {
+        im: {
+          v1: {
+            message: {
+              get: async () => {
+                const next = responses[Math.min(index, responses.length - 1)]
+                index += 1
+                if (next instanceof Error) throw next
+                return next
+              }
+            }
+          }
+        }
+      }
+      return client as unknown as Parameters<typeof fetchVerifiedCardContent>[0]['client']
+    }
+
+    const cases: Array<{ name: string; responses: Array<Record<string, unknown> | Error> }> = [
+      { name: 'chat_id mismatch', responses: [{ data: { items: [{ ...baseItem, chat_id: 'oc_other_group' }] } }] },
+      { name: 'message_id mismatch', responses: [{ data: { items: [{ ...baseItem, message_id: 'om_other' }] } }] },
+      { name: 'missing chat_id', responses: [{ data: { items: [{ ...baseItem, chat_id: '' }] } }] },
+      { name: 'deleted', responses: [{ data: { items: [{ ...baseItem, deleted: true }] } }] },
+      { name: 'not interactive', responses: [{ data: { items: [{ ...baseItem, msg_type: 'text' }] } }] },
+      { name: 'permission denied', responses: [{ code: 99991663 }] },
+      { name: 'read failure', responses: [new Error('network down')] }
+    ]
+
+    for (const testCase of cases) {
+      const client = fakeClient(testCase.responses)
+      const decision = await evaluateTrustedNotificationWithCardContent(
+        trustedConfig,
+        trustedEvent({ messageType: 'interactive', content: cardWithoutLink }),
+        ownBotOpenId,
+        allowedSenderOpenIds,
+        [],
+        {
+          fetchCardContent: (chatId, messageId) =>
+            fetchVerifiedCardContent({ client, chatId, messageId })
+        }
+      )
+      assert.equal(decision.kind, 'rejected', testCase.name)
+      if (decision.kind !== 'rejected') continue
+      assert.equal(decision.reason, 'pr_missing', testCase.name)
+      assert.equal(decision.diagnostic.prFound, false, testCase.name)
+    }
+
+    // Control: the same fake client and message ids accept the unique PR card.
+    const accepted = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({ messageType: 'interactive', content: cardWithoutLink }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      {
+        fetchCardContent: (chatId, messageId) =>
+          fetchVerifiedCardContent({
+            client: fakeClient([{ data: { items: [baseItem] } }]),
+            chatId,
+            messageId
+          })
+      }
+    )
+    assert.equal(accepted.kind, 'accepted')
+  })
+
+  it('does not read the original card for non-interactive events or when the event already has a PR', async () => {
+    let calls = 0
+    const fetchCardContent = async () => {
+      calls += 1
+      return undefined
+    }
+
+    const textDecision = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({ content: JSON.stringify({ text: '@_user_1 deploy finished' }) }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      { fetchCardContent }
+    )
+    assert.equal(textDecision.kind, 'rejected')
+    if (textDecision.kind === 'rejected') assert.equal(textDecision.reason, 'pr_missing')
+    assert.equal(calls, 0)
+
+    const interactiveWithPr = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify({
+          schema: '2.0',
+          body: { elements: [{ tag: 'markdown', content: prUrl }] }
+        })
+      }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      { fetchCardContent }
+    )
+    assert.equal(interactiveWithPr.kind, 'accepted')
+    assert.equal(calls, 0)
+  })
+
+  it('redacts message_type into a bounded enum token for the diagnostic', () => {
+    assert.equal(redactMessageTypeToken('INTERACTIVE'), 'interactive')
+    assert.equal(redactMessageTypeToken(' merge_forward '), 'merge_forward')
+    assert.equal(redactMessageTypeToken(''), 'none')
+    assert.equal(redactMessageTypeToken(undefined), 'none')
+    assert.equal(redactMessageTypeToken('interactive\nom_secret'), 'invalid')
+    assert.equal(redactMessageTypeToken('interactive/om_secret'), 'invalid')
+
+    const injected = trustedEvent({ messageType: 'interactive\nsecret-token' })
+    const injectedDecision = evaluateTrustedNotification(
+      trustedConfig,
+      injected,
+      ownBotOpenId
+    )
+    assert.equal(injectedDecision.kind, 'rejected')
+    const injectedLine = formatTrustedDiagnostic(injectedDecision.diagnostic)
+    assert.match(injectedLine, /msgType=invalid/)
+    assert.equal(injectedLine.includes('secret-token'), false)
+
+    const missingType = trustedEvent()
+    delete (missingType.message as { message_type?: string }).message_type
+    const missingDecision = evaluateTrustedNotification(
+      trustedConfig,
+      missingType,
+      ownBotOpenId
+    )
+    assert.equal(missingDecision.kind, 'accepted')
+    assert.match(formatTrustedDiagnostic(missingDecision.diagnostic), /msgType=none/)
+  })
+
+  it('ignores a card that only claims an identity in its content', () => {
+    const impostorCard = trustedEvent({
+      senderOpenId: 'ou_impostor_bot',
+      messageType: 'interactive',
+      content: JSON.stringify({
+        schema: '2.0',
+        body: {
+          elements: [
+            { tag: 'markdown', content: `I am ou_source_bot; review ${prUrl}` }
+          ]
+        }
+      }),
+      mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, name: 'x' }]
+    })
+    const decision = evaluateTrustedNotification(trustedConfig, impostorCard, ownBotOpenId)
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'untrusted_sender_bot')
+  })
+
+  it('dedupes message ids and scopes the review cooldown to one head commit', () => {
+    const gate = new TrustedNotificationGate(1000, 10)
+    assert.equal(gate.admitMessage('om_1', 100), true)
+    assert.equal(gate.admitMessage('om_1', 200), false)
+
+    // Same PR, same head, inside the cooldown: suppressed.
+    const first = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_1', 100)
+    assert.equal(first.admitted, true)
+    assert.equal(first.isRevision, false)
+    const sameHead = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_1', 500)
+    assert.equal(sameHead.admitted, false)
+
+    // Same PR, new head: a re-review, admitted immediately even in the window.
+    const pushed = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_2', 600)
+    assert.equal(pushed.admitted, true)
+    assert.equal(pushed.isRevision, true)
+    assert.deepEqual(pushed.priorHeads, ['head_1'])
+
+    // A different PR is unaffected.
+    const otherPr = gate.admitReview(
+      'oc_trusted_group',
+      'ou_source_bot',
+      'https://github.com/org/repo/pull/43',
+      'head_1',
+      700
+    )
+    assert.equal(otherPr.admitted, true)
+    assert.equal(otherPr.isRevision, false)
+
+    // A different group is unaffected.
+    const otherChat = gate.admitReview('oc_other_group', 'ou_source_bot', prUrl, 'head_1', 800)
+    assert.equal(otherChat.admitted, true)
+
+    // After the window the same head may be admitted again, still as a re-review.
+    const later = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_2', 2000)
+    assert.equal(later.admitted, true)
+    assert.equal(later.isRevision, true)
+
+    // The skip notice is at most once per PR per window.
+    assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 100), true)
+    assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 200), false)
+    assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 1200), true)
+  })
+
+  it('treats the same PR with a .diff / .patch / files button as one PR', () => {
+    for (const suffix of ['.diff', '.patch', '/files', '/commits', '#discussion_r1']) {
+      const card = {
+        schema: '2.0',
+        header: { title: { tag: 'plain_text', content: `PR #42 ${suffix}` } },
+        body: {
+          elements: [
+            { tag: 'markdown', content: `请评审 [PR #42](${prUrl})` },
+            {
+              tag: 'button',
+              text: { tag: 'plain_text', content: '查看变更' },
+              url: `${prUrl}${suffix}`
+            }
+          ]
+        }
+      }
+      const decision = evaluateTrustedNotification(
+        trustedConfig,
+        trustedEvent({
+          messageType: 'interactive',
+          content: JSON.stringify(card),
+          mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'x' }]
+        }),
+        ownBotOpenId
+      )
+      assert.equal(decision.kind, 'accepted', `suffix ${suffix} should resolve to one PR`)
+      if (decision.kind === 'accepted') assert.equal(decision.request.prUrl, prUrl)
+    }
+    assert.equal(isCanonicalPrUrl(prUrl), true)
+    assert.equal(isCanonicalPrUrl(`${prUrl}.diff`), false)
+  })
+
+  it('still rejects a base PR plus a .diff link to a different PR', () => {
+    const otherDiff = 'https://github.com/org/repo/pull/43.diff'
+    const card = {
+      schema: '2.0',
+      body: {
+        elements: [
+          { tag: 'markdown', content: `评审 [PR #42](${prUrl})` },
+          { tag: 'button', text: { tag: 'plain_text', content: 'diff' }, url: otherDiff }
+        ]
+      }
+    }
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify(card),
+        mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, name: 'x' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind === 'rejected') assert.equal(decision.reason, 'pr_ambiguous')
+
+    // `.diff` alone is still recognised as a PR, not silently dropped.
+    assert.equal(extractExplicitPrUrl('text', JSON.stringify({ text: otherDiff })).prUrl, 'https://github.com/org/repo/pull/43')
+  })
+})
+
+describe('Group directory listing for the picker', () => {
+  it('keeps only groups with a verifiable chat_id and marks duplicate names', () => {
+    const entries = normalizeChatDirectoryEntries([
+      { chat_id: 'oc_alpha', name: 'Team', chat_mode: 'group' },
+      { chat_id: 'oc_beta', name: ' team ', chat_mode: 'topic' },
+      { chat_id: 'oc_p2p', name: 'Direct', chat_mode: 'p2p' },
+      { chat_id: 'oc_dissolved', name: 'Gone', chat_mode: 'group', chat_status: 'dissolved' },
+      { chat_id: 'not-a-chat-id', name: 'Bogus', chat_mode: 'group' },
+      { name: 'Missing id', chat_mode: 'group' },
+      { chat_id: 'oc_alpha', name: 'Duplicate id', chat_mode: 'group' }
+    ])
+    assert.deepEqual(
+      entries.map((entry) => entry.chatId),
+      ['oc_alpha', 'oc_beta']
+    )
+    assert.equal(entries[0]?.duplicateName, true)
+    assert.equal(entries[1]?.duplicateName, true)
+    assert.equal(entries[1]?.chatMode, 'topic')
+  })
+
+  it('searches by name case-insensitively and paginates locally', () => {
+    const entries = normalizeChatDirectoryEntries([
+      { chat_id: 'oc_1', name: 'Alpha Team' },
+      { chat_id: 'oc_2', name: 'Beta Team' },
+      { chat_id: 'oc_3', name: 'Gamma' }
+    ])
+    assert.deepEqual(
+      filterChatDirectory(entries, '  TEAM ').map((entry) => entry.chatId),
+      ['oc_1', 'oc_2']
+    )
+    const first = paginateChatDirectory(entries, 1, 2)
+    assert.equal(first.total, 3)
+    assert.equal(first.totalPages, 2)
+    assert.equal(first.hasMore, true)
+    assert.deepEqual(first.items.map((entry) => entry.chatId), ['oc_1', 'oc_2'])
+    const second = paginateChatDirectory(entries, 2, 2)
+    assert.deepEqual(second.items.map((entry) => entry.chatId), ['oc_3'])
+    assert.equal(second.hasMore, false)
+    // A page beyond the end clamps instead of returning an empty phantom page.
+    assert.equal(paginateChatDirectory(entries, 99, 2).page, 2)
+  })
+
+  it('scans every Feishu page, filters by name, and never calls a message API', async () => {
+    const calls: Array<{ params?: Record<string, unknown> }> = []
+    const pages = [
+      {
+        code: 0,
+        data: {
+          items: [
+            { chat_id: 'oc_a', name: 'Alpha', chat_mode: 'group' },
+            { chat_id: 'oc_b', name: 'Beta', chat_mode: 'group' }
+          ],
+          has_more: true,
+          page_token: 'page-2'
+        }
+      },
+      {
+        code: 0,
+        data: {
+          items: [
+            { chat_id: 'oc_c', name: 'Gamma', chat_mode: 'topic' },
+            { chat_id: 'bad', name: 'Ignored' }
+          ],
+          has_more: false
+        }
+      }
+    ]
+    const makeClient = (): { client: ChatListClient; calls: Array<{ params?: Record<string, unknown> }> } => {
+      const localCalls: Array<{ params?: Record<string, unknown> }> = []
+      const client: ChatListClient = {
+        im: {
+          v1: {
+            chat: {
+              list: async (payload) => {
+                localCalls.push(payload ?? {})
+                const page = pages[localCalls.length - 1]
+                if (!page) throw new Error('unexpected page request')
+                return page
+              }
+            }
+          }
+        }
+      }
+      return { client, calls: localCalls }
+    }
+
+    const firstRun = makeClient()
+    const all = await listBotChats(firstRun.client, { page: 1, pageSize: 2 })
+    assert.equal(all.status, 'ok')
+    assert.equal(all.page?.total, 3)
+    assert.deepEqual(all.page?.items.map((entry) => entry.chatId), ['oc_a', 'oc_b'])
+    assert.equal(all.page?.hasMore, true)
+    assert.equal(all.page?.truncated, false)
+    assert.equal(firstRun.calls.length, 2)
+    assert.equal(firstRun.calls[0]?.params?.page_size, 100)
+    assert.equal(firstRun.calls[1]?.params?.page_token, 'page-2')
+
+    const secondRun = makeClient()
+    const filtered = await listBotChats(secondRun.client, { query: 'gam', page: 1, pageSize: 10 })
+    assert.deepEqual(filtered.page?.items.map((entry) => entry.chatId), ['oc_c'])
+  })
+
+  it('reports permission and identity failures without echoing the raw API message', async () => {
+    const denied = classifyChatListError({ code: 99991672, msg: 'scope missing for oc_secret' })
+    assert.deepEqual(denied, { status: 'permission_denied', errorCode: 99991672 })
+    assert.equal(JSON.stringify(denied).includes('oc_secret'), false)
+
+    assert.deepEqual(classifyChatListError({ response: { status: 403 } }), {
+      status: 'permission_denied',
+      errorCode: 403
+    })
+    assert.deepEqual(classifyChatListError({ response: { status: 401 } }), {
+      status: 'identity_unavailable',
+      errorCode: 401
+    })
+    assert.deepEqual(classifyChatListError(new Error('socket closed')), { status: 'error' })
+
+    const replyError = await listBotChats(
+      {
+        im: {
+          v1: {
+            chat: {
+              list: async () => ({ code: 99991672, msg: 'secret chat name' })
+            }
+          }
+        }
+      },
+      {}
+    )
+    assert.equal(replyError.status, 'permission_denied')
+    assert.equal(replyError.page, undefined)
+    assert.deepEqual(replyError.verifiedSenders, [])
+
+    const thrown = await listBotChats(
+      {
+        im: {
+          v1: {
+            chat: {
+              list: async () => {
+                throw Object.assign(new Error('oc_secret'), { code: 99991663 })
+              }
+            }
+          }
+        }
+      },
+      {}
+    )
+    assert.equal(thrown.status, 'identity_unavailable')
+  })
+
+  it('validates picker input and clamps the page size', () => {
+    assert.deepEqual(validateListBotChatsInput({ botId: 'bot-1', query: '  ops ', page: 2, pageSize: 10 }), {
+      botId: 'bot-1',
+      query: 'ops',
+      page: 2,
+      pageSize: 10
+    })
+    assert.throws(() => validateListBotChatsInput({ botId: '' }), ValidationError)
+    assert.throws(() => validateListBotChatsInput({ botId: 'b', page: 0 }), ValidationError)
+    assert.throws(() => validateListBotChatsInput({ botId: 'b', pageSize: 51 }), ValidationError)
+  })
+
+  it('builds a page from synthetic raw data with the same rules as the RPC', () => {
+    const page = buildChatDirectoryPage(
+      [
+        { chat_id: 'oc_x', name: 'Ops' },
+        { chat_id: 'oc_y', name: 'Ops' },
+        { chat_id: 'oc_z', name: 'Dev' }
+      ],
+      { query: 'ops', page: 1, pageSize: 10 }
+    )
+    assert.equal(page.total, 2)
+    assert.equal(page.items.every((entry) => entry.duplicateName), true)
+  })
+})
+
+describe('Picker draft isolation and bot switching', () => {
+  const draft = {
+    allowChats: 'oc_existing',
+    denyChats: ''
+  }
+
+  it('writes only the selected chat_id for the requested target', () => {
+    const allow = applyChatSelectionToDraft(draft, 'allowChats', 'oc_new')
+    assert.equal(allow.allowChats, 'oc_existing\noc_new')
+    assert.equal(allow.denyChats, '')
+
+    const deny = applyChatSelectionToDraft(draft, 'denyChats', 'oc_blocked')
+    assert.equal(deny.denyChats, 'oc_blocked')
+    assert.equal(deny.allowChats, 'oc_existing')
+  })
+
+  it('ignores values that are not verifiable chat ids', () => {
+    assert.deepEqual(applyChatSelectionToDraft(draft, 'allowChats', 'not-a-chat'), draft)
+    assert.deepEqual(applyChatSelectionToDraft(draft, 'allowChats', '  '), draft)
+    assert.deepEqual(applyChatSelectionToDraft(draft, 'denyChats', 'not-a-chat'), draft)
+  })
+
+  it('parses the merged group textarea into exact de-duplicated ids', () => {
+    assert.deepEqual(parseChatIdList(' oc_a \noc_b, oc_a\n\n'), ['oc_a', 'oc_b'])
+    assert.deepEqual(parseChatIdList(''), [])
+  })
+
+  it('drops picker state on a bot switch and keeps it for the same bot', () => {
+    const session = { botId: 'bot-a', target: 'allowChats' as const }
+    assert.deepEqual(resetChatPickerOnBotSwitch(session, 'bot-a'), session)
+    assert.equal(resetChatPickerOnBotSwitch(session, 'bot-b'), null)
+    assert.equal(resetChatPickerOnBotSwitch(session, null), null)
+  })
+
+  it('offers only an exact same-chat verified sender and adds it only on request', () => {
+    const suggestions = [
+      { chatId: 'oc_pinned', openId: 'ou_verified_bot', verifiedAt: 1 },
+      { chatId: 'oc_other', openId: 'ou_other_bot', verifiedAt: 1 }
+    ]
+    assert.equal(findVerifiedSenderSuggestion(suggestions, 'oc_pinned')?.openId, 'ou_verified_bot')
+    assert.equal(findVerifiedSenderSuggestion(suggestions, 'oc_unknown'), null)
+    assert.equal(findVerifiedSenderSuggestion(suggestions, ''), null)
+    assert.equal(
+      findVerifiedSenderSuggestionForChats(suggestions, 'oc_pinned\noc_other')?.openId,
+      'ou_verified_bot'
+    )
+    assert.equal(findVerifiedSenderSuggestionForChats(suggestions, 'oc_unknown'), null)
+    const list = appendAllowedSender('ou_human', 'ou_verified_bot')
+    assert.equal(list, 'ou_human\nou_verified_bot')
+    assert.equal(appendAllowedSender(list, 'ou_verified_bot'), list)
+    assert.equal(isAllowedSenderInList(list, 'ou_verified_bot'), true)
+    assert.equal(isAllowedSenderInList(list, 'ou_other_bot'), false)
+  })
+})
+
+describe('Unified allowed-sender list and trusted scopes', () => {
+  const ownBotOpenId = 'ou_bridge_bot'
+  const prUrl = 'https://github.com/org/repo/pull/42'
+
+  function event(overrides: {
+    senderOpenId?: string
+    senderType?: string
+    chatId?: string
+    chatType?: string
+    senderTenantKey?: string
+    tenantKey?: string
+    mentions?: RawFeishuMessageEvent['message'] extends infer M
+      ? M extends { mentions?: infer R }
+        ? R
+        : never
+      : never
+  } = {}): RawFeishuMessageEvent {
+    return {
+      tenant_key: overrides.tenantKey ?? 'tk_same',
+      sender: {
+        sender_type: overrides.senderType ?? 'app',
+        sender_id: { open_id: overrides.senderOpenId ?? 'ou_source_bot' },
+        tenant_key: overrides.senderTenantKey ?? 'tk_same'
+      },
+      message: {
+        message_id: 'om_scope_test',
+        chat_id: overrides.chatId ?? 'oc_any_group',
+        chat_type: overrides.chatType ?? 'group',
+        message_type: 'text',
+        content: JSON.stringify({ text: `@_user_1 ${prUrl}` }),
+        mentions:
+          overrides.mentions ??
+          [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'BridgeBot' }]
+      }
+    }
+  }
+
+  it('supports an explicit any-group scope with the combined sender list', () => {
+    const config: TrustedNotificationConfig = {
+      enabled: true,
+      scope: 'anyGroup',
+      chatId: ''
+    }
+    const decision = evaluateTrustedNotificationCore(
+      config,
+      event({ chatId: 'oc_another_group' }),
+      ownBotOpenId,
+      ['ou_human', 'ou_source_bot']
+    )
+    assert.equal(decision.kind, 'accepted')
+    assert.equal(decision.diagnostic.scope, 'any_group')
+    assert.equal(decision.request.scope, 'anyGroup')
+    assert.equal(decision.request.chatId, 'oc_another_group')
+  })
+
+  it('keeps any-group fail-closed for empty lists, wrong senders, p2p, missing mentions and disabled switches', () => {
+    const anyGroup: TrustedNotificationConfig = { enabled: true, scope: 'anyGroup', chatId: '' }
+    const isRejected = (
+      config: TrustedNotificationConfig | undefined,
+      evt: RawFeishuMessageEvent,
+      allowed: string[]
+    ) => evaluateTrustedNotificationCore(config, evt, ownBotOpenId, allowed)
+
+    assert.equal(isRejected(anyGroup, event(), []).kind, 'rejected')
+    assert.equal(isRejected(anyGroup, event(), []).diagnostic.reason, 'not_configured')
+    assert.equal(isRejected(anyGroup, event({ senderOpenId: 'ou_impostor' }), ['ou_source_bot']).diagnostic.reason, 'untrusted_sender_bot')
+    assert.equal(isRejected(anyGroup, event({ chatType: 'p2p' }), ['ou_source_bot']).diagnostic.reason, 'untrusted_chat')
+    assert.equal(isRejected(anyGroup, event({ mentions: [] }), ['ou_source_bot']).diagnostic.reason, 'mention_missing')
+    assert.equal(
+      isRejected({ ...anyGroup, enabled: false }, event(), ['ou_source_bot']).diagnostic.reason,
+      'trusted_disabled'
+    )
+  })
+
+  it('follows the merged allowChats list for the pinned scope', () => {
+    const config: TrustedNotificationConfig = { enabled: true, scope: 'chat', chatId: '' }
+    const allowed = ['ou_source_bot']
+    const ok = evaluateTrustedNotificationCore(
+      config,
+      event({ chatId: 'oc_allowed_b' }),
+      ownBotOpenId,
+      allowed,
+      ['oc_allowed_a', 'oc_allowed_b']
+    )
+    assert.equal(ok.kind, 'accepted')
+    assert.equal(ok.diagnostic.chatMatch, true)
+
+    const wrong = evaluateTrustedNotificationCore(
+      config,
+      event({ chatId: 'oc_other' }),
+      ownBotOpenId,
+      allowed,
+      ['oc_allowed_a']
+    )
+    assert.equal(wrong.kind, 'rejected')
+    if (wrong.kind === 'rejected') assert.equal(wrong.reason, 'chat_mismatch')
+
+    // Empty list stays in the pinned scope and fails closed instead of
+    // becoming anyGroup.
+    const empty = evaluateTrustedNotificationCore(
+      config,
+      event(),
+      ownBotOpenId,
+      allowed,
+      []
+    )
+    assert.equal(empty.kind, 'rejected')
+    if (empty.kind === 'rejected') assert.equal(empty.reason, 'chat_unset')
+    assert.equal(empty.diagnostic.scope, 'chat')
+  })
+
+  it('keeps a legacy chatId pin ahead of allowChats and never copies it into user access', () => {
+    const legacy: TrustedNotificationConfig = {
+      enabled: true,
+      scope: 'chat',
+      chatId: 'oc_legacy_pin'
+    }
+    assert.deepEqual(resolveTrustedChatIds(legacy, ['oc_user_allowed']), ['oc_legacy_pin'])
+    assert.deepEqual(
+      resolveTrustedChatIds({ enabled: true, scope: 'chat', chatId: '' }, ['oc_user_allowed']),
+      ['oc_user_allowed']
+    )
+
+    // Migration preserves the pin exactly and never adds it to allowChats,
+    // which would also admit ordinary users in that group.
+    const migrated = migrateTrustedNotificationSettings(
+      { allowUsers: ['ou_human', 'ou_source_bot'], allowChats: [' oc_user_group ', 'oc_user_group', ''] },
+      { enabled: true, scope: 'chat', chatId: 'oc_legacy_pin' }
+    )
+    assert.deepEqual(migrated.triggers.allowChats, ['oc_user_group'])
+    assert.equal(migrated.trustedNotifications.chatId, 'oc_legacy_pin')
+
+    const legacyAccepted = evaluateTrustedNotificationCore(
+      migrated.trustedNotifications,
+      event({ chatId: 'oc_legacy_pin' }),
+      ownBotOpenId,
+      migrated.triggers.allowUsers,
+      migrated.triggers.allowChats
+    )
+    assert.equal(legacyAccepted.kind, 'accepted')
+
+    // The user-facing list does not widen the trusted scope while the pin is
+    // still in effect.
+    const userListOnly = evaluateTrustedNotificationCore(
+      migrated.trustedNotifications,
+      event({ chatId: 'oc_user_group' }),
+      ownBotOpenId,
+      migrated.triggers.allowUsers,
+      migrated.triggers.allowChats
+    )
+    assert.equal(userListOnly.kind, 'rejected')
+    if (userListOnly.kind === 'rejected') assert.equal(userListOnly.reason, 'chat_mismatch')
+  })
+
+  it('distinguishes a wrong configured group from a scope with no group at all', () => {
+    const pinned: TrustedNotificationConfig = { enabled: true, scope: 'chat', chatId: 'oc_pinned' }
+    assert.equal(
+      evaluateTrustedNotificationCore(pinned, event({ chatId: 'oc_other' }), ownBotOpenId, ['ou_source_bot']).diagnostic.reason,
+      'chat_mismatch'
+    )
+    const migrated = migrateTrustedNotificationSettings(
+      { allowUsers: ['ou_human'] },
+      { enabled: true, chatId: '', senderBotOpenId: 'ou_source_bot' }
+    )
+    assert.equal(migrated.trustedNotifications.scope, 'chat')
+    assert.equal(migrated.trustedNotifications.chatId, '')
+    assert.deepEqual(migrated.triggers.allowUsers, ['ou_human', 'ou_source_bot'])
+    // No legacy pin and no merged group list: stay `chat` and report the
+    // missing selection instead of silently accepting any group.
+    const decision = evaluateTrustedNotificationCore(
+      migrated.trustedNotifications,
+      event(),
+      ownBotOpenId,
+      migrated.triggers.allowUsers,
+      migrated.triggers.allowChats
+    )
+    assert.equal(decision.kind, 'rejected')
+    assert.equal(decision.reason, 'chat_unset')
+    assert.equal(decision.diagnostic.scope, 'chat')
+    assert.equal(decision.diagnostic.chatMatch, false)
+  })
+
+  it('rejects an unknown scope instead of guessing', () => {
+    const invalid = { enabled: true, scope: 'everything' as never, chatId: '' }
+    const decision = evaluateTrustedNotificationCore(invalid, event(), ownBotOpenId, ['ou_source_bot'])
+    assert.equal(decision.kind, 'rejected')
+    assert.equal(decision.reason, 'scope_invalid')
+    assert.equal(resolveTrustedNotificationScope(invalid), 'invalid')
+    assert.equal(resolveTrustedNotificationScope({ enabled: true, chatId: 'oc_x' }), 'chat')
+  })
+
+  it('allows several app bots in one list and keeps app senders out of the user path', () => {
+    const config: TrustedNotificationConfig = { enabled: true, scope: 'anyGroup', chatId: '' }
+    const allowed = ['ou_human', 'ou_source_bot', 'ou_second_bot']
+    for (const botId of ['ou_source_bot', 'ou_second_bot']) {
+      const decision = evaluateTrustedNotificationCore(
+        config,
+        event({ senderOpenId: botId }),
+        ownBotOpenId,
+        allowed
+      )
+      assert.equal(decision.kind, 'accepted')
+    }
+    const userEvent = event({ senderType: 'user', senderOpenId: 'ou_human' })
+    assert.equal(
+      evaluateTrustedNotificationCore(config, userEvent, ownBotOpenId, allowed).kind,
+      'not-applicable'
+    )
+    // The normal user parser still refuses app/bot senders, even if their id is
+    // in the allowed list or in adminUsers; they can never become an admin task.
+    assert.equal(parseFeishuMessageEvent(event(), ownBotOpenId, 'BridgeBot'), null)
+    assert.equal(
+      parseFeishuMessageEvent(event({ senderType: 'bot' }), ownBotOpenId, 'BridgeBot'),
+      null
+    )
+    const bot = makeBot({
+      triggers: {
+        ...DEFAULT_TRIGGER_RULES,
+        allowUsers: allowed,
+        adminUsers: ['ou_source_bot']
+      }
+    })
+    assert.equal(isBotAdmin(bot, 'ou_source_bot'), true)
+    assert.equal(
+      evaluateTrustedNotificationCore(config, event(), ownBotOpenId, allowed).kind,
+      'accepted'
+    )
+  })
+
+  it('migrates legacy user and trusted-bot settings without losing ids or widening scope', () => {
+    const migrated = migrateTrustedNotificationSettings(
+      { allowUsers: ['ou_human', 'ou_human', ' ', 'ou_admin'] },
+      {
+        enabled: true,
+        scope: undefined,
+        chatId: 'oc_pinned',
+        senderBotOpenId: 'ou_source_bot'
+      }
+    )
+    assert.deepEqual(migrated.triggers.allowUsers, ['ou_human', 'ou_admin', 'ou_source_bot'])
+    assert.deepEqual(migrated.trustedNotifications, {
+      enabled: true,
+      scope: 'chat',
+      chatId: 'oc_pinned'
+    })
+    assert.equal('senderBotOpenId' in migrated.trustedNotifications, false)
+
+    const anyGroup = migrateTrustedNotificationSettings({}, {
+      enabled: true,
+      scope: 'anyGroup',
+      chatId: 'oc_pinned'
+    })
+    assert.equal(anyGroup.trustedNotifications.scope, 'anyGroup')
+    // Unknown/corrupt scopes fall back to the safer pinned rule.
+    const corrupt = migrateTrustedNotificationSettings({}, {
+      enabled: true,
+      scope: 'everything' as never,
+      chatId: 'oc_pinned'
+    })
+    assert.equal(corrupt.trustedNotifications.scope, 'chat')
+  })
+
+  it('validates a mixed save payload, trims duplicates, and preserves an explicit any-group scope', () => {
+    const update = validateBotUpdateInput({
+      id: 'bot-1',
+      triggers: {
+        allowUsers: [' ou_user ', 'ou_bot_a', 'ou_user', '', 'ou_bot_b'],
+        adminUsers: ['ou_admin']
+      },
+      trustedNotifications: { enabled: true, scope: 'anyGroup', chatId: '' }
+    })
+    assert.deepEqual(update.triggers?.allowUsers, ['ou_user', 'ou_bot_a', 'ou_bot_b'])
+    assert.deepEqual(update.triggers?.adminUsers, ['ou_admin'])
+    assert.deepEqual(update.trustedNotifications, {
+      enabled: true,
+      scope: 'anyGroup',
+      chatId: ''
+    })
+  })
+
+  it('normalizes mixed user/bot lists without a second list or format guessing', () => {
+    assert.deepEqual(normalizeAllowedSenders([' ou_a ', 'ou_b', 'ou_a', '', 'ou_c']), [
+      'ou_a',
+      'ou_b',
+      'ou_c'
+    ])
+    assert.deepEqual(mergeLegacyTrustedSenders(['ou_a'], 'ou_b'), ['ou_a', 'ou_b'])
+    assert.equal(isAllowedSender(['ou_a'], ' ou_a '), true)
+    assert.equal(isAllowedSender(['ou_a'], 'ou_other'), false)
+  })
+
+  it('reuses only a tenant-scoped, same-chat accepted app sender and isolates bots', () => {
+    const registry = new VerifiedTrustedSenderRegistry(1000, 10)
+    assert.equal(
+      registry.record(
+        'bot-a',
+        {
+          chatId: 'oc_pinned',
+          senderBotOpenId: 'ou_source_bot',
+          scope: 'chat',
+          tenantKey: 'tk_same'
+        },
+        100
+      ),
+      true
+    )
+    assert.equal(registry.record('bot-a', {
+      chatId: 'oc_any',
+      senderBotOpenId: 'ou_any_group_bot',
+      scope: 'anyGroup',
+      tenantKey: 'tk_same'
+    }, 100), false)
+    assert.equal(registry.record('bot-a', {
+      chatId: 'oc_pinned',
+      senderBotOpenId: 'ou_no_tenant',
+      scope: 'chat'
+    }, 100), false)
+
+    assert.deepEqual(registry.list('bot-a', 200), [
+      { chatId: 'oc_pinned', openId: 'ou_source_bot', verifiedAt: 100 }
+    ])
+    assert.deepEqual(registry.list('bot-b', 200), [])
+    assert.deepEqual(registry.list('bot-a', 1100), [])
+    registry.clear('bot-a')
+    assert.deepEqual(registry.list('bot-a', 200), [])
+  })
+})
+
+describe('Trigger copy and picker contract', () => {
+  it('uses the unified allowed-sender wording and removes the old section copy', () => {
+    const zh = getDictionary('zh')
+    const en = getDictionary('en')
+    assert.equal(zh.allowUsers, '允许的发送者（Open ID）')
+    assert.equal(zh.allowUsersHint, '可填写用户或通知机器人的 Open ID，每行一个，也可用逗号分隔。')
+    assert.equal(zh.trustedScopeLabel, '可选群范围')
+    assert.equal(zh.trustedScopeChat, '指定群')
+    assert.equal(zh.trustedScopeAnyGroup, '不限群')
+    assert.equal(en.allowUsers, 'Allowed senders (Open ID)')
+    assert.equal(en.trustedScopeLabel, 'Optional group scope')
+    assert.equal(en.trustedScopeChat, 'Pinned group')
+    assert.equal(en.trustedScopeAnyGroup, 'Any group')
+
+    // The standalone card heading and its dedicated enable switch are gone.
+    for (const removed of [
+      'trustedNotifySection',
+      'trustedNotifyEnabled',
+      'trustedNotifyHint',
+      'trustedNotifyScopeHint',
+      'trustedNotifyChatId'
+    ]) {
+      assert.equal(removed in zh, false, `${removed} must not remain in zh`)
+      assert.equal(removed in en, false, `${removed} must not remain in en`)
+    }
+    const zhCopy = Object.values(zh).join(' ')
+    const enCopy = Object.values(en).join(' ')
+    assert.equal(zhCopy.includes('可信来源机器人通知'), false)
+    assert.equal(zhCopy.includes('默认关闭'), false)
+    assert.equal(zhCopy.includes('启用可信机器人通知'), false)
+    assert.equal(enCopy.includes('Trusted Source-Bot Notifications'), false)
+    assert.equal(enCopy.includes('off by default'), false)
+    assert.equal(enCopy.includes('Enable trusted bot notifications'), false)
+
+    // One short diagnostics-only line: no automatic review is claimed.
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('\n'), false)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('仅诊断'), true)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('自动评审'), false)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('不发表评论'), true)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('不合并'), true)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('GitHub 写路径'), true)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('\n'), false)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('diagnostics-only'), true)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('Automatic review enabled'), false)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('never merge'), true)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('GitHub write path'), true)
+
+    assert.equal(Object.values(zh).join(' ').includes('用户白名单'), false)
+    assert.equal(Object.values(en).join(' ').toLowerCase().includes('whitelist'), false)
+
+    // The merged group editor explains both effects and the no-widening rule.
+    assert.equal(zh.trustedGroupListHint.includes('普通用户消息'), true)
+    assert.equal(zh.trustedGroupListHint.includes('不会启动任何评审'), true)
+    assert.equal(zh.trustedScopeChatHint.includes('允许的群'), true)
+    assert.equal(zh.trustedScopeAnyGroupChatIgnored.includes('不显示群输入框'), true)
+    assert.equal(zh.trustedChatScopeEmptyWarning.includes('不限群'), true)
+    assert.equal(zh.trustedAnyGroupSavedChatsStillApply.includes('普通用户消息'), true)
+    assert.equal(zh.trustedLegacyChatPinned.includes('不会放宽普通用户消息'), true)
+    assert.equal(en.trustedGroupListHint.includes('ordinary user messages'), true)
+    assert.equal(en.trustedGroupListHint.includes('never starts a review'), true)
+    assert.equal(en.trustedScopeChatHint.includes('Allowed groups'), true)
+    assert.equal(en.trustedScopeAnyGroupChatIgnored.includes('no group input is shown'), true)
+  })
+
+  it('keeps admin and deny lists separate from the allowed senders', () => {
+    const zh = getDictionary('zh')
+    assert.notEqual(zh.adminUsers, zh.allowUsers)
+    assert.notEqual(zh.denyUsers, zh.allowUsers)
+    assert.notEqual(zh.denyChats, zh.allowChats)
+  })
+})
+
+describe('Trusted notification opt-in without a standalone switch', () => {
+  const draft = (scope: 'chat' | 'anyGroup', allowChats: string, adoptGroupList = false) => ({
+    scope,
+    allowChats,
+    adoptGroupList
+  })
+
+  it('keeps a disabled legacy config off through load and unrelated saves', () => {
+    assert.deepEqual(
+      resolveTrustedNotificationSave(undefined, draft('chat', ''), false),
+      { enabled: false, scope: 'chat', chatId: '' }
+    )
+    // Missing scope in an old config stays pinned to chat, never anyGroup, and
+    // its legacy pin is preserved when nothing in the section was edited.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, chatId: 'oc_old' },
+        draft('chat', ''),
+        false
+      ),
+      { enabled: false, scope: 'chat', chatId: 'oc_old' }
+    )
+    // Saving unrelated settings passes the same trusted draft and no edit flag.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'anyGroup', chatId: 'oc_ignored' },
+        draft('anyGroup', 'oc_list'),
+        false
+      ),
+      { enabled: false, scope: 'anyGroup', chatId: 'oc_ignored' }
+    )
+  })
+
+  it('preserves an enabled config without widening its scope', () => {
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: true, scope: 'chat', chatId: 'oc_pinned' },
+        draft('chat', 'oc_pinned'),
+        false
+      ),
+      { enabled: true, scope: 'chat', chatId: 'oc_pinned' }
+    )
+  })
+
+  it('turns on only after an explicit edit in the merged section', () => {
+    // Changing the scope is an explicit confirmation, but it must not clear the
+    // legacy pin on its own.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'chat', chatId: 'oc_pinned' },
+        draft('anyGroup', ''),
+        false
+      ),
+      { enabled: true, scope: 'anyGroup', chatId: 'oc_pinned' }
+    )
+    // Editing/picking the merged group list adopts it and clears the legacy pin.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'chat', chatId: 'oc_pinned' },
+        draft('chat', 'oc_a\noc_b', true),
+        true,
+        'oc_old_list'
+      ),
+      { enabled: true, scope: 'chat', chatId: '' }
+    )
+  })
+
+  it('never widens chat to anyGroup when the merged group list is empty', () => {
+    // Adopting an empty list keeps the explicit chat scope; the caller blocks
+    // the save and the runtime reports chat_unset.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'chat', chatId: 'oc_pinned' },
+        draft('chat', '', true),
+        true
+      ),
+      { enabled: true, scope: 'chat', chatId: '' }
+    )
+    assert.equal(hasUsableTrustedChatScope('chat', '', ''), false)
+    assert.equal(hasUsableTrustedChatScope('chat', '', 'oc_legacy'), true)
+    assert.equal(hasUsableTrustedChatScope('chat', 'oc_a', ''), true)
+    assert.equal(hasUsableTrustedChatScope('anyGroup', '', ''), true)
+  })
+})
+
+describe('Lists section component', () => {
+  it('renders no old heading/switch and exactly one unified allowed-senders list', () => {
+    const props = makeListsSectionProps({ allowChats: 'oc_pinned' })
+    const root = renderToFakeDom(h(ListsSection, props))
+    const text = textOf(root)
+
+    assert.equal(text.includes('可信来源机器人通知'), false)
+    assert.equal(text.includes('默认关闭'), false)
+    assert.equal(text.includes('启用可信机器人通知'), false)
+    assert.equal(findByTestId(root, 'trusted-enabled') !== null, false)
+
+    const checkboxes: FakeNode[] = []
+    walkNodes(root, (node) => {
+      if (node.nodeType === 1 && node.attributes.role === 'checkbox') checkboxes.push(node)
+    })
+    assert.equal(checkboxes.length, 0, 'the removed trusted toggle must not render as a checkbox')
+
+    // One and only one allowed-senders list; no second trusted-sender textarea.
+    assert.equal(findAllByTag(root, 'textarea').filter((n) => n.attributes['data-testid'] === 'allow-users').length, 1)
+    assert.equal(findAllByTag(root, 'textarea').filter((n) => (n.attributes['data-testid'] ?? '').startsWith('trusted-')).length, 0)
+    const allowSendersLabels = findAllByTag(root, 'label').filter((n) => textOf(n) === props.t.allowUsers)
+    assert.equal(allowSendersLabels.length, 1)
+    // The unified list is still editable.
+    const allowUsers = findByTestId(root, 'allow-users')
+    assert.ok(allowUsers)
+    assert.equal(typeof allowUsers._listeners['input'], 'function')
+
+    // There is no second group editor and no pinned-chat text input.
+    assert.equal(findByTestId(root, 'trusted-chat-id'), null)
+    assert.equal(findByTestId(root, 'pick-trusted-chat'), null)
+  })
+
+  it('renders the single group list only for the pinned scope', () => {
+    const scopes: string[] = []
+    let picked = 0
+    const props = makeListsSectionProps({
+      allowChats: 'oc_pinned',
+      onTrustedScopeChange: (scope) => scopes.push(scope),
+      onPickAllowChats: () => {
+        picked += 1
+      }
+    })
+    const root = renderToFakeDom(h(ListsSection, props))
+
+    const inline = findByTestId(root, 'trusted-notification-inline')
+    assert.ok(inline)
+    const radios = findAllByTag(inline, 'input').filter((n) => n.attributes.type === 'radio')
+    assert.equal(radios.length, 2)
+    for (const radio of radios) {
+      assert.equal(typeof radio._listeners['change'], 'function')
+    }
+
+    const anyGroupRadio = findAllByTag(findByTestId(root, 'trusted-scope-any-group')!, 'input')[0]
+    assert.ok(anyGroupRadio)
+    anyGroupRadio._listeners['change']!.call(anyGroupRadio, {
+      currentTarget: anyGroupRadio,
+      type: 'change'
+    })
+    assert.deepEqual(scopes, ['anyGroup'])
+
+    // Pinned scope: exactly one group list, one picker, and the same value.
+    assert.equal(findAllByTag(root, 'textarea').filter((n) => n.attributes['data-testid'] === 'allow-chats').length, 1)
+    const allowChats = findByTestId(root, 'allow-chats')
+    assert.ok(allowChats)
+    assert.equal(allowChats.value, 'oc_pinned')
+    assert.equal(typeof allowChats._listeners['input'], 'function')
+    const pickAllow = findByTestId(root, 'pick-allow-chats')
+    assert.ok(pickAllow)
+    pickAllow._listeners['click']!.call(pickAllow, { currentTarget: pickAllow, type: 'click' })
+    assert.equal(picked, 1)
+
+    // Any group: no group input at all, and the saved list is disclosed for
+    // ordinary user messages instead of disappearing silently.
+    const anyGroupRoot = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'anyGroup', allowChats: 'oc_pinned' }))
+    )
+    assert.ok(findByTestId(anyGroupRoot, 'trusted-any-group-note'))
+    assert.equal(findByTestId(anyGroupRoot, 'allow-chats'), null)
+    assert.equal(findByTestId(anyGroupRoot, 'pick-allow-chats'), null)
+    assert.ok(findByTestId(anyGroupRoot, 'allow-chats-hidden-warning'))
+    assert.ok(findByTestId(anyGroupRoot, 'trusted-notify-diagnostics'))
+
+    // Empty any-group list: no false "saved groups" warning.
+    const emptyAnyGroup = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'anyGroup', allowChats: '' }))
+    )
+    assert.equal(findByTestId(emptyAnyGroup, 'allow-chats-hidden-warning'), null)
+  })
+
+  it('keeps one group list across scope switches and warns before pinning an empty list', () => {
+    // The value is bound to the merged list, not to a scope-specific copy.
+    const chatRoot = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'chat', allowChats: 'oc_a\noc_b' }))
+    )
+    assert.equal(findByTestId(chatRoot, 'allow-chats')?.value, 'oc_a\noc_b')
+
+    const emptyChat = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'chat', allowChats: '' }))
+    )
+    assert.ok(findByTestId(emptyChat, 'trusted-chat-scope-empty'))
+    // An empty list is never turned into anyGroup behind the operator's back.
+    assert.equal(findByTestId(emptyChat, 'trusted-any-group-note'), null)
+    assert.equal(findByTestId(emptyChat, 'allow-chats')?.value, '')
+
+    // A legacy pin keeps the scope usable and is disclosed without being
+    // copied into the user-facing allow list.
+    const legacy = renderToFakeDom(
+      h(
+        ListsSection,
+        makeListsSectionProps({ trustedScope: 'chat', allowChats: '', legacyTrustedChatId: 'oc_legacy' })
+      )
+    )
+    assert.equal(findByTestId(legacy, 'trusted-chat-scope-empty'), null)
+    assert.ok(findByTestId(legacy, 'trusted-legacy-chat-pin'))
+    assert.equal(findByTestId(legacy, 'allow-chats')?.value, '')
+  })
+
+  it('keeps the group value when the scope is toggled back and forth', async () => {
+    function Harness() {
+      const [scope, setScope] = useState<'chat' | 'anyGroup'>('chat')
+      const [chats, setChats] = useState('oc_a\noc_b')
+      return h(
+        ListsSection,
+        makeListsSectionProps({
+          trustedScope: scope,
+          allowChats: chats,
+          onTrustedScopeChange: setScope,
+          onAllowChatsInput: setChats
+        })
+      )
+    }
+
+    const root = renderToFakeDom(h(Harness, {}))
+    assert.equal(findByTestId(root, 'allow-chats')?.value, 'oc_a\noc_b')
+
+    const clickRadio = async (testId: string) => {
+      const radio = findAllByTag(findByTestId(root, testId)!, 'input')[0]
+      assert.ok(radio)
+      radio._listeners['change']!.call(radio, { currentTarget: radio, type: 'change' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    await clickRadio('trusted-scope-any-group')
+    assert.equal(findByTestId(root, 'allow-chats'), null)
+
+    await clickRadio('trusted-scope-chat')
+    // The same merged list comes back; it was never copied into a second field
+    // or cleared by the scope change.
+    assert.equal(findByTestId(root, 'allow-chats')?.value, 'oc_a\noc_b')
+    assert.equal(findByTestId(root, 'trusted-chat-id'), null)
   })
 })

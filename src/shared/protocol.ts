@@ -7,6 +7,8 @@ import type {
   BotView,
   BridgePluginMeta,
   BridgeSnapshot,
+  ListBotChatsInput,
+  ListBotChatsResult,
   LogEntry,
   QrAuthStartInput,
   QrAuthStartResult,
@@ -26,6 +28,8 @@ export type {
   BotView,
   BridgePluginMeta,
   BridgeSnapshot,
+  ListBotChatsInput,
+  ListBotChatsResult,
   LogEntry,
   QrAuthStartInput,
   QrAuthStartResult,
@@ -65,6 +69,10 @@ declare module 'orca' {
     'bots.testConnection': {
       input: TestConnectionInput
       output: TestConnectionResult
+    }
+    'bots.listChats': {
+      input: ListBotChatsInput
+      output: ListBotChatsResult
     }
     'bots.startQrAuth': {
       input: QrAuthStartInput

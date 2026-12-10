@@ -603,7 +603,7 @@ var zh = {
   cwdPlaceholder: "\u7559\u7A7A\u5219\u9ED8\u8BA4\u4F7F\u7528\u5F53\u524D Orca \u5DE5\u4F5C\u533A\u76EE\u5F55",
   useWorkspaceCwd: "\u4F7F\u7528\u5F53\u524D\u5DE5\u4F5C\u533A",
   safetySection: "\u5B89\u5168\u6267\u884C\u6A21\u5F0F",
-  safetyRiskBanner: "\u98CE\u9669\u63D0\u793A\uFF1ACoding Agent \u4F1A\u5728\u672C\u673A\u5DE5\u4F5C\u76EE\u5F55\u4E2D\u6267\u884C\u771F\u5B9E\u7684\u6587\u4EF6\u8BFB\u5199\u4E0E\u7EC8\u7AEF\u547D\u4EE4\u3002\u8BF7\u4F18\u5148\u542F\u7528\u767D\u540D\u5355\u4E0E\u53EA\u8BFB/\u786E\u8BA4\u6A21\u5F0F\u3002",
+  safetyRiskBanner: "\u98CE\u9669\u63D0\u793A\uFF1ACoding Agent \u4F1A\u5728\u672C\u673A\u5DE5\u4F5C\u76EE\u5F55\u4E2D\u6267\u884C\u771F\u5B9E\u7684\u6587\u4EF6\u8BFB\u5199\u4E0E\u7EC8\u7AEF\u547D\u4EE4\u3002\u8BF7\u4F18\u5148\u542F\u7528\u5141\u8BB8\u540D\u5355\u4E0E\u53EA\u8BFB/\u786E\u8BA4\u6A21\u5F0F\u3002",
   safetyReadOnly: "\u53EA\u8BFB\u63D0\u793A\uFF08\u975E\u6C99\u7BB1\uFF09",
   safetyReadOnlyDesc: "\u4EC5\u63D0\u793A Agent \u4E0D\u8981\u4FEE\u6539\u6587\u4EF6\uFF1B\u5B9E\u9645\u6743\u9650\u7531 Orca \u548C Agent \u51B3\u5B9A\u3002",
   safetyConfirm: "\u9700\u786E\u8BA4\u6A21\u5F0F\uFF08\u63A8\u8350\uFF09",
@@ -615,13 +615,58 @@ var zh = {
   replyAllP2PHint: "\u6536\u5230\u98DE\u4E66\u5355\u804A\u6D88\u606F\u65F6\u65E0\u9700 @ \u5373\u81EA\u52A8\u89E6\u53D1 Agent \u5904\u7406\u3002",
   groupRequireMention: "\u7FA4\u804A\u4EC5\u5728 @ \u673A\u5668\u4EBA\u65F6\u56DE\u590D\uFF08\u63A8\u8350\uFF09",
   groupRequireMentionHint: "\u907F\u514D\u5728\u7FA4\u804A\u4E2D\u6253\u6270\u65E0\u5173\u8BA8\u8BBA\uFF0C\u4EC5\u88AB\u70B9\u540D\u65F6\u54CD\u5E94\u3002",
-  whitelistOnly: "\u4EC5\u54CD\u5E94\u767D\u540D\u5355\u5185\u7684\u7528\u6237\u6216\u7FA4\uFF08\u63A8\u8350\uFF09",
-  whitelistOnlyHint: "\u5B89\u5168\u9ED8\u8BA4\u9879\uFF0C\u672A\u5217\u5165\u4E0B\u65B9\u767D\u540D\u5355\u6216\u7BA1\u7406\u5458\u7684\u8D26\u53F7\u5C06\u88AB\u9759\u9ED8\u5FFD\u7565\u3002",
-  allowUsers: "\u7528\u6237\u767D\u540D\u5355\uFF08open_id\uFF0C\u6BCF\u884C\u4E00\u4E2A\u6216\u9017\u53F7\u5206\u9694\uFF09",
-  allowChats: "\u7FA4\u804A\u767D\u540D\u5355\uFF08chat_id\uFF0C\u6BCF\u884C\u4E00\u4E2A\u6216\u9017\u53F7\u5206\u9694\uFF09",
-  denyUsers: "\u7528\u6237\u9ED1\u540D\u5355",
-  denyChats: "\u7FA4\u804A\u9ED1\u540D\u5355",
-  adminUsers: "\u7BA1\u7406\u5458 open_id\uFF08\u5141\u8BB8\u5BA1\u6279\u4ED6\u4EBA\u53D1\u8D77\u7684\u786E\u8BA4\u5361\u7247\uFF09",
+  whitelistOnly: "\u4EC5\u54CD\u5E94\u5141\u8BB8\u540D\u5355\u5185\u7684\u53D1\u9001\u8005\u6216\u7FA4\uFF08\u63A8\u8350\uFF09",
+  whitelistOnlyHint: "\u5B89\u5168\u9ED8\u8BA4\u9879\uFF0C\u672A\u5217\u5165\u300C\u5141\u8BB8\u7684\u53D1\u9001\u8005\u300D\u7684\u8D26\u53F7\u6216\u672A\u5217\u5165\u5141\u8BB8\u7FA4\u7684\u4F1A\u8BDD\u5C06\u88AB\u9759\u9ED8\u5FFD\u7565\u3002",
+  allowUsers: "\u5141\u8BB8\u7684\u53D1\u9001\u8005\uFF08Open ID\uFF09",
+  allowUsersHint: "\u53EF\u586B\u5199\u7528\u6237\u6216\u901A\u77E5\u673A\u5668\u4EBA\u7684 Open ID\uFF0C\u6BCF\u884C\u4E00\u4E2A\uFF0C\u4E5F\u53EF\u7528\u9017\u53F7\u5206\u9694\u3002",
+  allowChats: "\u5141\u8BB8\u7684\u7FA4\uFF08chat_id\uFF0C\u6BCF\u884C\u4E00\u4E2A\u6216\u9017\u53F7\u5206\u9694\uFF09",
+  denyUsers: "\u62D2\u7EDD\u7684\u7528\u6237 Open ID",
+  denyChats: "\u62D2\u7EDD\u7684\u7FA4 chat_id",
+  adminUsers: "\u7BA1\u7406\u5458 Open ID\uFF08\u5141\u8BB8\u5BA1\u6279\u4ED6\u4EBA\u53D1\u8D77\u7684\u786E\u8BA4\u5361\u7247\uFF09",
+  trustedNotifyDiagnosticsOnly: "\u53EF\u4FE1\u901A\u77E5\u5F53\u524D\u4E3A\u4EC5\u8BCA\u65AD\u6A21\u5F0F\uFF1A\u901A\u8FC7\u6821\u9A8C\u7684\u901A\u77E5\u53EA\u8BB0\u5F55\u8131\u654F\u8BCA\u65AD\u5E76\u8BB0\u4F4F\u5DF2\u6838\u5B9E\u7684\u6765\u6E90\u53D1\u9001\u8005\uFF0C\u4E0D\u542F\u52A8 Agent\u3001\u4E0D\u53D1\u8868\u8BC4\u8BBA\u3001\u4E0D\u6279\u51C6\u3001\u4E0D\u5408\u5E76\u3001\u4E0D\u63A8\u9001\u4EE3\u7801\uFF0C\u4E5F\u4E0D\u63D0\u4F9B\u4EFB\u4F55 GitHub \u5199\u8DEF\u5F84\u3002\u5728\u4E0B\u65B9\u9009\u62E9\u7FA4\u8303\u56F4\u6216\u7F16\u8F91\u300C\u5141\u8BB8\u7684\u7FA4\u300D\u5E76\u4FDD\u5B58\u53EA\u4F1A\u66F4\u65B0\u53EF\u4FE1\u901A\u77E5\u7684\u4F5C\u7528\u57DF\u914D\u7F6E\u3002",
+  trustedScopeLabel: "\u53EF\u9009\u7FA4\u8303\u56F4",
+  trustedScopeChat: "\u6307\u5B9A\u7FA4",
+  trustedScopeChatHint: "\u53EF\u4FE1\u901A\u77E5\u53EA\u63A5\u53D7\u4E0B\u65B9\u300C\u5141\u8BB8\u7684\u7FA4\u300D\u91CC\u7684\u7FA4\uFF08\u8DDF\u968F\u8BE5\u5217\u8868\uFF09\uFF1B\u8BF7\u7F16\u8F91\u5E76\u4FDD\u5B58\uFF0C\u65E0\u9700\u518D\u5355\u72EC\u586B\u5199\u7FA4 ID\u3002",
+  trustedScopeAnyGroup: "\u4E0D\u9650\u7FA4",
+  trustedScopeAnyGroupHint: "\u4E0D\u9650\u5B9A\u7FA4\uFF0C\u65E0\u9700\u586B\u5199\u7FA4 ID\uFF1B\u4ECD\u9700\u901A\u77E5\u673A\u5668\u4EBA\u7CBE\u786E Open ID\u3001\u7ED3\u6784\u5316 @ \u672C\u673A\u5668\u4EBA\u4E0E\u79DF\u6237\u4E00\u81F4\u3002",
+  trustedScopeAnyGroupChatIgnored: "\u4E0D\u9650\u7FA4\uFF1A\u4E0D\u663E\u793A\u7FA4\u8F93\u5165\u6846\uFF1B\u5DF2\u4FDD\u5B58\u7684\u5141\u8BB8\u7FA4\u5BF9\u53EF\u4FE1\u901A\u77E5\u4E0D\u518D\u751F\u6548\uFF08\u4ECD\u4F1A\u653E\u884C\u8FD9\u4E9B\u7FA4\u91CC\u7684\u666E\u901A\u7528\u6237\u6D88\u606F\uFF09\u3002",
+  trustedGroupListHint: "\u6B64\u5217\u8868\u540C\u65F6\u7528\u4E8E\u666E\u901A\u7528\u6237\u6D88\u606F\u7684\u7FA4\u653E\u884C\uFF1B\u300C\u6307\u5B9A\u7FA4\u300D\u8303\u56F4\u4E0B\u53EF\u4FE1\u901A\u77E5\u4E5F\u53EA\u63A5\u53D7\u8FD9\u4E9B\u7FA4\u3002\u7F16\u8F91\u5E76\u4FDD\u5B58\u53EA\u4F1A\u66F4\u65B0\u8FD9\u5957\u7FA4\u540D\u5355\uFF0C\u4E0D\u4F1A\u542F\u52A8\u4EFB\u4F55\u8BC4\u5BA1\u3002",
+  trustedChatScopeEmptyWarning: "\u5F53\u524D\u4E3A\u300C\u6307\u5B9A\u7FA4\u300D\uFF0C\u4F46\u5141\u8BB8\u7684\u7FA4\u5217\u8868\u4E3A\u7A7A\uFF1A\u4FDD\u5B58\u540E\u4E0D\u4F1A\u63A5\u53D7\u4EFB\u4F55\u901A\u77E5\uFF0C\u4E5F\u4E0D\u4F1A\u81EA\u52A8\u653E\u5BBD\u4E3A\u300C\u4E0D\u9650\u7FA4\u300D\u3002\u82E5\u4E0D\u9650\u5B9A\u7FA4\uFF0C\u8BF7\u663E\u5F0F\u9009\u62E9\u300C\u4E0D\u9650\u7FA4\u300D\u3002",
+  trustedAnyGroupSavedChatsStillApply: "\u5DF2\u4FDD\u5B58\u7684\u5141\u8BB8\u7FA4\u4ECD\u4F1A\u653E\u884C\u8FD9\u4E9B\u7FA4\u91CC\u7684\u666E\u901A\u7528\u6237\u6D88\u606F\uFF0C\u4F46\u5BF9\u53EF\u4FE1\u901A\u77E5\u4E0D\u518D\u751F\u6548\u3002\u8981\u4FEE\u6539\u8BF7\u5207\u6362\u5230\u300C\u6307\u5B9A\u7FA4\u300D\u3002",
+  trustedLegacyChatPinned: "\u65E7\u914D\u7F6E\u7684\u6307\u5B9A\u7FA4\u4ECD\u4F1A\u7528\u4E8E\u53EF\u4FE1\u901A\u77E5\uFF08\u542F\u7528\u540E\u751F\u6548\uFF09\uFF1B\u5B83\u6CA1\u6709\u52A0\u5165\u300C\u5141\u8BB8\u7684\u7FA4\u300D\uFF0C\u56E0\u6B64\u4E0D\u4F1A\u653E\u5BBD\u666E\u901A\u7528\u6237\u6D88\u606F\u3002\u7F16\u8F91\u4E0A\u9762\u7684\u7FA4\u5217\u8868\u5E76\u4FDD\u5B58\u540E\uFF0C\u5C06\u4EE5\u8BE5\u5217\u8868\u4E3A\u51C6\u3002",
+  trustedChatScopeEmptyError: "\u300C\u6307\u5B9A\u7FA4\u300D\u8303\u56F4\u81F3\u5C11\u9700\u8981\u4E00\u4E2A\u5141\u8BB8\u7684\u7FA4\uFF1B\u4E0D\u9650\u5B9A\u7FA4\u8BF7\u663E\u5F0F\u9009\u62E9\u300C\u4E0D\u9650\u7FA4\u300D\u3002",
+  trustedAllowedSendersHint: "\u901A\u77E5\u673A\u5668\u4EBA\u7684 Open ID \u4E0E\u7528\u6237\u4E00\u8D77\u586B\u5199\u5728\u4E0A\u65B9\u300C\u5141\u8BB8\u7684\u53D1\u9001\u8005\uFF08Open ID\uFF09\u300D\u540D\u5355\uFF0C\u4E0D\u53E6\u8BBE\u540D\u5355\u3002",
+  pickGroup: "\u4ECE\u673A\u5668\u4EBA\u6240\u5728\u7FA4\u9009\u62E9\u2026",
+  chatPickerTitle: "\u9009\u62E9\u7FA4\u804A",
+  chatPickerDesc: "\u4EC5\u5217\u51FA\u5F53\u524D\u673A\u5668\u4EBA\u5DF2\u52A0\u5165\u3001\u4E14\u98DE\u4E66\u8FD4\u56DE\u4E86\u53EF\u6838\u5B9E chat_id \u7684\u7FA4\u3002\u4E0D\u4F1A\u8BFB\u53D6\u7FA4\u6D88\u606F\uFF0C\u4E5F\u4E0D\u4F1A\u81EA\u52A8\u7533\u8BF7\u6743\u9650\u3002",
+  chatPickerSearchPlaceholder: "\u6309\u7FA4\u540D\u79F0\u641C\u7D22",
+  chatPickerSearch: "\u641C\u7D22",
+  chatPickerLoading: "\u6B63\u5728\u8BFB\u53D6\u7FA4\u5217\u8868\u2026",
+  chatPickerEmpty: "\u6CA1\u6709\u5339\u914D\u7684\u7FA4",
+  chatPickerClose: "\u5173\u95ED",
+  chatPickerRetry: "\u91CD\u8BD5",
+  chatPickerPrev: "\u4E0A\u4E00\u9875",
+  chatPickerNext: "\u4E0B\u4E00\u9875",
+  chatPickerPage: "\u7B2C",
+  chatPickerPageOf: "/",
+  chatPickerTotal: "\u5171",
+  chatPickerTotalUnit: "\u4E2A\u7FA4",
+  chatPickerUnnamed: "\uFF08\u672A\u547D\u540D\u7FA4\uFF09",
+  chatPickerDuplicate: "\u91CD\u540D",
+  chatPickerTopic: "\u8BDD\u9898\u7FA4",
+  chatPickerExternal: "\u5916\u90E8\u7FA4",
+  chatPickerChoose: "\u9009\u62E9",
+  chatPickerErrorPermission: "\u65E0\u6CD5\u8BFB\u53D6\u7FA4\u5217\u8868\uFF1A\u5F53\u524D\u673A\u5668\u4EBA\u7F3A\u5C11\u8BFB\u53D6\u7FA4\u5217\u8868\u7684\u6743\u9650\uFF0C\u6216\u6743\u9650\u5C1A\u672A\u751F\u6548\u3002\u8BF7\u4FDD\u7559\u624B\u52A8\u8F93\u5165\uFF1B\u63D2\u4EF6\u4E0D\u4F1A\u81EA\u52A8\u7533\u8BF7\u6743\u9650\u3002",
+  chatPickerErrorIdentity: "\u65E0\u6CD5\u8BFB\u53D6\u7FA4\u5217\u8868\uFF1A\u8BE5\u673A\u5668\u4EBA\u7F3A\u5C11\u53EF\u7528\u7684 App ID / App Secret\u3002\u8BF7\u5148\u5B8C\u6210\u51ED\u8BC1\u914D\u7F6E\uFF0C\u6216\u624B\u52A8\u8F93\u5165 chat_id\u3002",
+  chatPickerErrorGeneric: "\u65E0\u6CD5\u8BFB\u53D6\u7FA4\u5217\u8868\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6216\u624B\u52A8\u8F93\u5165 chat_id\uFF1B\u63D2\u4EF6\u4E0D\u4F1A\u81EA\u52A8\u7533\u8BF7\u6743\u9650\u3002",
+  chatPickerTruncated: "\u7FA4\u6570\u91CF\u8F83\u591A\uFF0C\u4EC5\u626B\u63CF\u4E86\u524D\u82E5\u5E72\u9875\uFF1B\u8BF7\u7528\u7FA4\u540D\u79F0\u641C\u7D22\u7F29\u5C0F\u8303\u56F4\u3002",
+  chatPickerScopeNote: "\u9009\u62E9\u53EA\u4F1A\u5199\u5165\u914D\u7F6E\u8349\u7A3F\uFF0C\u4ECD\u9700\u70B9\u51FB\u201C\u4FDD\u5B58\u66F4\u6539\u201D\u624D\u4F1A\u751F\u6548\u3002",
+  trustedSenderSuggestionTitle: "\u53EF\u590D\u7528\u7684\u5DF2\u6838\u5B9E\u53D1\u9001\u8005",
+  trustedSenderSuggestionDesc: "\u6765\u81EA\u540C\u4E00\u673A\u5668\u4EBA\u3001\u540C\u4E00\u7FA4\u548C\u540C\u4E00\u79DF\u6237\u4E0B\u5DF2\u901A\u8FC7\u6821\u9A8C\u7684\u53EF\u4FE1\u901A\u77E5\uFF1B\u4EC5\u590D\u7528 app \u53D1\u9001\u8005\u7684 Open ID\u3002",
+  trustedSenderUse: "\u52A0\u5165\u5141\u8BB8\u7684\u53D1\u9001\u8005\u540D\u5355",
+  trustedSenderAlreadyAllowed: "\u5DF2\u5728\u5141\u8BB8\u7684\u53D1\u9001\u8005\u540D\u5355\u4E2D",
+  trustedSenderUnverified: "\u672A\u6838\u5B9E\uFF1A\u6CA1\u6709\u53EF\u590D\u7528\u7684\u53EF\u4FE1\u53D1\u9001\u8005\u8BB0\u5F55\u3002\u8BF7\u624B\u52A8\u586B\u5199 Open ID\uFF1B\u4E0D\u4F1A\u4F7F\u7528\u88AB\u63D0\u53CA\u8005\u3001\u6807\u9898\u3001\u7FA4\u540D\u6216\u7528\u6237\u8EAB\u4EFD\u3002",
+  trustedSenderAnyGroupUnverified: "\u4E0D\u9650\u7FA4\u65F6\u6CA1\u6709\u53EF\u590D\u7528\u7684\u5355\u4E00\u6765\u6E90\u8BB0\u5F55\uFF0C\u8BF7\u624B\u52A8\u586B\u5199\u901A\u77E5\u673A\u5668\u4EBA\u7684 Open ID\u3002",
   replySection: "\u56DE\u590D\u5F62\u6001\u4E0E\u9650\u989D",
   replyFormat: "\u56DE\u590D\u5F62\u6001",
   replyFormatCard: "\u4EA4\u4E92\u5361\u7247\uFF08\u652F\u6301\u6D41\u5F0F\u3001\u6309\u94AE\u4E0E\u56FE\u7247\uFF09",
@@ -675,7 +720,7 @@ var zh = {
   methodManualTitle: "\u624B\u52A8\u8F93\u5165\u51ED\u8BC1",
   methodManualDesc: "\u5DF2\u6709\u98DE\u4E66\u4F01\u4E1A\u81EA\u5EFA\u5E94\u7528\u7684 App ID \u4E0E App Secret\uFF0C\u76F4\u63A5\u586B\u5199\u5E76\u9A8C\u8BC1\u8FDE\u63A5\u3002",
   qrWaitingTitle: "\u8BF7\u4F7F\u7528\u624B\u673A\u98DE\u4E66 / Lark \u626B\u7801\uFF0C\u6216\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u6388\u6743",
-  qrWaitingHint: "\u6388\u6743\u786E\u8BA4\u540E\u4F1A\u81EA\u52A8\u5F00\u542F\u673A\u5668\u4EBA\u80FD\u529B\u3001\u8BA2\u9605\u957F\u8FDE\u63A5\u4E8B\u4EF6\uFF0C\u5E76\u5C06\u4F60\u7684\u8D26\u53F7\u52A0\u5165\u767D\u540D\u5355\u3002",
+  qrWaitingHint: "\u6388\u6743\u786E\u8BA4\u540E\u4F1A\u81EA\u52A8\u5F00\u542F\u673A\u5668\u4EBA\u80FD\u529B\u3001\u8BA2\u9605\u957F\u8FDE\u63A5\u4E8B\u4EF6\uFF0C\u5E76\u5C06\u4F60\u7684\u8D26\u53F7\u52A0\u5165\u5141\u8BB8\u7684\u53D1\u9001\u8005\u540D\u5355\u3002",
   qrOpenBrowser: "\u5728\u6D4F\u89C8\u5668\u4E2D\u6253\u5F00\u6388\u6743\u9875",
   qrCopyLink: "\u590D\u5236\u6388\u6743\u94FE\u63A5",
   qrRefresh: "\u5237\u65B0\u4E8C\u7EF4\u7801",
@@ -819,7 +864,7 @@ var en = {
   cwdPlaceholder: "Leave empty to use the active Orca workspace path",
   useWorkspaceCwd: "Use Active Workspace",
   safetySection: "Safety Execution Mode",
-  safetyRiskBanner: "Risk Notice: Coding agents run real local commands and file edits in your working directory. Prefer allowlist + Read-Only or Confirm mode.",
+  safetyRiskBanner: "Risk Notice: Coding agents run real local commands and file edits in your working directory. Prefer allow lists + Read-Only or Confirm mode.",
   safetyReadOnly: "Read-only instruction (not a sandbox)",
   safetyReadOnlyDesc: "Asks the agent not to modify files. Orca and the agent control actual permissions.",
   safetyConfirm: "Confirm Before Run (Recommended)",
@@ -831,13 +876,58 @@ var en = {
   replyAllP2PHint: "Automatically handle direct messages without requiring @mention.",
   groupRequireMention: "Require @mention in group chats (Recommended)",
   groupRequireMentionHint: "Respond in group chats only when the bot is explicitly @mentioned.",
-  whitelistOnly: "Whitelist only \u2014 ignore unlisted users/chats (Recommended)",
-  whitelistOnlyHint: "Safe default: silently ignore senders/chats not listed in allowlist or admins.",
-  allowUsers: "Allowed Users (open_id, one per line or comma-separated)",
-  allowChats: "Allowed Chats (chat_id, one per line or comma-separated)",
-  denyUsers: "Blocked Users",
-  denyChats: "Blocked Chats",
-  adminUsers: "Admin open_ids (allowed to approve confirmation cards)",
+  whitelistOnly: "Only serve senders or groups on the allow lists (Recommended)",
+  whitelistOnlyHint: "Safe default: silently ignore accounts not in Allowed senders, or chats not in Allowed groups.",
+  allowUsers: "Allowed senders (Open ID)",
+  allowUsersHint: "Enter a user or notification-bot Open ID, one per line or comma-separated.",
+  allowChats: "Allowed groups (chat_id, one per line or comma-separated)",
+  denyUsers: "Denied user Open IDs",
+  denyChats: "Denied group chat_ids",
+  adminUsers: "Admin Open IDs (may approve confirmation cards started by others)",
+  trustedNotifyDiagnosticsOnly: "Trusted notifications are diagnostics-only: a verified notification only records redacted diagnostics and remembers the verified source sender. It never merges, comments, approves, pushes code, or starts an Agent, and exposes no GitHub write path. Choosing a group scope or editing Allowed groups and saving only updates the scope settings.",
+  trustedScopeLabel: "Optional group scope",
+  trustedScopeChat: "Pinned group",
+  trustedScopeChatHint: "Trusted notifications follow the Allowed groups list below; edit and save that list \u2014 no separate group id is needed.",
+  trustedScopeAnyGroup: "Any group",
+  trustedScopeAnyGroupHint: "No group pin and no group id needed; the exact notification-bot Open ID, a structured mention of this bot, and the tenant check still apply.",
+  trustedScopeAnyGroupChatIgnored: "Any group: no group input is shown; saved allowed groups no longer apply to trusted notifications (they still admit ordinary user messages in those groups).",
+  trustedGroupListHint: "This list also admits ordinary user messages in those groups; under Pinned group, trusted notifications only accept those groups too. Editing and saving only updates this group list; it never starts a review.",
+  trustedChatScopeEmptyWarning: "Pinned group is selected but Allowed groups is empty: saving will accept no notification, and it is never widened to Any group automatically. Choose Any group explicitly if you do not want a group pin.",
+  trustedAnyGroupSavedChatsStillApply: "Saved allowed groups still admit ordinary user messages in those groups, but no longer apply to trusted notifications. Switch to Pinned group to edit them.",
+  trustedLegacyChatPinned: "The legacy pinned group still applies to trusted notifications once enabled; it was not added to Allowed groups, so user access is not widened. Editing and saving the group list above makes that list authoritative.",
+  trustedChatScopeEmptyError: "Pinned group needs at least one allowed group; choose Any group explicitly if you do not want a group pin.",
+  trustedAllowedSendersHint: "Add notification-bot Open IDs to the single Allowed senders (Open ID) list above; there is no second list.",
+  pickGroup: "Pick from bot groups\u2026",
+  chatPickerTitle: "Choose a group",
+  chatPickerDesc: "Lists only groups this bot has joined that returned a verifiable chat_id. It does not read group messages or request new permissions.",
+  chatPickerSearchPlaceholder: "Search by group name",
+  chatPickerSearch: "Search",
+  chatPickerLoading: "Loading group list\u2026",
+  chatPickerEmpty: "No matching groups",
+  chatPickerClose: "Close",
+  chatPickerRetry: "Retry",
+  chatPickerPrev: "Previous",
+  chatPickerNext: "Next",
+  chatPickerPage: "Page",
+  chatPickerPageOf: "of",
+  chatPickerTotal: "Total",
+  chatPickerTotalUnit: "groups",
+  chatPickerUnnamed: "(Unnamed group)",
+  chatPickerDuplicate: "Duplicate name",
+  chatPickerTopic: "Topic group",
+  chatPickerExternal: "External",
+  chatPickerChoose: "Choose",
+  chatPickerErrorPermission: "Cannot read the group list: this bot lacks the group-list permission, or it has not taken effect. Keep typing manually; the plugin will not request permissions automatically.",
+  chatPickerErrorIdentity: "Cannot read the group list: this bot has no usable App ID / App Secret. Finish the credential setup or type a chat_id manually.",
+  chatPickerErrorGeneric: "Cannot read the group list. Retry later or type a chat_id manually; the plugin will not request permissions automatically.",
+  chatPickerTruncated: "Many groups were found; only the first pages were scanned. Narrow the search by group name.",
+  chatPickerScopeNote: "Choosing only writes the configuration draft; click \u201CSave changes\u201D separately to persist it.",
+  trustedSenderSuggestionTitle: "Reusable verified sender",
+  trustedSenderSuggestionDesc: "Comes from a trusted notification already verified for this bot, group, and tenant; only the app sender Open ID is reused.",
+  trustedSenderUse: "Add to Allowed senders",
+  trustedSenderAlreadyAllowed: "Already in Allowed senders",
+  trustedSenderUnverified: "Unverified: no reusable trusted-sender record. Type the Open ID manually; mentioned users, titles, group names, and user identities are never used.",
+  trustedSenderAnyGroupUnverified: "With any-group scope there is no single reusable source record. Type the notification-bot Open ID manually.",
   replySection: "Reply Format & Limits",
   replyFormat: "Reply Format",
   replyFormatCard: "Interactive card (streaming, buttons, images)",
@@ -891,7 +981,7 @@ var en = {
   methodManualTitle: "Manual Credentials",
   methodManualDesc: "Already have an Enterprise Self-Built App? Enter App ID & App Secret and verify.",
   qrWaitingTitle: "Scan with Feishu / Lark app, or authorize in your browser",
-  qrWaitingHint: "Once approved, bot permissions, WebSocket events, and your user allowlist are configured automatically.",
+  qrWaitingHint: "Once approved, bot permissions, WebSocket events, and your allowed-sender list are configured automatically.",
   qrOpenBrowser: "Authorize in Browser",
   qrCopyLink: "Copy Auth Link",
   qrRefresh: "Refresh QR Code",
@@ -1718,6 +1808,456 @@ function AddBotWizard({
   ] }) });
 }
 __name(AddBotWizard, "AddBotWizard");
+
+// src/panel/components/ChatPicker.tsx
+var PAGE_SIZE = 10;
+function errorMessage(status, t3) {
+  if (status === "permission_denied") return t3.chatPickerErrorPermission;
+  if (status === "identity_unavailable") return t3.chatPickerErrorIdentity;
+  return t3.chatPickerErrorGeneric;
+}
+__name(errorMessage, "errorMessage");
+function totalLabel(page, t3) {
+  return `${t3.chatPickerPage} ${page.page} ${t3.chatPickerPageOf} ${page.totalPages} \xB7 ${t3.chatPickerTotal} ${page.total} ${t3.chatPickerTotalUnit}`;
+}
+__name(totalLabel, "totalLabel");
+function ChatPicker({
+  botId,
+  botName,
+  target,
+  selectedChatId,
+  t: t3,
+  onClose,
+  onSelect,
+  onVerifiedSenders
+}) {
+  const [query, setQuery] = d2("");
+  const [appliedQuery, setAppliedQuery] = d2("");
+  const [page, setPage] = d2(1);
+  const [result, setResult] = d2(null);
+  const [status, setStatus] = d2("ok");
+  const [loading, setLoading] = d2(true);
+  const [reloadKey, setReloadKey] = d2(0);
+  const requestSeq = A2(0);
+  h2(() => {
+    const timer = setTimeout(() => {
+      setAppliedQuery(query.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  h2(() => {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    void requestWorker("bots.listChats", {
+      botId,
+      ...appliedQuery ? { query: appliedQuery } : {},
+      page,
+      pageSize: PAGE_SIZE
+    }).then((res) => {
+      if (seq !== requestSeq.current) return;
+      onVerifiedSenders(res.verifiedSenders ?? []);
+      setStatus(res.status);
+      if (res.status === "ok" && res.page) {
+        setResult(res.page);
+      } else {
+        setResult(null);
+      }
+    }).catch(() => {
+      if (seq !== requestSeq.current) return;
+      setStatus("error");
+      setResult(null);
+    }).finally(() => {
+      if (seq === requestSeq.current) setLoading(false);
+    });
+    return () => {
+      requestSeq.current += 1;
+    };
+  }, [botId, appliedQuery, page, reloadKey, onVerifiedSenders]);
+  const showError = !loading && status !== "ok";
+  const pageData = result;
+  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", "data-testid": "chat-picker", children: /* @__PURE__ */ u3("div", { class: "fab-modal", style: "max-width: 560px;", children: [
+    /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "align-items: flex-start;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 4px; min-width: 0;", children: [
+        /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.chatPickerTitle }),
+        /* @__PURE__ */ u3("div", { class: "fab-hint", children: [
+          botName,
+          " \xB7 ",
+          t3.chatPickerDesc
+        ] })
+      ] }),
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, "data-testid": "chat-picker-close", children: t3.chatPickerClose })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-field", children: /* @__PURE__ */ u3(
+      "input",
+      {
+        class: "fab-input",
+        type: "search",
+        value: query,
+        placeholder: t3.chatPickerSearchPlaceholder,
+        "aria-label": t3.chatPickerSearchPlaceholder,
+        "data-testid": "chat-picker-search",
+        onInput: (e3) => setQuery(e3.currentTarget.value)
+      }
+    ) }),
+    loading ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-loading", children: t3.chatPickerLoading }) : showError ? /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 10px;", "data-testid": "chat-picker-error", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-hint", role: "alert", children: errorMessage(status, t3) }),
+      /* @__PURE__ */ u3("div", { children: /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-sm",
+          onClick: () => setReloadKey((value) => value + 1),
+          "data-testid": "chat-picker-retry",
+          children: t3.chatPickerRetry
+        }
+      ) })
+    ] }) : !pageData || pageData.items.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-empty", children: t3.chatPickerEmpty }) : /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 8px;", "data-testid": "chat-picker-list", children: pageData.items.map((item) => {
+      const selected = selectedChatId === item.chatId;
+      return /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: `fab-chat-choice${selected ? " is-selected" : ""}`,
+          "data-testid": "chat-picker-item",
+          "data-chat-id": item.chatId,
+          onClick: () => onSelect(item.chatId),
+          children: [
+            /* @__PURE__ */ u3("span", { class: "fab-chat-choice-main", children: [
+              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-title", children: item.name || t3.chatPickerUnnamed }),
+              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-id", children: item.chatId }),
+              item.description && /* @__PURE__ */ u3("span", { class: "fab-chat-choice-desc", children: item.description }),
+              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-badges", children: [
+                item.duplicateName && /* @__PURE__ */ u3("span", { class: "fab-badge fab-badge-warn", children: t3.chatPickerDuplicate }),
+                item.chatMode === "topic" && /* @__PURE__ */ u3("span", { class: "fab-badge", children: t3.chatPickerTopic }),
+                item.external && /* @__PURE__ */ u3("span", { class: "fab-badge", children: t3.chatPickerExternal })
+              ] })
+            ] }),
+            /* @__PURE__ */ u3("span", { class: "fab-btn fab-btn-sm fab-btn-primary", children: t3.chatPickerChoose })
+          ]
+        },
+        item.chatId
+      );
+    }) }),
+    !showError && pageData && pageData.total > 0 && /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "gap: 8px; flex-wrap: wrap;", children: [
+      /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "chat-picker-page", children: totalLabel(pageData, t3) }),
+      /* @__PURE__ */ u3("div", { class: "fab-scroll-row", style: "gap: 6px;", children: [
+        /* @__PURE__ */ u3(
+          "button",
+          {
+            type: "button",
+            class: "fab-btn fab-btn-sm",
+            disabled: pageData.page <= 1 || loading,
+            onClick: () => setPage((value) => Math.max(1, value - 1)),
+            "data-testid": "chat-picker-prev",
+            children: t3.chatPickerPrev
+          }
+        ),
+        /* @__PURE__ */ u3(
+          "button",
+          {
+            type: "button",
+            class: "fab-btn fab-btn-sm",
+            disabled: !pageData.hasMore || loading,
+            onClick: () => setPage((value) => value + 1),
+            "data-testid": "chat-picker-next",
+            children: t3.chatPickerNext
+          }
+        )
+      ] })
+    ] }),
+    pageData?.truncated && /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-truncated", children: t3.chatPickerTruncated }),
+    target === "allowChats" && /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-scope-note", children: t3.chatPickerScopeNote })
+  ] }) });
+}
+__name(ChatPicker, "ChatPicker");
+
+// src/shared/chatDirectory.ts
+var VERIFIABLE_CHAT_ID_RE = /^oc_[A-Za-z0-9_-]{1,128}$/;
+function isVerifiableChatId(value) {
+  return typeof value === "string" && VERIFIABLE_CHAT_ID_RE.test(value.trim());
+}
+__name(isVerifiableChatId, "isVerifiableChatId");
+
+// src/panel/chatPickerState.ts
+function appendChatId(list, chatId) {
+  const existing = list.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+  if (!existing.includes(chatId)) existing.push(chatId);
+  return existing.join("\n");
+}
+__name(appendChatId, "appendChatId");
+function parseChatIdList(list) {
+  return list.split(/[\n,]+/).map((value) => value.trim()).filter((value, index, values) => value.length > 0 && values.indexOf(value) === index);
+}
+__name(parseChatIdList, "parseChatIdList");
+function applyChatSelectionToDraft(draft, target, chatId) {
+  const id = chatId.trim();
+  if (!isVerifiableChatId(id)) return draft;
+  if (target === "allowChats") {
+    return { ...draft, allowChats: appendChatId(draft.allowChats, id) };
+  }
+  return { ...draft, denyChats: appendChatId(draft.denyChats, id) };
+}
+__name(applyChatSelectionToDraft, "applyChatSelectionToDraft");
+function resetChatPickerOnBotSwitch(session, currentBotId) {
+  if (!session) return null;
+  if (!currentBotId || session.botId !== currentBotId) return null;
+  return session;
+}
+__name(resetChatPickerOnBotSwitch, "resetChatPickerOnBotSwitch");
+function findVerifiedSenderSuggestion(suggestions, chatId) {
+  const id = chatId.trim();
+  if (!id) return null;
+  return suggestions?.find((item) => item.chatId === id && /^ou_[A-Za-z0-9_-]{1,128}$/.test(item.openId)) ?? null;
+}
+__name(findVerifiedSenderSuggestion, "findVerifiedSenderSuggestion");
+function findVerifiedSenderSuggestionForChats(suggestions, allowChats) {
+  for (const chatId of parseChatIdList(allowChats)) {
+    const suggestion = findVerifiedSenderSuggestion(suggestions, chatId);
+    if (suggestion) return suggestion;
+  }
+  return null;
+}
+__name(findVerifiedSenderSuggestionForChats, "findVerifiedSenderSuggestionForChats");
+function resolveTrustedNotificationSave(base, draft, explicitEdit, baseAllowChats) {
+  const scope = draft.scope;
+  const baseScope = base?.scope ?? "chat";
+  const baseChatId = (base?.chatId ?? "").trim();
+  const groupsChanged = baseAllowChats !== void 0 && parseChatIdList(baseAllowChats).join("\n") !== parseChatIdList(draft.allowChats).join("\n");
+  const editedHere = scope !== baseScope || groupsChanged;
+  const chatId = draft.adoptGroupList ? "" : baseChatId;
+  return {
+    enabled: base?.enabled === true || explicitEdit || editedHere,
+    scope,
+    chatId
+  };
+}
+__name(resolveTrustedNotificationSave, "resolveTrustedNotificationSave");
+function hasUsableTrustedChatScope(scope, allowChats, legacyChatId) {
+  if (scope !== "chat") return true;
+  if ((legacyChatId ?? "").trim()) return true;
+  return parseChatIdList(allowChats).length > 0;
+}
+__name(hasUsableTrustedChatScope, "hasUsableTrustedChatScope");
+function appendAllowedSender(list, openId) {
+  const values = list.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+  const id = openId.trim();
+  if (id && !values.includes(id)) values.push(id);
+  return values.join("\n");
+}
+__name(appendAllowedSender, "appendAllowedSender");
+function isAllowedSenderInList(list, openId) {
+  const id = openId.trim();
+  if (!id) return false;
+  return list.split(/[\n,]+/).map((value) => value.trim()).includes(id);
+}
+__name(isAllowedSenderInList, "isAllowedSenderInList");
+
+// src/panel/components/ListsSection.tsx
+function ListsSection({
+  allowUsers,
+  allowChats,
+  denyUsers,
+  denyChats,
+  adminUsers,
+  onAllowUsersInput,
+  onAllowChatsInput,
+  onDenyUsersInput,
+  onDenyChatsInput,
+  onAdminUsersInput,
+  onPickAllowChats,
+  onPickDenyChats,
+  trustedScope,
+  legacyTrustedChatId,
+  onTrustedScopeChange,
+  senderSuggestion,
+  senderAlreadyAllowed,
+  onUseSenderSuggestion,
+  t: t3
+}) {
+  const chatIds = parseChatIdList(allowChats);
+  const legacyPin = (legacyTrustedChatId ?? "").trim();
+  const legacyPinOnly = Boolean(legacyPin) && !chatIds.includes(legacyPin);
+  const usableChatScope = hasUsableTrustedChatScope(trustedScope, allowChats, legacyPin);
+  return /* @__PURE__ */ u3("details", { class: "fab-details fab-details-flat", children: [
+    /* @__PURE__ */ u3("summary", { class: "fab-details-summary", children: [
+      /* @__PURE__ */ u3("span", { class: "fab-details-chevron", "aria-hidden": "true" }),
+      /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.listsSection })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-details-body fab-stack", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-field-row", children: /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+        /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowUsers }),
+        /* @__PURE__ */ u3(
+          "textarea",
+          {
+            class: "fab-textarea",
+            style: "min-height: 64px;",
+            value: allowUsers,
+            onInput: (e3) => onAllowUsersInput(e3.currentTarget.value),
+            "data-testid": "allow-users"
+          }
+        ),
+        /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.allowUsersHint }),
+        /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "trusted-allowed-senders-hint", children: t3.trustedAllowedSendersHint })
+      ] }) }),
+      /* @__PURE__ */ u3("div", { class: "fab-trusted-inline", "data-testid": "trusted-notification-inline", children: [
+        /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+          /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.trustedScopeLabel }),
+          /* @__PURE__ */ u3("div", { class: "fab-scope-choice", role: "radiogroup", "aria-label": t3.trustedScopeLabel, children: [
+            /* @__PURE__ */ u3(
+              "label",
+              {
+                class: `fab-scope-option ${trustedScope === "chat" ? "is-active" : ""}`,
+                "data-testid": "trusted-scope-chat",
+                children: [
+                  /* @__PURE__ */ u3(
+                    "input",
+                    {
+                      type: "radio",
+                      name: "fab-trusted-scope",
+                      checked: trustedScope === "chat",
+                      onChange: () => onTrustedScopeChange("chat")
+                    }
+                  ),
+                  /* @__PURE__ */ u3("span", { children: [
+                    /* @__PURE__ */ u3("strong", { children: t3.trustedScopeChat }),
+                    /* @__PURE__ */ u3("small", { children: t3.trustedScopeChatHint })
+                  ] })
+                ]
+              }
+            ),
+            /* @__PURE__ */ u3(
+              "label",
+              {
+                class: `fab-scope-option ${trustedScope === "anyGroup" ? "is-active" : ""}`,
+                "data-testid": "trusted-scope-any-group",
+                children: [
+                  /* @__PURE__ */ u3(
+                    "input",
+                    {
+                      type: "radio",
+                      name: "fab-trusted-scope",
+                      checked: trustedScope === "anyGroup",
+                      onChange: () => onTrustedScopeChange("anyGroup")
+                    }
+                  ),
+                  /* @__PURE__ */ u3("span", { children: [
+                    /* @__PURE__ */ u3("strong", { children: t3.trustedScopeAnyGroup }),
+                    /* @__PURE__ */ u3("small", { children: t3.trustedScopeAnyGroupHint })
+                  ] })
+                ]
+              }
+            )
+          ] })
+        ] }),
+        trustedScope === "chat" ? /* @__PURE__ */ u3("div", { class: "fab-field", "data-testid": "trusted-chat-scope", children: [
+          /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+            /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowChats }),
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn fab-btn-sm",
+                onClick: onPickAllowChats,
+                "data-testid": "pick-allow-chats",
+                children: t3.pickGroup
+              }
+            )
+          ] }),
+          /* @__PURE__ */ u3(
+            "textarea",
+            {
+              class: "fab-textarea",
+              style: "min-height: 64px;",
+              value: allowChats,
+              onInput: (e3) => onAllowChatsInput(e3.currentTarget.value),
+              "data-testid": "allow-chats"
+            }
+          ),
+          /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "trusted-group-list-hint", children: t3.trustedGroupListHint }),
+          !usableChatScope && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", role: "alert", "data-testid": "trusted-chat-scope-empty", children: t3.trustedChatScopeEmptyWarning }),
+          legacyPinOnly && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", role: "note", "data-testid": "trusted-legacy-chat-pin", children: t3.trustedLegacyChatPinned })
+        ] }) : /* @__PURE__ */ u3(S, { children: [
+          /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "trusted-any-group-note", children: t3.trustedScopeAnyGroupChatIgnored }),
+          chatIds.length > 0 && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", role: "note", "data-testid": "allow-chats-hidden-warning", children: t3.trustedAnyGroupSavedChatsStillApply })
+        ] }),
+        senderSuggestion ? /* @__PURE__ */ u3("div", { class: "fab-card", "data-testid": "trusted-sender-suggestion", children: [
+          /* @__PURE__ */ u3("div", { class: "fab-hint", children: [
+            /* @__PURE__ */ u3("strong", { children: t3.trustedSenderSuggestionTitle }),
+            /* @__PURE__ */ u3("br", {}),
+            t3.trustedSenderSuggestionDesc
+          ] }),
+          /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+            /* @__PURE__ */ u3("code", { children: senderSuggestion.openId }),
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn fab-btn-sm",
+                disabled: senderAlreadyAllowed,
+                onClick: onUseSenderSuggestion,
+                "data-testid": "trusted-sender-use",
+                children: senderAlreadyAllowed ? t3.trustedSenderAlreadyAllowed : t3.trustedSenderUse
+              }
+            )
+          ] })
+        ] }) : /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "trusted-sender-unverified", children: trustedScope === "anyGroup" ? t3.trustedSenderAnyGroupUnverified : t3.trustedSenderUnverified }),
+        /* @__PURE__ */ u3("div", { class: "fab-hint", role: "note", "data-testid": "trusted-notify-diagnostics", children: t3.trustedNotifyDiagnosticsOnly })
+      ] }),
+      /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
+        /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+          /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyUsers }),
+          /* @__PURE__ */ u3(
+            "textarea",
+            {
+              class: "fab-textarea",
+              style: "min-height: 54px;",
+              value: denyUsers,
+              onInput: (e3) => onDenyUsersInput(e3.currentTarget.value)
+            }
+          )
+        ] }),
+        /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+          /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+            /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyChats }),
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn fab-btn-sm",
+                onClick: onPickDenyChats,
+                "data-testid": "pick-deny-chats",
+                children: t3.pickGroup
+              }
+            )
+          ] }),
+          /* @__PURE__ */ u3(
+            "textarea",
+            {
+              class: "fab-textarea",
+              style: "min-height: 54px;",
+              value: denyChats,
+              onInput: (e3) => onDenyChatsInput(e3.currentTarget.value)
+            }
+          )
+        ] })
+      ] }),
+      /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+        /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.adminUsers }),
+        /* @__PURE__ */ u3(
+          "textarea",
+          {
+            class: "fab-textarea",
+            style: "min-height: 50px;",
+            value: adminUsers,
+            onInput: (e3) => onAdminUsersInput(e3.currentTarget.value)
+          }
+        )
+      ] })
+    ] })
+  ] });
+}
+__name(ListsSection, "ListsSection");
 
 // src/panel/components/BotListScroll.tsx
 function BotListScroll({ children, label }) {
@@ -2683,6 +3223,13 @@ function App() {
   const [draftDenyUsers, setDraftDenyUsers] = d2("");
   const [draftDenyChats, setDraftDenyChats] = d2("");
   const [draftAdminUsers, setDraftAdminUsers] = d2("");
+  const [draftTrustedScope, setDraftTrustedScope] = d2("chat");
+  const [trustedGroupListEdited, setTrustedGroupListEdited] = d2(false);
+  const [trustedExplicitEdit, setTrustedExplicitEdit] = d2(false);
+  const [chatPicker, setChatPicker] = d2(
+    null
+  );
+  const [verifiedSenders, setVerifiedSenders] = d2([]);
   const [draftReplyFormat, setDraftReplyFormat] = d2("card");
   const [draftReactionEnabled, setDraftReactionEnabled] = d2(true);
   const [draftReplyStyle, setDraftReplyStyle] = d2("stream");
@@ -2739,6 +3286,9 @@ function App() {
     setDraftDenyUsers(formatIdList(c3.triggers.denyUsers));
     setDraftDenyChats(formatIdList(c3.triggers.denyChats));
     setDraftAdminUsers(formatIdList(c3.triggers.adminUsers));
+    setDraftTrustedScope(c3.trustedNotifications?.scope ?? "chat");
+    setTrustedGroupListEdited(false);
+    setTrustedExplicitEdit(false);
     setDraftReplyFormat(c3.replyFormat ?? "card");
     setDraftReactionEnabled(c3.reactionEnabled ?? true);
     setDraftReplyStyle(c3.replyStyle);
@@ -2758,7 +3308,7 @@ function App() {
   const isDirty = T2(() => {
     if (!draftBase) return false;
     const c3 = draftBase;
-    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
+    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftTrustedScope !== (c3.trustedNotifications?.scope ?? "chat") || trustedExplicitEdit || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
   }, [
     draftBase,
     draftName,
@@ -2783,6 +3333,8 @@ function App() {
     draftDenyUsers,
     draftDenyChats,
     draftAdminUsers,
+    draftTrustedScope,
+    trustedExplicitEdit,
     draftReplyFormat,
     draftReactionEnabled,
     draftReplyStyle,
@@ -2811,6 +3363,16 @@ function App() {
     dialog.showModal();
     return () => dialog.close();
   }, [pendingBotId]);
+  h2(() => {
+    const currentBotId = selectedBot?.config.id ?? null;
+    setChatPicker((previous) => resetChatPickerOnBotSwitch(previous, currentBotId));
+    setVerifiedSenders([]);
+  }, [selectedBot?.config.id]);
+  h2(() => {
+    if (draftTrustedScope !== "chat") {
+      setChatPicker((previous) => previous?.target === "allowChats" ? null : previous);
+    }
+  }, [draftTrustedScope]);
   h2(() => {
     let mounted = true;
     const load = /* @__PURE__ */ __name(async () => {
@@ -2904,6 +3466,7 @@ function App() {
         setShowPluginImport(false);
         setConfirmDeleteId(null);
         setConfirmClearSessions(null);
+        setChatPicker(null);
       } else if ((e3.metaKey || e3.ctrlKey) && e3.key.toLowerCase() === "s") {
         e3.preventDefault();
         if (selectedBot && isDirty && !saving && !showWizard && !confirmDeleteId && !confirmClearSessions) {
@@ -2936,6 +3499,64 @@ function App() {
     if (!isDirty) setSelectedBotId(bot.config.id);
     showToast(t3.savedToast);
   }, "handleCreateBot");
+  const openChatPicker = /* @__PURE__ */ __name((target) => {
+    if (!selectedBot) return;
+    setChatPicker({ botId: selectedBot.config.id, target });
+  }, "openChatPicker");
+  const handleChatPicked = /* @__PURE__ */ __name((chatId) => {
+    const target = chatPicker?.target;
+    if (!target) return;
+    const next = applyChatSelectionToDraft(
+      { allowChats: draftAllowChats, denyChats: draftDenyChats },
+      target,
+      chatId
+    );
+    if (target === "allowChats") {
+      setDraftAllowChats(next.allowChats);
+      setTrustedGroupListEdited(true);
+      setTrustedExplicitEdit(true);
+    } else {
+      setDraftDenyChats(next.denyChats);
+    }
+    setChatPicker(null);
+  }, "handleChatPicked");
+  const handleAllowChatsInput = /* @__PURE__ */ __name((value) => {
+    setDraftAllowChats(value);
+    setTrustedGroupListEdited(true);
+    setTrustedExplicitEdit(true);
+  }, "handleAllowChatsInput");
+  const handleTrustedScopeChange = /* @__PURE__ */ __name((scope) => {
+    setDraftTrustedScope(scope);
+    setTrustedExplicitEdit(true);
+  }, "handleTrustedScopeChange");
+  const senderSuggestion = T2(
+    () => draftTrustedScope === "chat" ? findVerifiedSenderSuggestionForChats(verifiedSenders, draftAllowChats) : null,
+    [draftTrustedScope, verifiedSenders, draftAllowChats]
+  );
+  const handleUseSenderSuggestion = /* @__PURE__ */ __name(() => {
+    if (!senderSuggestion) return;
+    setDraftAllowUsers((previous) => appendAllowedSender(previous, senderSuggestion.openId));
+    setTrustedExplicitEdit(true);
+  }, "handleUseSenderSuggestion");
+  const trustedSave = T2(
+    () => resolveTrustedNotificationSave(
+      draftBase?.trustedNotifications,
+      {
+        scope: draftTrustedScope,
+        allowChats: draftAllowChats,
+        adoptGroupList: trustedGroupListEdited
+      },
+      trustedExplicitEdit,
+      formatIdList(draftBase?.triggers.allowChats ?? [])
+    ),
+    [
+      draftBase,
+      draftTrustedScope,
+      draftAllowChats,
+      trustedGroupListEdited,
+      trustedExplicitEdit
+    ]
+  );
   const handleSaveBot = /* @__PURE__ */ __name(async () => {
     if (!selectedBot || !isDirty || saving) return;
     if (configChanged) {
@@ -2949,6 +3570,10 @@ function App() {
     const chatContextMessageLimit = draftChatContextMessageLimit === "" ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT : Number(draftChatContextMessageLimit);
     if (!Number.isInteger(chatContextMessageLimit) || chatContextMessageLimit < 1 || chatContextMessageLimit > MAX_CHAT_CONTEXT_MESSAGE_LIMIT) {
       setSaveError(t3.chatContextMessageLimitError);
+      return;
+    }
+    if (trustedExplicitEdit && !hasUsableTrustedChatScope(trustedSave.scope ?? "chat", draftAllowChats, trustedSave.chatId)) {
+      setSaveError(t3.trustedChatScopeEmptyError);
       return;
     }
     setSaveError("");
@@ -2980,6 +3605,7 @@ function App() {
           denyChats: parseIdList(draftDenyChats),
           adminUsers: parseIdList(draftAdminUsers)
         },
+        trustedNotifications: trustedSave,
         replyFormat: draftReplyFormat,
         reactionEnabled: draftReactionEnabled,
         replyStyle: draftReplyStyle,
@@ -3748,78 +4374,30 @@ function App() {
                   }
                 )
               ] }),
-              /* @__PURE__ */ u3("details", { class: "fab-details fab-details-flat", children: [
-                /* @__PURE__ */ u3("summary", { class: "fab-details-summary", children: [
-                  /* @__PURE__ */ u3("span", { class: "fab-details-chevron", "aria-hidden": "true" }),
-                  /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.listsSection })
-                ] }),
-                /* @__PURE__ */ u3("div", { class: "fab-details-body fab-stack", children: [
-                  /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
-                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowUsers }),
-                      /* @__PURE__ */ u3(
-                        "textarea",
-                        {
-                          class: "fab-textarea",
-                          style: "min-height: 64px;",
-                          value: draftAllowUsers,
-                          onInput: (e3) => setDraftAllowUsers(e3.currentTarget.value)
-                        }
-                      )
-                    ] }),
-                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowChats }),
-                      /* @__PURE__ */ u3(
-                        "textarea",
-                        {
-                          class: "fab-textarea",
-                          style: "min-height: 64px;",
-                          value: draftAllowChats,
-                          onInput: (e3) => setDraftAllowChats(e3.currentTarget.value)
-                        }
-                      )
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
-                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyUsers }),
-                      /* @__PURE__ */ u3(
-                        "textarea",
-                        {
-                          class: "fab-textarea",
-                          style: "min-height: 54px;",
-                          value: draftDenyUsers,
-                          onInput: (e3) => setDraftDenyUsers(e3.currentTarget.value)
-                        }
-                      )
-                    ] }),
-                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyChats }),
-                      /* @__PURE__ */ u3(
-                        "textarea",
-                        {
-                          class: "fab-textarea",
-                          style: "min-height: 54px;",
-                          value: draftDenyChats,
-                          onInput: (e3) => setDraftDenyChats(e3.currentTarget.value)
-                        }
-                      )
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                    /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.adminUsers }),
-                    /* @__PURE__ */ u3(
-                      "textarea",
-                      {
-                        class: "fab-textarea",
-                        style: "min-height: 50px;",
-                        value: draftAdminUsers,
-                        onInput: (e3) => setDraftAdminUsers(e3.currentTarget.value)
-                      }
-                    )
-                  ] })
-                ] })
-              ] })
+              /* @__PURE__ */ u3(
+                ListsSection,
+                {
+                  allowUsers: draftAllowUsers,
+                  allowChats: draftAllowChats,
+                  denyUsers: draftDenyUsers,
+                  denyChats: draftDenyChats,
+                  adminUsers: draftAdminUsers,
+                  onAllowUsersInput: setDraftAllowUsers,
+                  onAllowChatsInput: handleAllowChatsInput,
+                  onDenyUsersInput: setDraftDenyUsers,
+                  onDenyChatsInput: setDraftDenyChats,
+                  onAdminUsersInput: setDraftAdminUsers,
+                  onPickAllowChats: () => openChatPicker("allowChats"),
+                  onPickDenyChats: () => openChatPicker("denyChats"),
+                  trustedScope: draftTrustedScope,
+                  legacyTrustedChatId: trustedSave.chatId,
+                  onTrustedScopeChange: handleTrustedScopeChange,
+                  senderSuggestion,
+                  senderAlreadyAllowed: !!senderSuggestion && isAllowedSenderInList(draftAllowUsers, senderSuggestion.openId),
+                  onUseSenderSuggestion: handleUseSenderSuggestion,
+                  t: t3
+                }
+              )
             ] }),
             /* @__PURE__ */ u3("div", { class: "fab-card", children: [
               /* @__PURE__ */ u3("div", { class: "fab-card-header", children: /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.replySection }) }),
@@ -4166,6 +4744,19 @@ function App() {
         ] })
       ] })
     ] }),
+    chatPicker && selectedBot && selectedBot.config.id === chatPicker.botId && /* @__PURE__ */ u3(
+      ChatPicker,
+      {
+        botId: chatPicker.botId,
+        botName: selectedBot.config.name,
+        target: chatPicker.target,
+        selectedChatId: chatPicker.target === "allowChats" ? parseChatIdList(draftAllowChats)[0] : void 0,
+        t: t3,
+        onClose: () => setChatPicker(null),
+        onSelect: handleChatPicked,
+        onVerifiedSenders: setVerifiedSenders
+      }
+    ),
     showWizard && /* @__PURE__ */ u3(
       AddBotWizard,
       {

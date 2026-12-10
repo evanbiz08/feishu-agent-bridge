@@ -1,4 +1,5 @@
 import type { FeishuChatType } from '../../shared/types'
+import { extractInteractiveCardText, MAX_DIRECT_CARD_TEXT_CHARS } from './cardText'
 
 export interface FeishuMention {
   key: string
@@ -22,6 +23,8 @@ export interface ParsedFeishuMessage {
   rootMessageId?: string
   senderOpenId: string
   messageType: string
+  /** ID of the message this one quotes/replies to, when present. */
+  parentMessageId?: string
   rawText: string
   cleanText: string
   attachments: FeishuInboundAttachment[]
@@ -34,13 +37,18 @@ export interface ParsedFeishuMessage {
 interface RawEventMention {
   key?: string
   id?: { open_id?: string; user_id?: string; union_id?: string }
+  /** Feishu marks whether the structured mention targets a user or a bot. */
+  mentioned_type?: string
   name?: string
 }
 
 export interface RawFeishuMessageEvent {
+  /** Tenant of the app connection that received this event. */
+  tenant_key?: string
   sender?: {
     sender_id?: { open_id?: string; user_id?: string; union_id?: string }
     sender_type?: string
+    tenant_key?: string
   }
   message?: {
     message_id?: string
@@ -196,14 +204,16 @@ export function parseContentPayload(
   }
 
   if (messageType === 'interactive') {
-    const title =
-      typeof (parsed.header as { title?: { content?: unknown } } | undefined)?.title?.content ===
-      'string'
-        ? ((parsed.header as { title: { content: string } }).title.content || '').trim()
-        : typeof parsed.title === 'string'
-          ? parsed.title.trim()
-          : ''
-    return { text: title ? `[卡片: ${title}]` : '[交互卡片]', attachments: [], isMergeForward: false }
+    const card = extractInteractiveCardText(parsed, { maxChars: MAX_DIRECT_CARD_TEXT_CHARS })
+    if (!card.text) {
+      return { text: '[交互卡片]', attachments: [], isMergeForward: false }
+    }
+    const prefix = card.title ? `[卡片: ${card.title}]` : '[交互卡片]'
+    return {
+      text: card.body ? `${prefix}\n${card.body}` : prefix,
+      attachments: [],
+      isMergeForward: false
+    }
   }
 
   return { text: '', attachments: [], isMergeForward: false }
@@ -279,6 +289,7 @@ export function parseFeishuMessageEvent(
     chatType,
     ...(threadId ? { threadId } : {}),
     ...(threadId && rootMessageId ? { rootMessageId } : {}),
+    ...(msg.parent_id?.trim() ? { parentMessageId: msg.parent_id.trim() } : {}),
     senderOpenId,
     messageType,
     rawText,
