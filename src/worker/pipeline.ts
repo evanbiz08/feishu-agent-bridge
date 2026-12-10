@@ -268,16 +268,31 @@ export class MessagePipeline {
     }
   }
 
+  private topicForReply(botId: string, msg: ParsedFeishuMessage): ParsedFeishuMessage {
+    if (msg.chatType === 'group' && msg.mentionedBot) {
+      // Feishu creates the thread on the first reply_in_thread to this message.
+      return { ...msg, chatType: 'topic', threadId: msg.messageId }
+    }
+    if (msg.chatType === 'topic' && msg.rootMessageId && msg.rootMessageId !== msg.threadId) {
+      // Subsequent events carry an omt_ ID. Resume the session opened on its om_ root.
+      const rootKey = makeSessionKey('topic', msg.chatId, msg.senderOpenId, msg.rootMessageId)
+      if (this.sessions.get(botId, rootKey) || this.isChatBusy(botId, rootKey)) {
+        return { ...msg, threadId: msg.rootMessageId }
+      }
+    }
+    return msg
+  }
+
   async handleIncomingMessage(
     bot: BotConfig,
     client: Lark.Client,
-    msg: ParsedFeishuMessage
+    incoming: ParsedFeishuMessage
   ): Promise<void> {
-    const ruleResult = evaluateTriggerRules(bot, msg)
+    const ruleResult = evaluateTriggerRules(bot, incoming)
     if (!ruleResult.allowed) {
       this.logs.info(
         'rules',
-        `Ignored ${msg.chatType} message (${ruleResult.reason ?? 'filtered'})`,
+        `Ignored ${incoming.chatType} message (${ruleResult.reason ?? 'filtered'})`,
         bot.id
       )
       return
@@ -294,6 +309,7 @@ export class MessagePipeline {
       // No open panel
     }
 
+    const msg = this.topicForReply(bot.id, incoming)
     const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId)
     const replyInThread = msg.chatType === 'topic'
     const directText = msg.cleanText.trim()
@@ -401,14 +417,14 @@ export class MessagePipeline {
       pluginExtraContexts.length > 0 && basePromptText
         ? `${pluginExtraContexts.join('\n\n')}\n\n${basePromptText}`
         : basePromptText
-    const topicMentionOnly = !promptText && msg.chatType === 'topic' && msg.mentionedBot
+    const topicMentionOnly = !promptText && incoming.chatType === 'topic' && incoming.mentionedBot
     let recentChatContext: string | undefined
     if (bot.autoFetchThreadContext !== false && msg.chatType !== 'p2p' && (promptText || topicMentionOnly)) {
       recentChatContext = await fetchRecentChatContext({
         client,
         chatId: msg.chatId,
-        threadId: msg.threadId,
-        rootMessageId: msg.rootMessageId,
+        threadId: incoming.threadId,
+        rootMessageId: incoming.rootMessageId,
         currentMessageId: msg.messageId,
         limit: bot.chatContextMessageLimit
       })
@@ -420,9 +436,12 @@ export class MessagePipeline {
 
     if (!promptText) {
       const warnHint = enriched.warnings.length > 0 ? `\n${enriched.warnings.join('\n')}` : ''
-      const hint = topicMentionOnly
-        ? '当前没有可读取的话题上下文，请补充你希望我协助的内容。'
-        : '请发送文字、图片截图、语音消息或合并转发聊天记录。'
+      let hint = '请发送文字、图片截图、语音消息或合并转发聊天记录。'
+      if (incoming.chatType === 'group' && incoming.mentionedBot) {
+        hint = '我在，请在这个话题里 @ 我，告诉我需要协助什么。'
+      } else if (topicMentionOnly) {
+        hint = '当前没有可读取的话题上下文，请补充你希望我协助的内容。'
+      }
       await sendTextReply(client, {
         chatId: msg.chatId,
         replyToMessageId: msg.messageId,
@@ -1025,6 +1044,9 @@ export class MessagePipeline {
             : `${titlePrefix}（会话 \`${sessionLabel}\`）当前处于 **${state}** 状态，等待你在 Orca 中介入或确认。`
         await sendCardReply(client, {
           chatId: rec.chatId,
+          ...(rec.chatType === 'topic' && rec.threadId?.startsWith('om_')
+            ? { replyToMessageId: rec.threadId, replyInThread: true }
+            : {}),
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,
