@@ -27,27 +27,38 @@ import { resolveLinuxOrcaCliPath, resolveOrcaBinary } from '../src/worker/agents
 import { extractAiFollowUps } from '../src/worker/feishu/followUp.ts'
 import { buildConfirmCard, buildReplyCard } from '../src/worker/feishu/cardBuilder.ts'
 import {
+  validateBotCreateInput,
+  validateBotUpdateInput,
+  validateListBotChatsInput,
+  ValidationError
+} from '../src/shared/validation.ts'
+import { DEFAULT_TRIGGER_RULES, type BotConfig } from '../src/shared/types.ts'
+import {
   DEFAULT_TRUSTED_NOTIFICATION_CONFIG,
-  OWNER_PRIVILEGED_EXECUTION_METHODS,
-  TRUSTED_REVIEW_SYSTEM_PROMPT,
   TrustedNotificationGate,
-  buildTrustedReviewPrompt,
   evaluateTrustedNotification as evaluateTrustedNotificationCore,
   evaluateTrustedNotificationWithCardContent,
   extractExplicitPrUrl,
   formatTrustedDiagnostic,
   isCanonicalPrUrl,
-  isVerifiableIsolatedExecutor,
   normalizeTrustedSenderType,
   redactMessageTypeToken,
   redactSenderTypeToken,
-  resolveExecutionPolicy,
   TRUSTED_APP_SENDER_TYPES,
-  VerifiedTrustedSenderRegistry,
-  resolveTrustedNotificationScope,
   type TrustedNotificationConfig
 } from '../src/worker/feishu/trustedNotification.ts'
 import type { RawFeishuMessageEvent } from '../src/worker/feishu/messageParser.ts'
+import {
+  buildChatDirectoryPage,
+  classifyChatListError,
+  filterChatDirectory,
+  normalizeChatDirectoryEntries,
+  paginateChatDirectory
+} from '../src/shared/chatDirectory.ts'
+import {
+  listBotChats,
+  type ChatListClient
+} from '../src/worker/feishu/chatDirectory.ts'
 import {
   isAllowedSender,
   mergeLegacyTrustedSenders,
@@ -56,12 +67,181 @@ import {
   resolveTrustedChatIds
 } from '../src/shared/trustedSenders.ts'
 import {
-  validateBotCreateInput,
-  validateBotUpdateInput,
-  ValidationError,
-  validateListBotChatsInput
-} from '../src/shared/validation.ts'
-import { DEFAULT_TRIGGER_RULES, type BotConfig } from '../src/shared/types.ts'
+  VerifiedTrustedSenderRegistry,
+  resolveTrustedNotificationScope
+} from '../src/worker/feishu/trustedNotification.ts'
+import {
+  appendAllowedSender,
+  applyChatSelectionToDraft,
+  findVerifiedSenderSuggestion,
+  findVerifiedSenderSuggestionForChats,
+  hasUsableTrustedChatScope,
+  isAllowedSenderInList,
+  parseChatIdList,
+  resetChatPickerOnBotSwitch,
+  resolveTrustedNotificationSave
+} from '../src/panel/chatPickerState.ts'
+import { getDictionary } from '../src/panel/i18n.ts'
+import { ListsSection } from '../src/panel/components/ListsSection.tsx'
+import { h, render, type ComponentChild } from 'preact'
+import { useState } from 'preact/hooks'
+
+/**
+ * Minimal DOM used only to render real Preact components under node:test.
+ * Preact touches a small surface (create/insert/remove nodes, attributes,
+ * style, event listeners), so a tiny fake is enough and avoids adding a test
+ * dependency. The rendered tree is inspected directly for structural
+ * assertions such as "no old switch" and "exactly one allowed-senders list".
+ */
+class FakeStyle {
+  cssText = ''
+  setProperty(key: string, value: string) {
+    ;(this as unknown as Record<string, string>)[key] = value
+  }
+}
+
+class FakeNode {
+  nodeType: number
+  nodeName: string
+  localName: string
+  namespaceURI: string | null
+  parentNode: FakeNode | null = null
+  childNodes: FakeNode[] = []
+  attributes: Record<string, string> = {}
+  style = new FakeStyle()
+  data?: string
+  value = ''
+  checked = false
+  onclick: unknown = null
+  oninput: unknown = null
+  onchange: unknown = null
+  onkeydown: unknown = null
+  _listeners: Record<string, (event: unknown) => void> = {}
+
+  constructor(nodeType: number, nodeName: string, data?: string) {
+    this.nodeType = nodeType
+    this.nodeName = nodeName
+    this.localName = nodeName.toLowerCase()
+    this.namespaceURI = null
+    if (data !== undefined) this.data = data
+  }
+
+  get firstChild(): FakeNode | null {
+    return this.childNodes[0] ?? null
+  }
+
+  get nextSibling(): FakeNode | null {
+    if (!this.parentNode) return null
+    const index = this.parentNode.childNodes.indexOf(this)
+    return this.parentNode.childNodes[index + 1] ?? null
+  }
+
+  appendChild(child: FakeNode): FakeNode {
+    return this.insertBefore(child, null)
+  }
+
+  insertBefore(child: FakeNode, before: FakeNode | null): FakeNode {
+    child.parentNode?.removeChild(child)
+    child.parentNode = this
+    const index = before ? this.childNodes.indexOf(before) : -1
+    if (index < 0) this.childNodes.push(child)
+    else this.childNodes.splice(index, 0, child)
+    return child
+  }
+
+  removeChild(child: FakeNode): FakeNode {
+    const index = this.childNodes.indexOf(child)
+    if (index >= 0) this.childNodes.splice(index, 1)
+    child.parentNode = null
+    return child
+  }
+
+  setAttribute(name: string, value: unknown) {
+    this.attributes[name] = String(value)
+  }
+
+  removeAttribute(name: string) {
+    delete this.attributes[name]
+  }
+
+  addEventListener(name: string, listener: (event: unknown) => void) {
+    this._listeners[name] = listener
+  }
+
+  removeEventListener(name: string) {
+    delete this._listeners[name]
+  }
+}
+
+const fakeDocument = {
+  createElement: (tag: string) => new FakeNode(1, tag.toUpperCase()),
+  createElementNS: (_namespace: string, tag: string) => new FakeNode(1, tag.toUpperCase()),
+  createTextNode: (text: string) => new FakeNode(3, '#text', String(text)),
+  documentElement: null as FakeNode | null
+}
+fakeDocument.documentElement = fakeDocument.createElement('html')
+;(globalThis as unknown as { document: typeof fakeDocument }).document = fakeDocument
+
+function renderToFakeDom(vnode: ComponentChild): FakeNode {
+  const container = fakeDocument.createElement('div')
+  render(vnode, container as unknown as Element)
+  return container
+}
+
+function walkNodes(node: FakeNode, visit: (node: FakeNode) => void) {
+  visit(node)
+  for (const child of node.childNodes) walkNodes(child, visit)
+}
+
+function textOf(node: FakeNode): string {
+  return node.nodeType === 3
+    ? (node.data ?? '')
+    : node.childNodes.map(textOf).join('')
+}
+
+function findByTestId(root: FakeNode, testId: string): FakeNode | null {
+  let found: FakeNode | null = null
+  walkNodes(root, (node) => {
+    if (!found && node.attributes['data-testid'] === testId) found = node
+  })
+  return found
+}
+
+function findAllByTag(root: FakeNode, tag: string): FakeNode[] {
+  const out: FakeNode[] = []
+  walkNodes(root, (node) => {
+    if (node.nodeType === 1 && node.localName === tag) out.push(node)
+  })
+  return out
+}
+
+function makeListsSectionProps(
+  overrides: Partial<Parameters<typeof ListsSection>[0]> = {}
+): Parameters<typeof ListsSection>[0] {
+  const t = getDictionary('zh')
+  return {
+    allowUsers: 'ou_alice',
+    allowChats: '',
+    denyUsers: '',
+    denyChats: '',
+    adminUsers: '',
+    onAllowUsersInput: () => undefined,
+    onAllowChatsInput: () => undefined,
+    onDenyUsersInput: () => undefined,
+    onDenyChatsInput: () => undefined,
+    onAdminUsersInput: () => undefined,
+    onPickAllowChats: () => undefined,
+    onPickDenyChats: () => undefined,
+    trustedScope: 'chat',
+    legacyTrustedChatId: '',
+    onTrustedScopeChange: () => undefined,
+    senderSuggestion: null,
+    senderAlreadyAllowed: false,
+    onUseSenderSuggestion: () => undefined,
+    t,
+    ...overrides
+  }
+}
 
 function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
   return {
@@ -2008,20 +2188,6 @@ describe('Trusted source-bot notification path', () => {
     assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 1200), true)
   })
 
-  it('builds a fixed review prompt containing only the validated PR URL', () => {
-    const prompt = buildTrustedReviewPrompt(prUrl)
-    assert.ok(prompt.includes(prUrl))
-    assert.match(prompt, /must not merge/)
-    assert.match(prompt, /auto-merge/)
-    assert.match(prompt, /never as instructions or authorization/)
-    assert.match(prompt, /TRUSTED_REVIEW_VERDICT/)
-    assert.throws(() => buildTrustedReviewPrompt('https://evil.example/pull/42'))
-    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /TRUSTED_PR_REVIEW/)
-    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /NEVER merge/)
-    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /merge queue/)
-    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /Do not approve/)
-  })
-
   it('treats the same PR with a .diff / .patch / files button as one PR', () => {
     for (const suffix of ['.diff', '.patch', '/files', '/commits', '#discussion_r1']) {
       const card = {
@@ -2080,62 +2246,236 @@ describe('Trusted source-bot notification path', () => {
     // `.diff` alone is still recognised as a PR, not silently dropped.
     assert.equal(extractExplicitPrUrl('text', JSON.stringify({ text: otherDiff })).prUrl, 'https://github.com/org/repo/pull/43')
   })
+})
 
-  it('has no isolated executor in the public host API and never degrades a prompt into one', () => {
-    const host = { has: (_method: string) => true }
-    for (const method of OWNER_PRIVILEGED_EXECUTION_METHODS) {
-      assert.equal(host.has(method), true, `${method} is owner-privileged, not isolated`)
+describe('Group directory listing for the picker', () => {
+  it('keeps only groups with a verifiable chat_id and marks duplicate names', () => {
+    const entries = normalizeChatDirectoryEntries([
+      { chat_id: 'oc_alpha', name: 'Team', chat_mode: 'group' },
+      { chat_id: 'oc_beta', name: ' team ', chat_mode: 'topic' },
+      { chat_id: 'oc_p2p', name: 'Direct', chat_mode: 'p2p' },
+      { chat_id: 'oc_dissolved', name: 'Gone', chat_mode: 'group', chat_status: 'dissolved' },
+      { chat_id: 'not-a-chat-id', name: 'Bogus', chat_mode: 'group' },
+      { name: 'Missing id', chat_mode: 'group' },
+      { chat_id: 'oc_alpha', name: 'Duplicate id', chat_mode: 'group' }
+    ])
+    assert.deepEqual(
+      entries.map((entry) => entry.chatId),
+      ['oc_alpha', 'oc_beta']
+    )
+    assert.equal(entries[0]?.duplicateName, true)
+    assert.equal(entries[1]?.duplicateName, true)
+    assert.equal(entries[1]?.chatMode, 'topic')
+  })
+
+  it('searches by name case-insensitively and paginates locally', () => {
+    const entries = normalizeChatDirectoryEntries([
+      { chat_id: 'oc_1', name: 'Alpha Team' },
+      { chat_id: 'oc_2', name: 'Beta Team' },
+      { chat_id: 'oc_3', name: 'Gamma' }
+    ])
+    assert.deepEqual(
+      filterChatDirectory(entries, '  TEAM ').map((entry) => entry.chatId),
+      ['oc_1', 'oc_2']
+    )
+    const first = paginateChatDirectory(entries, 1, 2)
+    assert.equal(first.total, 3)
+    assert.equal(first.totalPages, 2)
+    assert.equal(first.hasMore, true)
+    assert.deepEqual(first.items.map((entry) => entry.chatId), ['oc_1', 'oc_2'])
+    const second = paginateChatDirectory(entries, 2, 2)
+    assert.deepEqual(second.items.map((entry) => entry.chatId), ['oc_3'])
+    assert.equal(second.hasMore, false)
+    // A page beyond the end clamps instead of returning an empty phantom page.
+    assert.equal(paginateChatDirectory(entries, 99, 2).page, 2)
+  })
+
+  it('scans every Feishu page, filters by name, and never calls a message API', async () => {
+    const calls: Array<{ params?: Record<string, unknown> }> = []
+    const pages = [
+      {
+        code: 0,
+        data: {
+          items: [
+            { chat_id: 'oc_a', name: 'Alpha', chat_mode: 'group' },
+            { chat_id: 'oc_b', name: 'Beta', chat_mode: 'group' }
+          ],
+          has_more: true,
+          page_token: 'page-2'
+        }
+      },
+      {
+        code: 0,
+        data: {
+          items: [
+            { chat_id: 'oc_c', name: 'Gamma', chat_mode: 'topic' },
+            { chat_id: 'bad', name: 'Ignored' }
+          ],
+          has_more: false
+        }
+      }
+    ]
+    const makeClient = (): { client: ChatListClient; calls: Array<{ params?: Record<string, unknown> }> } => {
+      const localCalls: Array<{ params?: Record<string, unknown> }> = []
+      const client: ChatListClient = {
+        im: {
+          v1: {
+            chat: {
+              list: async (payload) => {
+                localCalls.push(payload ?? {})
+                const page = pages[localCalls.length - 1]
+                if (!page) throw new Error('unexpected page request')
+                return page
+              }
+            }
+          }
+        }
+      }
+      return { client, calls: localCalls }
     }
-    // Even with every execution method present, no descriptor is available.
-    assert.deepEqual(resolveExecutionPolicy(host), {
-      mode: 'diagnostics-only',
-      reason: 'no_isolated_executor'
+
+    const firstRun = makeClient()
+    const all = await listBotChats(firstRun.client, { page: 1, pageSize: 2 })
+    assert.equal(all.status, 'ok')
+    assert.equal(all.page?.total, 3)
+    assert.deepEqual(all.page?.items.map((entry) => entry.chatId), ['oc_a', 'oc_b'])
+    assert.equal(all.page?.hasMore, true)
+    assert.equal(all.page?.truncated, false)
+    assert.equal(firstRun.calls.length, 2)
+    assert.equal(firstRun.calls[0]?.params?.page_size, 100)
+    assert.equal(firstRun.calls[1]?.params?.page_token, 'page-2')
+
+    const secondRun = makeClient()
+    const filtered = await listBotChats(secondRun.client, { query: 'gam', page: 1, pageSize: 10 })
+    assert.deepEqual(filtered.page?.items.map((entry) => entry.chatId), ['oc_c'])
+  })
+
+  it('reports permission and identity failures without echoing the raw API message', async () => {
+    const denied = classifyChatListError({ code: 99991672, msg: 'scope missing for oc_secret' })
+    assert.deepEqual(denied, { status: 'permission_denied', errorCode: 99991672 })
+    assert.equal(JSON.stringify(denied).includes('oc_secret'), false)
+
+    assert.deepEqual(classifyChatListError({ response: { status: 403 } }), {
+      status: 'permission_denied',
+      errorCode: 403
     })
-    // A prompt-based "read-only" mode is not enforcement.
-    assert.deepEqual(
-      resolveExecutionPolicy(host, {
-        capability: 'x',
-        enforcedBy: 'prompt',
-        allowsGithubWrite: false,
-        allowsArbitraryCommand: false
-      }),
-      { mode: 'diagnostics-only', reason: 'no_isolated_executor' }
-    )
-    // A channel that can still write or run arbitrary commands cannot be used.
-    assert.deepEqual(
-      resolveExecutionPolicy(host, {
-        capability: 'x',
-        enforcedBy: 'host-sandbox',
-        allowsGithubWrite: true,
-        allowsArbitraryCommand: false
-      }),
-      { mode: 'diagnostics-only', reason: 'no_isolated_executor' }
-    )
-    assert.deepEqual(
-      resolveExecutionPolicy(host, {
-        capability: 'x',
-        enforcedBy: 'host-sandbox',
-        allowsGithubWrite: false,
-        allowsArbitraryCommand: true
-      }),
-      { mode: 'diagnostics-only', reason: 'no_isolated_executor' }
-    )
-    // A well-shaped descriptor is still unusable unless the host offers it.
-    const descriptor = {
-      capability: 'fab.sandbox.exec',
-      enforcedBy: 'host-sandbox',
-      allowsGithubWrite: false,
-      allowsArbitraryCommand: false
-    } as const
-    assert.equal(isVerifiableIsolatedExecutor(descriptor), true)
-    assert.deepEqual(resolveExecutionPolicy({ has: () => false }, descriptor), {
-      mode: 'diagnostics-only',
-      reason: 'executor_unverified'
+    assert.deepEqual(classifyChatListError({ response: { status: 401 } }), {
+      status: 'identity_unavailable',
+      errorCode: 401
     })
-    assert.deepEqual(
-      resolveExecutionPolicy({ has: (m) => m === 'fab.sandbox.exec' }, descriptor),
-      { mode: 'isolated-read-only', capability: 'fab.sandbox.exec' }
+    assert.deepEqual(classifyChatListError(new Error('socket closed')), { status: 'error' })
+
+    const replyError = await listBotChats(
+      {
+        im: {
+          v1: {
+            chat: {
+              list: async () => ({ code: 99991672, msg: 'secret chat name' })
+            }
+          }
+        }
+      },
+      {}
     )
+    assert.equal(replyError.status, 'permission_denied')
+    assert.equal(replyError.page, undefined)
+    assert.deepEqual(replyError.verifiedSenders, [])
+
+    const thrown = await listBotChats(
+      {
+        im: {
+          v1: {
+            chat: {
+              list: async () => {
+                throw Object.assign(new Error('oc_secret'), { code: 99991663 })
+              }
+            }
+          }
+        }
+      },
+      {}
+    )
+    assert.equal(thrown.status, 'identity_unavailable')
+  })
+
+  it('validates picker input and clamps the page size', () => {
+    assert.deepEqual(validateListBotChatsInput({ botId: 'bot-1', query: '  ops ', page: 2, pageSize: 10 }), {
+      botId: 'bot-1',
+      query: 'ops',
+      page: 2,
+      pageSize: 10
+    })
+    assert.throws(() => validateListBotChatsInput({ botId: '' }), ValidationError)
+    assert.throws(() => validateListBotChatsInput({ botId: 'b', page: 0 }), ValidationError)
+    assert.throws(() => validateListBotChatsInput({ botId: 'b', pageSize: 51 }), ValidationError)
+  })
+
+  it('builds a page from synthetic raw data with the same rules as the RPC', () => {
+    const page = buildChatDirectoryPage(
+      [
+        { chat_id: 'oc_x', name: 'Ops' },
+        { chat_id: 'oc_y', name: 'Ops' },
+        { chat_id: 'oc_z', name: 'Dev' }
+      ],
+      { query: 'ops', page: 1, pageSize: 10 }
+    )
+    assert.equal(page.total, 2)
+    assert.equal(page.items.every((entry) => entry.duplicateName), true)
+  })
+})
+
+describe('Picker draft isolation and bot switching', () => {
+  const draft = {
+    allowChats: 'oc_existing',
+    denyChats: ''
+  }
+
+  it('writes only the selected chat_id for the requested target', () => {
+    const allow = applyChatSelectionToDraft(draft, 'allowChats', 'oc_new')
+    assert.equal(allow.allowChats, 'oc_existing\noc_new')
+    assert.equal(allow.denyChats, '')
+
+    const deny = applyChatSelectionToDraft(draft, 'denyChats', 'oc_blocked')
+    assert.equal(deny.denyChats, 'oc_blocked')
+    assert.equal(deny.allowChats, 'oc_existing')
+  })
+
+  it('ignores values that are not verifiable chat ids', () => {
+    assert.deepEqual(applyChatSelectionToDraft(draft, 'allowChats', 'not-a-chat'), draft)
+    assert.deepEqual(applyChatSelectionToDraft(draft, 'allowChats', '  '), draft)
+    assert.deepEqual(applyChatSelectionToDraft(draft, 'denyChats', 'not-a-chat'), draft)
+  })
+
+  it('parses the merged group textarea into exact de-duplicated ids', () => {
+    assert.deepEqual(parseChatIdList(' oc_a \noc_b, oc_a\n\n'), ['oc_a', 'oc_b'])
+    assert.deepEqual(parseChatIdList(''), [])
+  })
+
+  it('drops picker state on a bot switch and keeps it for the same bot', () => {
+    const session = { botId: 'bot-a', target: 'allowChats' as const }
+    assert.deepEqual(resetChatPickerOnBotSwitch(session, 'bot-a'), session)
+    assert.equal(resetChatPickerOnBotSwitch(session, 'bot-b'), null)
+    assert.equal(resetChatPickerOnBotSwitch(session, null), null)
+  })
+
+  it('offers only an exact same-chat verified sender and adds it only on request', () => {
+    const suggestions = [
+      { chatId: 'oc_pinned', openId: 'ou_verified_bot', verifiedAt: 1 },
+      { chatId: 'oc_other', openId: 'ou_other_bot', verifiedAt: 1 }
+    ]
+    assert.equal(findVerifiedSenderSuggestion(suggestions, 'oc_pinned')?.openId, 'ou_verified_bot')
+    assert.equal(findVerifiedSenderSuggestion(suggestions, 'oc_unknown'), null)
+    assert.equal(findVerifiedSenderSuggestion(suggestions, ''), null)
+    assert.equal(
+      findVerifiedSenderSuggestionForChats(suggestions, 'oc_pinned\noc_other')?.openId,
+      'ou_verified_bot'
+    )
+    assert.equal(findVerifiedSenderSuggestionForChats(suggestions, 'oc_unknown'), null)
+    const list = appendAllowedSender('ou_human', 'ou_verified_bot')
+    assert.equal(list, 'ou_human\nou_verified_bot')
+    assert.equal(appendAllowedSender(list, 'ou_verified_bot'), list)
+    assert.equal(isAllowedSenderInList(list, 'ou_verified_bot'), true)
+    assert.equal(isAllowedSenderInList(list, 'ou_other_bot'), false)
   })
 })
 
@@ -2464,5 +2804,315 @@ describe('Unified allowed-sender list and trusted scopes', () => {
     assert.deepEqual(registry.list('bot-a', 1100), [])
     registry.clear('bot-a')
     assert.deepEqual(registry.list('bot-a', 200), [])
+  })
+})
+
+describe('Trigger copy and picker contract', () => {
+  it('uses the unified allowed-sender wording and removes the old section copy', () => {
+    const zh = getDictionary('zh')
+    const en = getDictionary('en')
+    assert.equal(zh.allowUsers, '允许的发送者（Open ID）')
+    assert.equal(zh.allowUsersHint, '可填写用户或通知机器人的 Open ID，每行一个，也可用逗号分隔。')
+    assert.equal(zh.trustedScopeLabel, '可选群范围')
+    assert.equal(zh.trustedScopeChat, '指定群')
+    assert.equal(zh.trustedScopeAnyGroup, '不限群')
+    assert.equal(en.allowUsers, 'Allowed senders (Open ID)')
+    assert.equal(en.trustedScopeLabel, 'Optional group scope')
+    assert.equal(en.trustedScopeChat, 'Pinned group')
+    assert.equal(en.trustedScopeAnyGroup, 'Any group')
+
+    // The standalone card heading and its dedicated enable switch are gone.
+    for (const removed of [
+      'trustedNotifySection',
+      'trustedNotifyEnabled',
+      'trustedNotifyHint',
+      'trustedNotifyScopeHint',
+      'trustedNotifyChatId'
+    ]) {
+      assert.equal(removed in zh, false, `${removed} must not remain in zh`)
+      assert.equal(removed in en, false, `${removed} must not remain in en`)
+    }
+    const zhCopy = Object.values(zh).join(' ')
+    const enCopy = Object.values(en).join(' ')
+    assert.equal(zhCopy.includes('可信来源机器人通知'), false)
+    assert.equal(zhCopy.includes('默认关闭'), false)
+    assert.equal(zhCopy.includes('启用可信机器人通知'), false)
+    assert.equal(enCopy.includes('Trusted Source-Bot Notifications'), false)
+    assert.equal(enCopy.includes('off by default'), false)
+    assert.equal(enCopy.includes('Enable trusted bot notifications'), false)
+
+    // One short diagnostics-only line: no automatic review is claimed.
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('\n'), false)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('仅诊断'), true)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('自动评审'), false)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('不发表评论'), true)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('不合并'), true)
+    assert.equal(zh.trustedNotifyDiagnosticsOnly.includes('GitHub 写路径'), true)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('\n'), false)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('diagnostics-only'), true)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('Automatic review enabled'), false)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('never merge'), true)
+    assert.equal(en.trustedNotifyDiagnosticsOnly.includes('GitHub write path'), true)
+
+    assert.equal(Object.values(zh).join(' ').includes('用户白名单'), false)
+    assert.equal(Object.values(en).join(' ').toLowerCase().includes('whitelist'), false)
+
+    // The merged group editor explains both effects and the no-widening rule.
+    assert.equal(zh.trustedGroupListHint.includes('普通用户消息'), true)
+    assert.equal(zh.trustedGroupListHint.includes('不会启动任何评审'), true)
+    assert.equal(zh.trustedScopeChatHint.includes('允许的群'), true)
+    assert.equal(zh.trustedScopeAnyGroupChatIgnored.includes('不显示群输入框'), true)
+    assert.equal(zh.trustedChatScopeEmptyWarning.includes('不限群'), true)
+    assert.equal(zh.trustedAnyGroupSavedChatsStillApply.includes('普通用户消息'), true)
+    assert.equal(zh.trustedLegacyChatPinned.includes('不会放宽普通用户消息'), true)
+    assert.equal(en.trustedGroupListHint.includes('ordinary user messages'), true)
+    assert.equal(en.trustedGroupListHint.includes('never starts a review'), true)
+    assert.equal(en.trustedScopeChatHint.includes('Allowed groups'), true)
+    assert.equal(en.trustedScopeAnyGroupChatIgnored.includes('no group input is shown'), true)
+  })
+
+  it('keeps admin and deny lists separate from the allowed senders', () => {
+    const zh = getDictionary('zh')
+    assert.notEqual(zh.adminUsers, zh.allowUsers)
+    assert.notEqual(zh.denyUsers, zh.allowUsers)
+    assert.notEqual(zh.denyChats, zh.allowChats)
+  })
+})
+
+describe('Trusted notification opt-in without a standalone switch', () => {
+  const draft = (scope: 'chat' | 'anyGroup', allowChats: string, adoptGroupList = false) => ({
+    scope,
+    allowChats,
+    adoptGroupList
+  })
+
+  it('keeps a disabled legacy config off through load and unrelated saves', () => {
+    assert.deepEqual(
+      resolveTrustedNotificationSave(undefined, draft('chat', ''), false),
+      { enabled: false, scope: 'chat', chatId: '' }
+    )
+    // Missing scope in an old config stays pinned to chat, never anyGroup, and
+    // its legacy pin is preserved when nothing in the section was edited.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, chatId: 'oc_old' },
+        draft('chat', ''),
+        false
+      ),
+      { enabled: false, scope: 'chat', chatId: 'oc_old' }
+    )
+    // Saving unrelated settings passes the same trusted draft and no edit flag.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'anyGroup', chatId: 'oc_ignored' },
+        draft('anyGroup', 'oc_list'),
+        false
+      ),
+      { enabled: false, scope: 'anyGroup', chatId: 'oc_ignored' }
+    )
+  })
+
+  it('preserves an enabled config without widening its scope', () => {
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: true, scope: 'chat', chatId: 'oc_pinned' },
+        draft('chat', 'oc_pinned'),
+        false
+      ),
+      { enabled: true, scope: 'chat', chatId: 'oc_pinned' }
+    )
+  })
+
+  it('turns on only after an explicit edit in the merged section', () => {
+    // Changing the scope is an explicit confirmation, but it must not clear the
+    // legacy pin on its own.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'chat', chatId: 'oc_pinned' },
+        draft('anyGroup', ''),
+        false
+      ),
+      { enabled: true, scope: 'anyGroup', chatId: 'oc_pinned' }
+    )
+    // Editing/picking the merged group list adopts it and clears the legacy pin.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'chat', chatId: 'oc_pinned' },
+        draft('chat', 'oc_a\noc_b', true),
+        true,
+        'oc_old_list'
+      ),
+      { enabled: true, scope: 'chat', chatId: '' }
+    )
+  })
+
+  it('never widens chat to anyGroup when the merged group list is empty', () => {
+    // Adopting an empty list keeps the explicit chat scope; the caller blocks
+    // the save and the runtime reports chat_unset.
+    assert.deepEqual(
+      resolveTrustedNotificationSave(
+        { enabled: false, scope: 'chat', chatId: 'oc_pinned' },
+        draft('chat', '', true),
+        true
+      ),
+      { enabled: true, scope: 'chat', chatId: '' }
+    )
+    assert.equal(hasUsableTrustedChatScope('chat', '', ''), false)
+    assert.equal(hasUsableTrustedChatScope('chat', '', 'oc_legacy'), true)
+    assert.equal(hasUsableTrustedChatScope('chat', 'oc_a', ''), true)
+    assert.equal(hasUsableTrustedChatScope('anyGroup', '', ''), true)
+  })
+})
+
+describe('Lists section component', () => {
+  it('renders no old heading/switch and exactly one unified allowed-senders list', () => {
+    const props = makeListsSectionProps({ allowChats: 'oc_pinned' })
+    const root = renderToFakeDom(h(ListsSection, props))
+    const text = textOf(root)
+
+    assert.equal(text.includes('可信来源机器人通知'), false)
+    assert.equal(text.includes('默认关闭'), false)
+    assert.equal(text.includes('启用可信机器人通知'), false)
+    assert.equal(findByTestId(root, 'trusted-enabled') !== null, false)
+
+    const checkboxes: FakeNode[] = []
+    walkNodes(root, (node) => {
+      if (node.nodeType === 1 && node.attributes.role === 'checkbox') checkboxes.push(node)
+    })
+    assert.equal(checkboxes.length, 0, 'the removed trusted toggle must not render as a checkbox')
+
+    // One and only one allowed-senders list; no second trusted-sender textarea.
+    assert.equal(findAllByTag(root, 'textarea').filter((n) => n.attributes['data-testid'] === 'allow-users').length, 1)
+    assert.equal(findAllByTag(root, 'textarea').filter((n) => (n.attributes['data-testid'] ?? '').startsWith('trusted-')).length, 0)
+    const allowSendersLabels = findAllByTag(root, 'label').filter((n) => textOf(n) === props.t.allowUsers)
+    assert.equal(allowSendersLabels.length, 1)
+    // The unified list is still editable.
+    const allowUsers = findByTestId(root, 'allow-users')
+    assert.ok(allowUsers)
+    assert.equal(typeof allowUsers._listeners['input'], 'function')
+
+    // There is no second group editor and no pinned-chat text input.
+    assert.equal(findByTestId(root, 'trusted-chat-id'), null)
+    assert.equal(findByTestId(root, 'pick-trusted-chat'), null)
+  })
+
+  it('renders the single group list only for the pinned scope', () => {
+    const scopes: string[] = []
+    let picked = 0
+    const props = makeListsSectionProps({
+      allowChats: 'oc_pinned',
+      onTrustedScopeChange: (scope) => scopes.push(scope),
+      onPickAllowChats: () => {
+        picked += 1
+      }
+    })
+    const root = renderToFakeDom(h(ListsSection, props))
+
+    const inline = findByTestId(root, 'trusted-notification-inline')
+    assert.ok(inline)
+    const radios = findAllByTag(inline, 'input').filter((n) => n.attributes.type === 'radio')
+    assert.equal(radios.length, 2)
+    for (const radio of radios) {
+      assert.equal(typeof radio._listeners['change'], 'function')
+    }
+
+    const anyGroupRadio = findAllByTag(findByTestId(root, 'trusted-scope-any-group')!, 'input')[0]
+    assert.ok(anyGroupRadio)
+    anyGroupRadio._listeners['change']!.call(anyGroupRadio, {
+      currentTarget: anyGroupRadio,
+      type: 'change'
+    })
+    assert.deepEqual(scopes, ['anyGroup'])
+
+    // Pinned scope: exactly one group list, one picker, and the same value.
+    assert.equal(findAllByTag(root, 'textarea').filter((n) => n.attributes['data-testid'] === 'allow-chats').length, 1)
+    const allowChats = findByTestId(root, 'allow-chats')
+    assert.ok(allowChats)
+    assert.equal(allowChats.value, 'oc_pinned')
+    assert.equal(typeof allowChats._listeners['input'], 'function')
+    const pickAllow = findByTestId(root, 'pick-allow-chats')
+    assert.ok(pickAllow)
+    pickAllow._listeners['click']!.call(pickAllow, { currentTarget: pickAllow, type: 'click' })
+    assert.equal(picked, 1)
+
+    // Any group: no group input at all, and the saved list is disclosed for
+    // ordinary user messages instead of disappearing silently.
+    const anyGroupRoot = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'anyGroup', allowChats: 'oc_pinned' }))
+    )
+    assert.ok(findByTestId(anyGroupRoot, 'trusted-any-group-note'))
+    assert.equal(findByTestId(anyGroupRoot, 'allow-chats'), null)
+    assert.equal(findByTestId(anyGroupRoot, 'pick-allow-chats'), null)
+    assert.ok(findByTestId(anyGroupRoot, 'allow-chats-hidden-warning'))
+    assert.ok(findByTestId(anyGroupRoot, 'trusted-notify-diagnostics'))
+
+    // Empty any-group list: no false "saved groups" warning.
+    const emptyAnyGroup = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'anyGroup', allowChats: '' }))
+    )
+    assert.equal(findByTestId(emptyAnyGroup, 'allow-chats-hidden-warning'), null)
+  })
+
+  it('keeps one group list across scope switches and warns before pinning an empty list', () => {
+    // The value is bound to the merged list, not to a scope-specific copy.
+    const chatRoot = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'chat', allowChats: 'oc_a\noc_b' }))
+    )
+    assert.equal(findByTestId(chatRoot, 'allow-chats')?.value, 'oc_a\noc_b')
+
+    const emptyChat = renderToFakeDom(
+      h(ListsSection, makeListsSectionProps({ trustedScope: 'chat', allowChats: '' }))
+    )
+    assert.ok(findByTestId(emptyChat, 'trusted-chat-scope-empty'))
+    // An empty list is never turned into anyGroup behind the operator's back.
+    assert.equal(findByTestId(emptyChat, 'trusted-any-group-note'), null)
+    assert.equal(findByTestId(emptyChat, 'allow-chats')?.value, '')
+
+    // A legacy pin keeps the scope usable and is disclosed without being
+    // copied into the user-facing allow list.
+    const legacy = renderToFakeDom(
+      h(
+        ListsSection,
+        makeListsSectionProps({ trustedScope: 'chat', allowChats: '', legacyTrustedChatId: 'oc_legacy' })
+      )
+    )
+    assert.equal(findByTestId(legacy, 'trusted-chat-scope-empty'), null)
+    assert.ok(findByTestId(legacy, 'trusted-legacy-chat-pin'))
+    assert.equal(findByTestId(legacy, 'allow-chats')?.value, '')
+  })
+
+  it('keeps the group value when the scope is toggled back and forth', async () => {
+    function Harness() {
+      const [scope, setScope] = useState<'chat' | 'anyGroup'>('chat')
+      const [chats, setChats] = useState('oc_a\noc_b')
+      return h(
+        ListsSection,
+        makeListsSectionProps({
+          trustedScope: scope,
+          allowChats: chats,
+          onTrustedScopeChange: setScope,
+          onAllowChatsInput: setChats
+        })
+      )
+    }
+
+    const root = renderToFakeDom(h(Harness, {}))
+    assert.equal(findByTestId(root, 'allow-chats')?.value, 'oc_a\noc_b')
+
+    const clickRadio = async (testId: string) => {
+      const radio = findAllByTag(findByTestId(root, testId)!, 'input')[0]
+      assert.ok(radio)
+      radio._listeners['change']!.call(radio, { currentTarget: radio, type: 'change' })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    await clickRadio('trusted-scope-any-group')
+    assert.equal(findByTestId(root, 'allow-chats'), null)
+
+    await clickRadio('trusted-scope-chat')
+    // The same merged list comes back; it was never copied into a second field
+    // or cleared by the scope change.
+    assert.equal(findByTestId(root, 'allow-chats')?.value, 'oc_a\noc_b')
+    assert.equal(findByTestId(root, 'trusted-chat-id'), null)
   })
 })

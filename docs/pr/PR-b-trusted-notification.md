@@ -1,7 +1,7 @@
 # PR B — 可信机器人通知与只读诊断（不含自动派发）
 
 **分支**：`feat/trusted-bot-notification`（基于 `feat/card-content-read`）
-**建议合并顺序**：2/4。依赖 PR A（引用卡片读取与 `fetchVerifiedCardContent`）；本分支为 PR C、D 提供可信通知配置、校验与群目录读取。
+**建议合并顺序**：2/3。依赖 PR A（引用卡片读取与 `fetchVerifiedCardContent`）；本分支为后续的面板名单合并与群选择（D）提供可信通知配置、校验与群目录读取。
 
 ## 动机
 
@@ -9,7 +9,7 @@
 
 ## 改动范围与关键文件
 
-- `src/worker/feishu/trustedNotification.ts`（新增，859 行）：`evaluateTrustedNotification` / `evaluateTrustedNotificationWithCardContent`、`TrustedNotificationGate`（消息级去重、按 head 的评审冷却）、`VerifiedTrustedSenderRegistry`（仅同机器人、同群、同租户的已接受 app 发送者）、固定评审提示词与 `resolveExecutionPolicy`（无隔离执行器时固定 `diagnostics-only`）、诊断行格式化与发送者类型脱敏。
+- `src/worker/feishu/trustedNotification.ts`（新增）：`evaluateTrustedNotification` / `evaluateTrustedNotificationWithCardContent`、`TrustedNotificationGate`（消息级去重、按 head 的评审冷却）、`VerifiedTrustedSenderRegistry`（仅同机器人、同群、同租户的已接受 app 发送者）、诊断行格式化与发送者类型脱敏；不含评审提示词、隔离执行器判定或任何派发/写 GitHub 代码。
 - `src/shared/trustedSenders.ts`（新增）：单一允许发送者列表的规范化/迁移，兼容旧 `trustedNotifications.senderBotOpenId`，`resolveTrustedChatIds` 让旧 `chatId` 固定群优先于合并后的 `allowChats`，且绝不把固定群复制进用户放行列表。
 - `src/shared/chatDirectory.ts` + `src/worker/feishu/chatDirectory.ts`（新增）：只调用 `im.v1.chat.list` 的只读群目录，最多扫描 10 页、只保留可核实的 `oc_…` chat_id、排除 p2p/已解散群、标记重名，并把权限/身份错误映射为枚举，不回显原始 API 文本。
 - `src/shared/types.ts`：`TrustedNotificationScope/Config`、默认关闭配置、`ChatDirectoryEntry/Page/Status`、`VerifiedSenderSuggestion`、`ListBotChatsInput/Result`。
@@ -35,18 +35,18 @@
 - `trustedNotifications.enabled` 默认 `false`；缺失 scope 视为 `chat`，`anyGroup` 必须显式选择。
 - 旧 `senderBotOpenId` 只并入 `triggers.allowUsers`，不再作为第二份名单；旧 `chatId` 固定群保持优先且不会被复制到 `allowChats`，因此不会放宽普通用户消息。
 - 空群列表、缺失身份、租户不一致、非结构化 @、多个 PR 等全部 fail-closed。
-- 本分支无任何 GitHub 写操作；自动评审派发留给 PR C。
+- 本分支无任何 GitHub 写操作；自动评审派发不在本 PR 范围。
 
 ## 安全边界与残余风险
 
 - 身份只做结构化字段的精确字符串匹配，不使用显示名、标题或正文中的自称；自身输出被拒绝；发送者类型进入日志前被脱敏为有界枚举。
 - 群目录只走 `im.v1.chat.list`，不触碰消息 API；错误只暴露枚举与错误码，不回显原始 API message。
 - 允许发送者列表现在是“用户 + 通知机器人”的单一列表，由事件真实的 `sender_type` 决定走用户路径还是可信路径；应用发送者永远不会进入用户/管理员权限路径。
-- 提示词与诊断不是沙箱：PR C 启用自动评审后，评审 Agent 仍以宿主权限运行，恶意 PR 内容可能影响其行为；真正的隔离必须由宿主 API/沙箱提供。本分支的 `resolveExecutionPolicy` 在找不到可验证隔离执行器时固定 `diagnostics-only`，但不会把提示词当成强制隔离。
+- 诊断不是沙箱：本 PR 不启动任何 Agent，也不存在评审提示词或执行策略代码；以操作者身份派发 Agent 的路径不在本 PR 范围。
 
 ## 验证方式
 
-- `npm test`：80 个测试全部通过（本分支累计 15 个 suite）。
+- `npm test`：本分支提交时 80 个测试通过（15 个 suite）；A+B+D 尖端累计 99 个测试、20 个 suite 通过。
 - `npx tsc --noEmit`：通过。
 - `npm run build`：通过。
 - `npm run validate`：`orca plugin validate .` 通过。

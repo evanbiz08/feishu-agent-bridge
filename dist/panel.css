@@ -1665,3 +1665,101 @@ code {
     padding-inline: 10px;
   }
 }
+.fab-chat-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  color: inherit;
+  background: var(--fab-surface);
+  border: 1px solid var(--fab-line);
+  border-radius: var(--fab-radius-md);
+  cursor: pointer;
+  font: inherit;
+}
+.fab-chat-choice:hover {
+  border-color: var(--fab-accent);
+  background: var(--fab-surface-hover);
+}
+.fab-chat-choice.is-selected {
+  border-color: var(--fab-accent);
+  box-shadow: inset 0 0 0 1px var(--fab-accent);
+}
+.fab-chat-choice-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.fab-chat-choice-title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fab-chat-choice-id {
+  font:
+    11.5px/1.4 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  color: var(--orca-muted-foreground);
+  overflow-wrap: anywhere;
+}
+.fab-chat-choice-desc {
+  font-size: 12px;
+  color: var(--orca-muted-foreground);
+  overflow-wrap: anywhere;
+}
+.fab-chat-choice-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.fab-badge-warn {
+  color: #b54708;
+  border-color: color-mix(in srgb, #b54708 40%, transparent);
+}
+.fab-scope-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.fab-scope-option {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--fab-line);
+  border-radius: var(--fab-radius-md);
+  background: var(--fab-surface);
+  cursor: pointer;
+}
+.fab-scope-option.is-active {
+  border-color: var(--fab-accent);
+}
+.fab-scope-option input {
+  margin-top: 2px;
+}
+.fab-scope-option span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.fab-scope-option strong {
+  font-size: 13px;
+}
+.fab-scope-option small {
+  color: var(--orca-muted-foreground);
+  font-size: 12px;
+}
+.fab-trusted-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--fab-line);
+}

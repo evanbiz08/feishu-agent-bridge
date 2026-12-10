@@ -20,17 +20,32 @@ import {
   type ReplyStyle,
   type SafetyMode,
   type SessionRecord,
-  type TestConnectionResult
+  type TestConnectionResult,
+  type TrustedNotificationScope,
+  type VerifiedSenderSuggestion
 } from '../shared/types'
 import { detectInitialLocale, getDictionary, type Locale } from './i18n'
 import { SessionTarget } from './components/SessionTarget'
 import { AddBotWizard } from './components/AddBotWizard'
+import { ChatPicker } from './components/ChatPicker'
 import { CheckboxRow } from './components/CheckboxRow'
+import { ListsSection } from './components/ListsSection'
 import { BotStrokeIcon, CheckStrokeIcon, PlusStrokeIcon, RefreshStrokeIcon } from './components/Icons'
 import { BotListScroll } from './components/BotListScroll'
 import { PluginDocsModal, PluginImportModal, PluginsTab } from './components/PluginsTab'
 import { ScrollRow } from './components/ScrollRow'
 import { WorkspaceSelect } from './components/WorkspaceSelect'
+import {
+  appendAllowedSender,
+  applyChatSelectionToDraft,
+  findVerifiedSenderSuggestionForChats,
+  hasUsableTrustedChatScope,
+  isAllowedSenderInList,
+  parseChatIdList,
+  resetChatPickerOnBotSwitch,
+  resolveTrustedNotificationSave,
+  type ChatPickerTarget
+} from './chatPickerState'
 import { requestWorker } from './rpc'
 
 type DetailTab = 'overview' | 'rules' | 'agent' | 'plugins' | 'sessions' | 'logs'
@@ -135,6 +150,18 @@ export function App() {
   const [draftDenyUsers, setDraftDenyUsers] = useState('')
   const [draftDenyChats, setDraftDenyChats] = useState('')
   const [draftAdminUsers, setDraftAdminUsers] = useState('')
+  const [draftTrustedScope, setDraftTrustedScope] = useState<TrustedNotificationScope>('chat')
+  // True only when the operator actually touched the merged group list; that is
+  // what adopts it as the trusted scope and clears the legacy pin.
+  const [trustedGroupListEdited, setTrustedGroupListEdited] = useState(false)
+  // No standalone switch: a real edit inside the merged allow-list section is
+  // the opt-in. This flag only records that explicit interaction, and is reset
+  // whenever the draft is (re)loaded from stored config.
+  const [trustedExplicitEdit, setTrustedExplicitEdit] = useState(false)
+  const [chatPicker, setChatPicker] = useState<{ botId: string; target: ChatPickerTarget } | null>(
+    null
+  )
+  const [verifiedSenders, setVerifiedSenders] = useState<VerifiedSenderSuggestion[]>([])
   const [draftReplyFormat, setDraftReplyFormat] = useState<ReplyFormat>('card')
   const [draftReactionEnabled, setDraftReactionEnabled] = useState(true)
   const [draftReplyStyle, setDraftReplyStyle] = useState<ReplyStyle>('stream')
@@ -196,6 +223,9 @@ export function App() {
     setDraftDenyUsers(formatIdList(c.triggers.denyUsers))
     setDraftDenyChats(formatIdList(c.triggers.denyChats))
     setDraftAdminUsers(formatIdList(c.triggers.adminUsers))
+    setDraftTrustedScope(c.trustedNotifications?.scope ?? 'chat')
+    setTrustedGroupListEdited(false)
+    setTrustedExplicitEdit(false)
     setDraftReplyFormat(c.replyFormat ?? 'card')
     setDraftReactionEnabled(c.reactionEnabled ?? true)
     setDraftReplyStyle(c.replyStyle)
@@ -238,6 +268,8 @@ export function App() {
       draftDenyUsers !== formatIdList(c.triggers.denyUsers) ||
       draftDenyChats !== formatIdList(c.triggers.denyChats) ||
       draftAdminUsers !== formatIdList(c.triggers.adminUsers) ||
+      draftTrustedScope !== (c.trustedNotifications?.scope ?? 'chat') ||
+      trustedExplicitEdit ||
       draftReplyFormat !== (c.replyFormat ?? 'card') ||
       draftReactionEnabled !== (c.reactionEnabled ?? true) ||
       draftReplyStyle !== c.replyStyle ||
@@ -275,6 +307,8 @@ export function App() {
     draftDenyUsers,
     draftDenyChats,
     draftAdminUsers,
+    draftTrustedScope,
+    trustedExplicitEdit,
     draftReplyFormat,
     draftReactionEnabled,
     draftReplyStyle,
@@ -307,6 +341,21 @@ export function App() {
     dialog.showModal()
     return () => dialog.close()
   }, [pendingBotId])
+
+  // The group picker and any verified-sender hint belong to one bot identity.
+  // Switching the editor must drop them instead of showing stale results.
+  useEffect(() => {
+    const currentBotId = selectedBot?.config.id ?? null
+    setChatPicker((previous) => resetChatPickerOnBotSwitch(previous, currentBotId))
+    setVerifiedSenders([])
+  }, [selectedBot?.config.id])
+
+  // The merged group picker is only meaningful in the pinned scope.
+  useEffect(() => {
+    if (draftTrustedScope !== 'chat') {
+      setChatPicker((previous) => (previous?.target === 'allowChats' ? null : previous))
+    }
+  }, [draftTrustedScope])
 
   useEffect(() => {
     let mounted = true
@@ -410,6 +459,7 @@ export function App() {
         setShowPluginImport(false)
         setConfirmDeleteId(null)
         setConfirmClearSessions(null)
+        setChatPicker(null)
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         if (selectedBot && isDirty && !saving && !showWizard && !confirmDeleteId && !confirmClearSessions) {
@@ -448,6 +498,83 @@ export function App() {
     showToast(t.savedToast)
   }
 
+  const openChatPicker = (target: ChatPickerTarget) => {
+    if (!selectedBot) return
+    setChatPicker({ botId: selectedBot.config.id, target })
+  }
+
+  // A pick is only a draft edit. Picking a group in the merged list is one of
+  // the explicit interactions that opts in on Save; picking deny groups never
+  // does.
+  const handleChatPicked = (chatId: string) => {
+    const target = chatPicker?.target
+    if (!target) return
+    const next = applyChatSelectionToDraft(
+      { allowChats: draftAllowChats, denyChats: draftDenyChats },
+      target,
+      chatId
+    )
+    if (target === 'allowChats') {
+      setDraftAllowChats(next.allowChats)
+      setTrustedGroupListEdited(true)
+      setTrustedExplicitEdit(true)
+    } else {
+      setDraftDenyChats(next.denyChats)
+    }
+    setChatPicker(null)
+  }
+
+  // Editing the merged group list is the only action that adopts it as the
+  // trusted chat scope and clears a legacy pin.
+  const handleAllowChatsInput = (value: string) => {
+    setDraftAllowChats(value)
+    setTrustedGroupListEdited(true)
+    setTrustedExplicitEdit(true)
+  }
+
+  const handleTrustedScopeChange = (scope: TrustedNotificationScope) => {
+    setDraftTrustedScope(scope)
+    setTrustedExplicitEdit(true)
+  }
+
+  const senderSuggestion = useMemo(
+    () =>
+      draftTrustedScope === 'chat'
+        ? findVerifiedSenderSuggestionForChats(verifiedSenders, draftAllowChats)
+        : null,
+    [draftTrustedScope, verifiedSenders, draftAllowChats]
+  )
+
+  const handleUseSenderSuggestion = () => {
+    if (!senderSuggestion) return
+    setDraftAllowUsers((previous) => appendAllowedSender(previous, senderSuggestion.openId))
+    setTrustedExplicitEdit(true)
+  }
+
+  // No standalone enable toggle: an explicit edit in the merged section plus
+  // Save turns it on; loading the page or saving unrelated settings keeps the
+  // stored value as-is.
+  const trustedSave = useMemo(
+    () =>
+      resolveTrustedNotificationSave(
+        draftBase?.trustedNotifications,
+        {
+          scope: draftTrustedScope,
+          allowChats: draftAllowChats,
+          adoptGroupList: trustedGroupListEdited
+        },
+        trustedExplicitEdit,
+        formatIdList(draftBase?.triggers.allowChats ?? [])
+      ),
+    [
+      draftBase,
+      draftTrustedScope,
+      draftAllowChats,
+      trustedGroupListEdited,
+      trustedExplicitEdit
+    ]
+  )
+
   const handleSaveBot = async () => {
     if (!selectedBot || !isDirty || saving) return
     if (configChanged) {
@@ -467,6 +594,15 @@ export function App() {
       chatContextMessageLimit > MAX_CHAT_CONTEXT_MESSAGE_LIMIT
     ) {
       setSaveError(t.chatContextMessageLimitError)
+      return
+    }
+    // Pre-enable gate: never turn on a `chat` scope with no group. The merged
+    // empty list must not silently become `anyGroup`.
+    if (
+      trustedExplicitEdit &&
+      !hasUsableTrustedChatScope(trustedSave.scope ?? 'chat', draftAllowChats, trustedSave.chatId)
+    ) {
+      setSaveError(t.trustedChatScopeEmptyError)
       return
     }
     setSaveError('')
@@ -498,6 +634,7 @@ export function App() {
           denyChats: parseIdList(draftDenyChats),
           adminUsers: parseIdList(draftAdminUsers)
         },
+        trustedNotifications: trustedSave,
         replyFormat: draftReplyFormat,
         reactionEnabled: draftReactionEnabled,
         replyStyle: draftReplyStyle,
@@ -1367,65 +1504,30 @@ export function App() {
                       />
                     </div>
 
-                    <details class="fab-details fab-details-flat">
-                      <summary class="fab-details-summary">
-                        <span class="fab-details-chevron" aria-hidden="true" />
-                        <span class="fab-label">{t.listsSection}</span>
-                      </summary>
-                      <div class="fab-details-body fab-stack">
-                    <div class="fab-field-row">
-                      <div class="fab-field">
-                        <label class="fab-label">{t.allowUsers}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 64px;"
-                          value={draftAllowUsers}
-                          onInput={(e) => setDraftAllowUsers(e.currentTarget.value)}
-                        />
-                      </div>
-                      <div class="fab-field">
-                        <label class="fab-label">{t.allowChats}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 64px;"
-                          value={draftAllowChats}
-                          onInput={(e) => setDraftAllowChats(e.currentTarget.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <div class="fab-field-row">
-                      <div class="fab-field">
-                        <label class="fab-label">{t.denyUsers}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 54px;"
-                          value={draftDenyUsers}
-                          onInput={(e) => setDraftDenyUsers(e.currentTarget.value)}
-                        />
-                      </div>
-                      <div class="fab-field">
-                        <label class="fab-label">{t.denyChats}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 54px;"
-                          value={draftDenyChats}
-                          onInput={(e) => setDraftDenyChats(e.currentTarget.value)}
-                        />
-                      </div>
-                    </div>
-
-                    <div class="fab-field">
-                      <label class="fab-label">{t.adminUsers}</label>
-                      <textarea
-                        class="fab-textarea"
-                        style="min-height: 50px;"
-                        value={draftAdminUsers}
-                        onInput={(e) => setDraftAdminUsers(e.currentTarget.value)}
-                      />
-                    </div>
-                      </div>
-                    </details>
+                    <ListsSection
+                      allowUsers={draftAllowUsers}
+                      allowChats={draftAllowChats}
+                      denyUsers={draftDenyUsers}
+                      denyChats={draftDenyChats}
+                      adminUsers={draftAdminUsers}
+                      onAllowUsersInput={setDraftAllowUsers}
+                      onAllowChatsInput={handleAllowChatsInput}
+                      onDenyUsersInput={setDraftDenyUsers}
+                      onDenyChatsInput={setDraftDenyChats}
+                      onAdminUsersInput={setDraftAdminUsers}
+                      onPickAllowChats={() => openChatPicker('allowChats')}
+                      onPickDenyChats={() => openChatPicker('denyChats')}
+                      trustedScope={draftTrustedScope}
+                      legacyTrustedChatId={trustedSave.chatId}
+                      onTrustedScopeChange={handleTrustedScopeChange}
+                      senderSuggestion={senderSuggestion}
+                      senderAlreadyAllowed={
+                        !!senderSuggestion &&
+                        isAllowedSenderInList(draftAllowUsers, senderSuggestion.openId)
+                      }
+                      onUseSenderSuggestion={handleUseSenderSuggestion}
+                      t={t}
+                    />
                   </div>
 
                   <div class="fab-card">
@@ -1775,6 +1877,23 @@ export function App() {
             )}
           </section>
         </div>
+      )}
+
+      {chatPicker && selectedBot && selectedBot.config.id === chatPicker.botId && (
+        <ChatPicker
+          botId={chatPicker.botId}
+          botName={selectedBot.config.name}
+          target={chatPicker.target}
+          selectedChatId={
+            chatPicker.target === 'allowChats'
+              ? parseChatIdList(draftAllowChats)[0]
+              : undefined
+          }
+          t={t}
+          onClose={() => setChatPicker(null)}
+          onSelect={handleChatPicked}
+          onVerifiedSenders={setVerifiedSenders}
+        />
       )}
 
       {showWizard && (
