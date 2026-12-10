@@ -35,9 +35,38 @@ function categoryLabel(cat: BridgePluginCategory, t: Dictionary): string {
       return t.pluginCatContext
     case 'postprocess':
       return t.pluginCatPostprocess
+    case 'presentation':
+      return t.pluginCatPresentation
     default:
       return t.pluginCatEvent
   }
+}
+
+function PluginDocs({ label, text }: { label: string; text: string }) {
+  return (
+    <details class="fab-plugin-docs">
+      <summary class="fab-plugin-docs-summary">
+        <span class="fab-details-chevron" aria-hidden="true" />
+        <span>{label}</span>
+      </summary>
+      <div class="fab-plugin-docs-body">
+        {text.split('\n').map((line, index) => {
+          const trimmed = line.trim()
+          if (!trimmed) return <div key={index} class="fab-plugin-docs-space" />
+          if (trimmed.startsWith('### ')) {
+            return <strong key={index}>{renderInlineMarkdown(trimmed.slice(4))}</strong>
+          }
+          if (trimmed.startsWith('## ')) {
+            return <strong key={index}>{renderInlineMarkdown(trimmed.slice(3))}</strong>
+          }
+          if (trimmed.startsWith('# ')) {
+            return <strong key={index}>{renderInlineMarkdown(trimmed.slice(2))}</strong>
+          }
+          return <div key={index}>{renderInlineMarkdown(line)}</div>
+        })}
+      </div>
+    </details>
+  )
 }
 
 export function PluginsTab({
@@ -53,6 +82,7 @@ export function PluginsTab({
 }: PluginsTabProps) {
   const isEn = locale === 'en'
   const [busy, setBusy] = useState(false)
+  const [removeTarget, setRemoveTarget] = useState<BridgePluginMeta | null>(null)
 
   const getEnabled = (p: BridgePluginMeta): boolean => {
     const s = settings[p.id]
@@ -115,6 +145,9 @@ export function PluginsTab({
     try {
       const res = await requestWorker('plugins.remove', { id: p.id })
       onPluginsChanged(res.plugins)
+      const next = { ...settings }
+      delete next[p.id]
+      onChange(next)
       notify(`${isEn ? 'Removed plugin' : '已卸载插件'}: ${p.name}`)
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err))
@@ -123,49 +156,17 @@ export function PluginsTab({
     }
   }
 
-  return (
-    <>
-      <div class="fab-card" style="gap: 8px;">
-        <div class="fab-card-header" style="flex-wrap: wrap; gap: 8px;">
-          <h3 class="fab-card-title">{t.pluginsSectionTitle}</h3>
-          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
-            <button
-              type="button"
-              class="fab-btn fab-btn-sm"
-              onClick={onOpenDocs}
-            >
-              {isEn ? 'API Docs' : '接口文档'}
-            </button>
-            <button
-              type="button"
-              class="fab-btn fab-btn-sm"
-              disabled={busy}
-              onClick={() => void handleReload()}
-            >
-              {isEn ? 'Reload' : '刷新'}
-            </button>
-            <button
-              type="button"
-              class="fab-btn fab-btn-primary fab-btn-sm"
-              onClick={onOpenImport}
-            >
-              + {isEn ? 'Import' : '导入插件'}
-            </button>
-          </div>
-        </div>
-        <div class="fab-hint">{t.pluginsSectionHint}</div>
-      </div>
+  const builtins = plugins.filter((p) => p.builtin)
+  const external = plugins.filter((p) => !p.builtin)
+  const enabledBuiltins = builtins.filter((p) => getEnabled(p)).length
 
-      {plugins.length === 0 ? (
-        <div class="fab-empty-inline">{t.pluginsEmpty}</div>
-      ) : (
-        plugins.map((p) => {
-          const enabled = getEnabled(p)
-          const pack = p.i18n?.[locale]
-          const title = pack?.name || (isEn && p.nameEn) || p.name
-          const desc = pack?.description || (isEn && p.descriptionEn) || p.description
+  const renderPluginCard = (p: BridgePluginMeta) => {
+    const enabled = getEnabled(p)
+    const pack = p.i18n?.[locale]
+    const title = pack?.name || (isEn && p.nameEn) || p.name
+    const desc = pack?.description || (isEn && p.descriptionEn) || p.description
 
-          return (
+    return (
             <div key={p.id} class="fab-card">
               <div class="fab-card-header">
                 <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0;">
@@ -180,7 +181,7 @@ export function PluginsTab({
                       type="button"
                       class="fab-btn fab-btn-danger fab-btn-sm"
                       disabled={busy}
-                      onClick={() => void handleRemove(p)}
+                      onClick={() => setRemoveTarget(p)}
                     >
                       {isEn ? 'Remove' : '卸载'}
                     </button>
@@ -283,6 +284,34 @@ export function PluginsTab({
                               </option>
                             ))}
                           </select>
+                          {hint && <span class="fab-hint">{hint}</span>}
+                        </div>
+                      )
+                    }
+
+
+                    if (field.type === 'radio' && field.options) {
+                      return (
+                        <div key={field.key} class="fab-field">
+                          <label class="fab-label">{label}</label>
+                          <div class="fab-scope-choice" role="radiogroup" aria-label={label}>
+                            {field.options.map((opt) => (
+                              <label
+                                key={opt.value}
+                                class={`fab-scope-option ${String(val) === opt.value ? 'is-active' : ''}`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`plugin-${p.id}-${field.key}`}
+                                  checked={String(val) === opt.value}
+                                  onChange={() => updateField(p, field.key, opt.value)}
+                                />
+                                <span>
+                                  <strong>{(isEn && opt.labelEn) || opt.label}</strong>
+                                </span>
+                              </label>
+                            ))}
+                          </div>
                           {hint && <span class="fab-hint">{hint}</span>}
                         </div>
                       )
@@ -392,11 +421,148 @@ export function PluginsTab({
                   })}
                 </div>
               )}
+
+              {((isEn && p.docsEn) || p.docs) && (
+                <PluginDocs
+                  label={isEn ? 'Plugin docs' : '插件文档'}
+                  text={((isEn && p.docsEn) || p.docs) as string}
+                />
+              )}
             </div>
-          )
-        })
+    )
+  }
+
+  return (
+    <>
+      <div class="fab-card" style="gap: 8px;">
+        <div class="fab-card-header" style="flex-wrap: wrap; gap: 8px;">
+          <h3 class="fab-card-title">{t.pluginsSectionTitle}</h3>
+          <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+            <button
+              type="button"
+              class="fab-btn fab-btn-sm"
+              onClick={onOpenDocs}
+            >
+              {isEn ? 'API Docs' : '接口文档'}
+            </button>
+            <button
+              type="button"
+              class="fab-btn fab-btn-sm"
+              disabled={busy}
+              onClick={() => void handleReload()}
+            >
+              {isEn ? 'Reload' : '刷新'}
+            </button>
+            <button
+              type="button"
+              class="fab-btn fab-btn-primary fab-btn-sm"
+              onClick={onOpenImport}
+            >
+              + {isEn ? 'Import' : '导入插件'}
+            </button>
+          </div>
+        </div>
+        <div class="fab-hint">{t.pluginsSectionHint}</div>
+      </div>
+
+      {plugins.length === 0 ? (
+        <div class="fab-empty-inline">{t.pluginsEmpty}</div>
+      ) : (
+        <>
+          <details class="fab-plugin-builtins" data-testid="builtin-plugins">
+            <summary class="fab-plugin-builtins-summary">
+              <span class="fab-details-chevron" aria-hidden="true" />
+              <span class="fab-card-title">
+                {isEn ? 'Built-in plugins' : '官方内置插件'}
+              </span>
+              <span class="fab-badge">{builtins.length}</span>
+              <span class="fab-hint">
+                {isEn
+                  ? `${enabledBuiltins}/${builtins.length} on`
+                  : `已启用 ${enabledBuiltins}/${builtins.length}`}
+              </span>
+              <span class="fab-hint fab-plugin-section-hint">
+                {isEn ? 'Off by default · cannot be removed' : '默认关闭 · 不可卸载'}
+              </span>
+            </summary>
+            <div class="fab-plugin-builtins-body fab-stack">
+              {builtins.map(renderPluginCard)}
+            </div>
+          </details>
+
+          <section class="fab-plugin-section">
+            <div class="fab-plugin-section-header">
+              <span class="fab-card-title">
+                {isEn ? 'External plugins' : '外部插件'}
+              </span>
+              <span class="fab-badge">{external.length}</span>
+              <span class="fab-hint fab-plugin-section-hint">
+                {isEn ? 'Installed from .mjs files' : '从 .mjs 文件安装'}
+              </span>
+            </div>
+            {external.length === 0 ? (
+              <div class="fab-empty-inline fab-plugin-empty">
+                <div>
+                  <strong>{isEn ? 'No external plugins yet' : '还没有安装外部插件'}</strong>
+                  <span class="fab-hint">
+                    {isEn
+                      ? 'Install a .mjs plugin to add custom hooks or commands.'
+                      : '安装一个 .mjs 插件，添加自定义 hook 或命令。'}
+                  </span>
+                </div>
+                <button type="button" class="fab-btn fab-btn-sm" onClick={onOpenImport}>
+                  + {isEn ? 'Import' : '导入插件'}
+                </button>
+              </div>
+            ) : (
+              <div class="fab-stack">
+                {external.map(renderPluginCard)}
+              </div>
+            )}
+          </section>
+        </>
       )}
 
+      {removeTarget && (
+        <div
+          class="fab-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setRemoveTarget(null)}
+        >
+          <div
+            class="fab-modal"
+            style="width: min(420px, calc(100vw - 32px));"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <strong style="font-size: 14.5px;">
+              {isEn ? 'Remove external plugin?' : '卸载外部插件？'}
+            </strong>
+            <div class="fab-hint" style="margin-top: 8px;">
+              {isEn
+                ? `This deletes the installed file for "${removeTarget.name}". Plugin data is kept.`
+                : `将删除已安装的「${removeTarget.name}」插件文件，插件数据保留。`}
+            </div>
+            <div class="fab-row-end" style="margin-top: 16px;">
+              <button type="button" class="fab-btn" onClick={() => setRemoveTarget(null)}>
+                {t.cancel}
+              </button>
+              <button
+                type="button"
+                class="fab-btn fab-btn-danger"
+                disabled={busy}
+                onClick={() => {
+                  const target = removeTarget
+                  setRemoveTarget(null)
+                  void handleRemove(target)
+                }}
+              >
+                {isEn ? 'Remove' : '卸载'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   )
 }
@@ -647,6 +813,13 @@ export function PluginDocsModal({
                   <h4 key={`${idx}-${li}`} style="margin: 12px 0 4px; font-size: 13.2px; font-weight: 650;">
                     {trimmed.slice(3)}
                   </h4>
+                )
+              }
+              if (trimmed.startsWith('### ')) {
+                return (
+                  <h5 key={`${idx}-${li}`} style="margin: 9px 0 3px; font-size: 12.5px; font-weight: 650;">
+                    {renderInlineMarkdown(trimmed.slice(4))}
+                  </h5>
                 )
               }
               return (

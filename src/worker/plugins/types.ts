@@ -120,6 +120,48 @@ export type BeforePromptResult =
     }
   | void
 
+/** Presentation hook 1: fires before the approval/confirmation card is built. */
+export interface BeforeConfirmContext extends PluginBaseContext {
+  agentName: string
+  workspaceName?: string
+  workspaceId?: string
+  cwd: string
+  promptPreview: string
+  model?: string
+  replyInThread: boolean
+  isTopLevelGroupMention: boolean
+}
+
+export type BeforeConfirmResult =
+  | {
+      agentName?: string
+      workspaceName?: string
+      cwd?: string
+      /** false removes workspace/path and model from the compact meta line. */
+      showWorkspace?: boolean
+      /** Full replacement card; later hooks can still receive it. */
+      card?: Record<string, unknown>
+    }
+  | void
+
+/** Presentation hook 2: fires after routing, before approval/final replies are sent. */
+export interface ResolveReplyTargetContext extends PluginBaseContext {
+  /** The chat type the user actually sent into: group for a top-level mention. */
+  sourceChatType: FeishuChatType
+  /** Effective type after group-mention-to-thread mapping. */
+  effectiveChatType: FeishuChatType
+  isTopLevelGroupMention: boolean
+  replyInThread: boolean
+  replyToMessageId?: string
+}
+
+export type ResolveReplyTargetResult =
+  | {
+      replyInThread?: boolean
+      replyToMessageId?: string
+    }
+  | void
+
 /** Outbound hook 1: fires after Agent finishes, right before sending the reply to Feishu. */
 export interface AfterReplyContext extends PluginBaseContext {
   prompt: string
@@ -192,6 +234,10 @@ export interface BridgePlugin {
   onMessage?: (ctx: MessageHookContext) => Promise<MessageHookResult> | MessageHookResult
   onCommand?: (ctx: CommandHookContext) => Promise<CommandHookResult> | CommandHookResult
   beforePrompt?: (ctx: BeforePromptContext) => Promise<BeforePromptResult> | BeforePromptResult
+  beforeConfirm?: (ctx: BeforeConfirmContext) => Promise<BeforeConfirmResult> | BeforeConfirmResult
+  resolveReplyTarget?: (
+    ctx: ResolveReplyTargetContext
+  ) => Promise<ResolveReplyTargetResult> | ResolveReplyTargetResult
   afterReply?: (ctx: AfterReplyContext) => Promise<AfterReplyResult> | AfterReplyResult
   afterSend?: (ctx: AfterSendContext) => Promise<void> | void
   onCardAction?: (

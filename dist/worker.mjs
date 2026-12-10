@@ -37,9 +37,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/delayed-stream/lib/delayed_stream.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/delayed-stream/lib/delayed_stream.js
 var require_delayed_stream = __commonJS({
-  "node_modules/delayed-stream/lib/delayed_stream.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/delayed-stream/lib/delayed_stream.js"(exports, module) {
     var Stream = __require("stream").Stream;
     var util = __require("util");
     module.exports = DelayedStream;
@@ -129,9 +129,9 @@ var require_delayed_stream = __commonJS({
   }
 });
 
-// node_modules/combined-stream/lib/combined_stream.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/combined-stream/lib/combined_stream.js
 var require_combined_stream = __commonJS({
-  "node_modules/combined-stream/lib/combined_stream.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/combined-stream/lib/combined_stream.js"(exports, module) {
     var util = __require("util");
     var Stream = __require("stream").Stream;
     var DelayedStream = require_delayed_stream();
@@ -299,9 +299,9 @@ var require_combined_stream = __commonJS({
   }
 });
 
-// node_modules/mime-db/db.json
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/mime-db/db.json
 var require_db = __commonJS({
-  "node_modules/mime-db/db.json"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/mime-db/db.json"(exports, module) {
     module.exports = {
       "application/1d-interleaved-parityfec": {
         source: "iana"
@@ -8824,16 +8824,16 @@ var require_db = __commonJS({
   }
 });
 
-// node_modules/mime-db/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/mime-db/index.js
 var require_mime_db = __commonJS({
-  "node_modules/mime-db/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/mime-db/index.js"(exports, module) {
     module.exports = require_db();
   }
 });
 
-// node_modules/mime-types/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/mime-types/index.js
 var require_mime_types = __commonJS({
-  "node_modules/mime-types/index.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/mime-types/index.js"(exports) {
     "use strict";
     var db = require_mime_db();
     var extname = __require("path").extname;
@@ -8926,9 +8926,9 @@ var require_mime_types = __commonJS({
   }
 });
 
-// node_modules/asynckit/lib/defer.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/defer.js
 var require_defer = __commonJS({
-  "node_modules/asynckit/lib/defer.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/defer.js"(exports, module) {
     module.exports = defer;
     function defer(fn) {
       var nextTick = typeof setImmediate == "function" ? setImmediate : typeof process == "object" && typeof process.nextTick == "function" ? process.nextTick : null;
@@ -8942,9 +8942,9 @@ var require_defer = __commonJS({
   }
 });
 
-// node_modules/asynckit/lib/async.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/async.js
 var require_async = __commonJS({
-  "node_modules/asynckit/lib/async.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/async.js"(exports, module) {
     var defer = require_defer();
     module.exports = async;
     function async(callback) {
@@ -8966,9 +8966,9 @@ var require_async = __commonJS({
   }
 });
 
-// node_modules/asynckit/lib/abort.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/abort.js
 var require_abort = __commonJS({
-  "node_modules/asynckit/lib/abort.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/abort.js"(exports, module) {
     module.exports = abort;
     function abort(state) {
       Object.keys(state.jobs).forEach(clean.bind(state));
@@ -8984,9 +8984,9 @@ var require_abort = __commonJS({
   }
 });
 
-// node_modules/asynckit/lib/iterate.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/iterate.js
 var require_iterate = __commonJS({
-  "node_modules/asynckit/lib/iterate.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/iterate.js"(exports, module) {
     var async = require_async();
     var abort = require_abort();
     module.exports = iterate;
@@ -9019,9 +9019,9 @@ var require_iterate = __commonJS({
   }
 });
 
-// node_modules/asynckit/lib/state.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/state.js
 var require_state = __commonJS({
-  "node_modules/asynckit/lib/state.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/state.js"(exports, module) {
     module.exports = state;
     function state(list, sortMethod) {
       var isNamedList = !Array.isArray(list), initState = {
@@ -9042,9 +9042,9 @@ var require_state = __commonJS({
   }
 });
 
-// node_modules/asynckit/lib/terminator.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/terminator.js
 var require_terminator = __commonJS({
-  "node_modules/asynckit/lib/terminator.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/lib/terminator.js"(exports, module) {
     var abort = require_abort();
     var async = require_async();
     module.exports = terminator;
@@ -9060,9 +9060,9 @@ var require_terminator = __commonJS({
   }
 });
 
-// node_modules/asynckit/parallel.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/parallel.js
 var require_parallel = __commonJS({
-  "node_modules/asynckit/parallel.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/parallel.js"(exports, module) {
     var iterate = require_iterate();
     var initState = require_state();
     var terminator = require_terminator();
@@ -9088,9 +9088,9 @@ var require_parallel = __commonJS({
   }
 });
 
-// node_modules/asynckit/serialOrdered.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/serialOrdered.js
 var require_serialOrdered = __commonJS({
-  "node_modules/asynckit/serialOrdered.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/serialOrdered.js"(exports, module) {
     var iterate = require_iterate();
     var initState = require_state();
     var terminator = require_terminator();
@@ -9125,9 +9125,9 @@ var require_serialOrdered = __commonJS({
   }
 });
 
-// node_modules/asynckit/serial.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/serial.js
 var require_serial = __commonJS({
-  "node_modules/asynckit/serial.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/serial.js"(exports, module) {
     var serialOrdered = require_serialOrdered();
     module.exports = serial;
     function serial(list, iterator, callback) {
@@ -9137,9 +9137,9 @@ var require_serial = __commonJS({
   }
 });
 
-// node_modules/asynckit/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/index.js
 var require_asynckit = __commonJS({
-  "node_modules/asynckit/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/asynckit/index.js"(exports, module) {
     module.exports = {
       parallel: require_parallel(),
       serial: require_serial(),
@@ -9148,121 +9148,121 @@ var require_asynckit = __commonJS({
   }
 });
 
-// node_modules/es-object-atoms/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-object-atoms/index.js
 var require_es_object_atoms = __commonJS({
-  "node_modules/es-object-atoms/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-object-atoms/index.js"(exports, module) {
     "use strict";
     module.exports = Object;
   }
 });
 
-// node_modules/es-errors/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/index.js
 var require_es_errors = __commonJS({
-  "node_modules/es-errors/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/index.js"(exports, module) {
     "use strict";
     module.exports = Error;
   }
 });
 
-// node_modules/es-errors/eval.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/eval.js
 var require_eval = __commonJS({
-  "node_modules/es-errors/eval.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/eval.js"(exports, module) {
     "use strict";
     module.exports = EvalError;
   }
 });
 
-// node_modules/es-errors/range.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/range.js
 var require_range = __commonJS({
-  "node_modules/es-errors/range.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/range.js"(exports, module) {
     "use strict";
     module.exports = RangeError;
   }
 });
 
-// node_modules/es-errors/ref.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/ref.js
 var require_ref = __commonJS({
-  "node_modules/es-errors/ref.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/ref.js"(exports, module) {
     "use strict";
     module.exports = ReferenceError;
   }
 });
 
-// node_modules/es-errors/syntax.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/syntax.js
 var require_syntax = __commonJS({
-  "node_modules/es-errors/syntax.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/syntax.js"(exports, module) {
     "use strict";
     module.exports = SyntaxError;
   }
 });
 
-// node_modules/es-errors/type.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/type.js
 var require_type = __commonJS({
-  "node_modules/es-errors/type.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/type.js"(exports, module) {
     "use strict";
     module.exports = TypeError;
   }
 });
 
-// node_modules/es-errors/uri.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/uri.js
 var require_uri = __commonJS({
-  "node_modules/es-errors/uri.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-errors/uri.js"(exports, module) {
     "use strict";
     module.exports = URIError;
   }
 });
 
-// node_modules/math-intrinsics/abs.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/abs.js
 var require_abs = __commonJS({
-  "node_modules/math-intrinsics/abs.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/abs.js"(exports, module) {
     "use strict";
     module.exports = Math.abs;
   }
 });
 
-// node_modules/math-intrinsics/floor.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/floor.js
 var require_floor = __commonJS({
-  "node_modules/math-intrinsics/floor.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/floor.js"(exports, module) {
     "use strict";
     module.exports = Math.floor;
   }
 });
 
-// node_modules/math-intrinsics/max.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/max.js
 var require_max = __commonJS({
-  "node_modules/math-intrinsics/max.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/max.js"(exports, module) {
     "use strict";
     module.exports = Math.max;
   }
 });
 
-// node_modules/math-intrinsics/min.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/min.js
 var require_min = __commonJS({
-  "node_modules/math-intrinsics/min.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/min.js"(exports, module) {
     "use strict";
     module.exports = Math.min;
   }
 });
 
-// node_modules/math-intrinsics/pow.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/pow.js
 var require_pow = __commonJS({
-  "node_modules/math-intrinsics/pow.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/pow.js"(exports, module) {
     "use strict";
     module.exports = Math.pow;
   }
 });
 
-// node_modules/math-intrinsics/round.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/round.js
 var require_round = __commonJS({
-  "node_modules/math-intrinsics/round.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/round.js"(exports, module) {
     "use strict";
     module.exports = Math.round;
   }
 });
 
-// node_modules/math-intrinsics/isNaN.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/isNaN.js
 var require_isNaN = __commonJS({
-  "node_modules/math-intrinsics/isNaN.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/isNaN.js"(exports, module) {
     "use strict";
     module.exports = Number.isNaN || /* @__PURE__ */ __name(function isNaN2(a) {
       return a !== a;
@@ -9270,9 +9270,9 @@ var require_isNaN = __commonJS({
   }
 });
 
-// node_modules/math-intrinsics/sign.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/sign.js
 var require_sign = __commonJS({
-  "node_modules/math-intrinsics/sign.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/math-intrinsics/sign.js"(exports, module) {
     "use strict";
     var $isNaN = require_isNaN();
     module.exports = /* @__PURE__ */ __name(function sign(number) {
@@ -9284,17 +9284,17 @@ var require_sign = __commonJS({
   }
 });
 
-// node_modules/gopd/gOPD.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/gopd/gOPD.js
 var require_gOPD = __commonJS({
-  "node_modules/gopd/gOPD.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/gopd/gOPD.js"(exports, module) {
     "use strict";
     module.exports = Object.getOwnPropertyDescriptor;
   }
 });
 
-// node_modules/gopd/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/gopd/index.js
 var require_gopd = __commonJS({
-  "node_modules/gopd/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/gopd/index.js"(exports, module) {
     "use strict";
     var $gOPD = require_gOPD();
     if ($gOPD) {
@@ -9308,9 +9308,9 @@ var require_gopd = __commonJS({
   }
 });
 
-// node_modules/es-define-property/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-define-property/index.js
 var require_es_define_property = __commonJS({
-  "node_modules/es-define-property/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-define-property/index.js"(exports, module) {
     "use strict";
     var $defineProperty = Object.defineProperty || false;
     if ($defineProperty) {
@@ -9324,9 +9324,9 @@ var require_es_define_property = __commonJS({
   }
 });
 
-// node_modules/has-symbols/shams.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/has-symbols/shams.js
 var require_shams = __commonJS({
-  "node_modules/has-symbols/shams.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/has-symbols/shams.js"(exports, module) {
     "use strict";
     module.exports = /* @__PURE__ */ __name(function hasSymbols() {
       if (typeof Symbol !== "function" || typeof Object.getOwnPropertySymbols !== "function") {
@@ -9379,9 +9379,9 @@ var require_shams = __commonJS({
   }
 });
 
-// node_modules/has-symbols/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/has-symbols/index.js
 var require_has_symbols = __commonJS({
-  "node_modules/has-symbols/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/has-symbols/index.js"(exports, module) {
     "use strict";
     var origSymbol = typeof Symbol !== "undefined" && Symbol;
     var hasSymbolSham = require_shams();
@@ -9403,26 +9403,26 @@ var require_has_symbols = __commonJS({
   }
 });
 
-// node_modules/get-proto/Reflect.getPrototypeOf.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-proto/Reflect.getPrototypeOf.js
 var require_Reflect_getPrototypeOf = __commonJS({
-  "node_modules/get-proto/Reflect.getPrototypeOf.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-proto/Reflect.getPrototypeOf.js"(exports, module) {
     "use strict";
     module.exports = typeof Reflect !== "undefined" && Reflect.getPrototypeOf || null;
   }
 });
 
-// node_modules/get-proto/Object.getPrototypeOf.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-proto/Object.getPrototypeOf.js
 var require_Object_getPrototypeOf = __commonJS({
-  "node_modules/get-proto/Object.getPrototypeOf.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-proto/Object.getPrototypeOf.js"(exports, module) {
     "use strict";
     var $Object = require_es_object_atoms();
     module.exports = $Object.getPrototypeOf || null;
   }
 });
 
-// node_modules/function-bind/implementation.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/function-bind/implementation.js
 var require_implementation = __commonJS({
-  "node_modules/function-bind/implementation.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/function-bind/implementation.js"(exports, module) {
     "use strict";
     var ERROR_MESSAGE = "Function.prototype.bind called on incompatible ";
     var toStr = Object.prototype.toString;
@@ -9496,42 +9496,42 @@ var require_implementation = __commonJS({
   }
 });
 
-// node_modules/function-bind/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/function-bind/index.js
 var require_function_bind = __commonJS({
-  "node_modules/function-bind/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/function-bind/index.js"(exports, module) {
     "use strict";
     var implementation = require_implementation();
     module.exports = Function.prototype.bind || implementation;
   }
 });
 
-// node_modules/call-bind-apply-helpers/functionCall.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/functionCall.js
 var require_functionCall = __commonJS({
-  "node_modules/call-bind-apply-helpers/functionCall.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/functionCall.js"(exports, module) {
     "use strict";
     module.exports = Function.prototype.call;
   }
 });
 
-// node_modules/call-bind-apply-helpers/functionApply.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/functionApply.js
 var require_functionApply = __commonJS({
-  "node_modules/call-bind-apply-helpers/functionApply.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/functionApply.js"(exports, module) {
     "use strict";
     module.exports = Function.prototype.apply;
   }
 });
 
-// node_modules/call-bind-apply-helpers/reflectApply.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/reflectApply.js
 var require_reflectApply = __commonJS({
-  "node_modules/call-bind-apply-helpers/reflectApply.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/reflectApply.js"(exports, module) {
     "use strict";
     module.exports = typeof Reflect !== "undefined" && Reflect && Reflect.apply;
   }
 });
 
-// node_modules/call-bind-apply-helpers/actualApply.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/actualApply.js
 var require_actualApply = __commonJS({
-  "node_modules/call-bind-apply-helpers/actualApply.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/actualApply.js"(exports, module) {
     "use strict";
     var bind = require_function_bind();
     var $apply = require_functionApply();
@@ -9541,9 +9541,9 @@ var require_actualApply = __commonJS({
   }
 });
 
-// node_modules/call-bind-apply-helpers/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/index.js
 var require_call_bind_apply_helpers = __commonJS({
-  "node_modules/call-bind-apply-helpers/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bind-apply-helpers/index.js"(exports, module) {
     "use strict";
     var bind = require_function_bind();
     var $TypeError = require_type();
@@ -9558,9 +9558,9 @@ var require_call_bind_apply_helpers = __commonJS({
   }
 });
 
-// node_modules/dunder-proto/get.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/dunder-proto/get.js
 var require_get = __commonJS({
-  "node_modules/dunder-proto/get.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/dunder-proto/get.js"(exports, module) {
     "use strict";
     var callBind = require_call_bind_apply_helpers();
     var gOPD = require_gopd();
@@ -9589,9 +9589,9 @@ var require_get = __commonJS({
   }
 });
 
-// node_modules/get-proto/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-proto/index.js
 var require_get_proto = __commonJS({
-  "node_modules/get-proto/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-proto/index.js"(exports, module) {
     "use strict";
     var reflectGetProto = require_Reflect_getPrototypeOf();
     var originalGetProto = require_Object_getPrototypeOf();
@@ -9609,9 +9609,9 @@ var require_get_proto = __commonJS({
   }
 });
 
-// node_modules/hasown/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/hasown/index.js
 var require_hasown = __commonJS({
-  "node_modules/hasown/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/hasown/index.js"(exports, module) {
     "use strict";
     var call = Function.prototype.call;
     var $hasOwn = Object.prototype.hasOwnProperty;
@@ -9620,9 +9620,9 @@ var require_hasown = __commonJS({
   }
 });
 
-// node_modules/get-intrinsic/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-intrinsic/index.js
 var require_get_intrinsic = __commonJS({
-  "node_modules/get-intrinsic/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/get-intrinsic/index.js"(exports, module) {
     "use strict";
     var undefined2;
     var $Object = require_es_object_atoms();
@@ -9951,9 +9951,9 @@ var require_get_intrinsic = __commonJS({
   }
 });
 
-// node_modules/has-tostringtag/shams.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/has-tostringtag/shams.js
 var require_shams2 = __commonJS({
-  "node_modules/has-tostringtag/shams.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/has-tostringtag/shams.js"(exports, module) {
     "use strict";
     var hasSymbols = require_shams();
     module.exports = /* @__PURE__ */ __name(function hasToStringTagShams() {
@@ -9962,9 +9962,9 @@ var require_shams2 = __commonJS({
   }
 });
 
-// node_modules/es-set-tostringtag/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-set-tostringtag/index.js
 var require_es_set_tostringtag = __commonJS({
-  "node_modules/es-set-tostringtag/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/es-set-tostringtag/index.js"(exports, module) {
     "use strict";
     var GetIntrinsic = require_get_intrinsic();
     var $defineProperty = GetIntrinsic("%Object.defineProperty%", true);
@@ -9994,9 +9994,9 @@ var require_es_set_tostringtag = __commonJS({
   }
 });
 
-// node_modules/form-data/lib/populate.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/form-data/lib/populate.js
 var require_populate = __commonJS({
-  "node_modules/form-data/lib/populate.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/form-data/lib/populate.js"(exports, module) {
     "use strict";
     module.exports = function(dst, src) {
       Object.keys(src).forEach(function(prop) {
@@ -10007,9 +10007,9 @@ var require_populate = __commonJS({
   }
 });
 
-// node_modules/form-data/lib/form_data.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/form-data/lib/form_data.js
 var require_form_data = __commonJS({
-  "node_modules/form-data/lib/form_data.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/form-data/lib/form_data.js"(exports, module) {
     "use strict";
     var CombinedStream = require_combined_stream();
     var util = __require("util");
@@ -10331,9 +10331,9 @@ var require_form_data = __commonJS({
   }
 });
 
-// node_modules/ms/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ms/index.js
 var require_ms = __commonJS({
-  "node_modules/ms/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ms/index.js"(exports, module) {
     var s = 1e3;
     var m = s * 60;
     var h = m * 60;
@@ -10451,9 +10451,9 @@ var require_ms = __commonJS({
   }
 });
 
-// node_modules/debug/src/common.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/common.js
 var require_common = __commonJS({
-  "node_modules/debug/src/common.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/common.js"(exports, module) {
     function setup(env) {
       createDebug.debug = createDebug;
       createDebug.default = createDebug;
@@ -10639,9 +10639,9 @@ var require_common = __commonJS({
   }
 });
 
-// node_modules/debug/src/browser.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/browser.js
 var require_browser = __commonJS({
-  "node_modules/debug/src/browser.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/browser.js"(exports, module) {
     exports.formatArgs = formatArgs;
     exports.save = save;
     exports.load = load;
@@ -10814,9 +10814,9 @@ var require_browser = __commonJS({
   }
 });
 
-// node_modules/debug/src/node.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/node.js
 var require_node = __commonJS({
-  "node_modules/debug/src/node.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/node.js"(exports, module) {
     var tty = __require("tty");
     var util = __require("util");
     exports.init = init;
@@ -10995,9 +10995,9 @@ var require_node = __commonJS({
   }
 });
 
-// node_modules/debug/src/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/index.js
 var require_src = __commonJS({
-  "node_modules/debug/src/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/debug/src/index.js"(exports, module) {
     if (typeof process === "undefined" || process.type === "renderer" || process.browser === true || process.__nwjs) {
       module.exports = require_browser();
     } else {
@@ -11006,9 +11006,9 @@ var require_src = __commonJS({
   }
 });
 
-// node_modules/agent-base/dist/src/promisify.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/agent-base/dist/src/promisify.js
 var require_promisify = __commonJS({
-  "node_modules/agent-base/dist/src/promisify.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/agent-base/dist/src/promisify.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     function promisify(fn) {
@@ -11029,9 +11029,9 @@ var require_promisify = __commonJS({
   }
 });
 
-// node_modules/agent-base/dist/src/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/agent-base/dist/src/index.js
 var require_src2 = __commonJS({
-  "node_modules/agent-base/dist/src/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/agent-base/dist/src/index.js"(exports, module) {
     "use strict";
     var __importDefault = exports && exports.__importDefault || function(mod) {
       return mod && mod.__esModule ? mod : { "default": mod };
@@ -11218,9 +11218,9 @@ var require_src2 = __commonJS({
   }
 });
 
-// node_modules/https-proxy-agent/dist/parse-proxy-response.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/https-proxy-agent/dist/parse-proxy-response.js
 var require_parse_proxy_response = __commonJS({
-  "node_modules/https-proxy-agent/dist/parse-proxy-response.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/https-proxy-agent/dist/parse-proxy-response.js"(exports) {
     "use strict";
     var __importDefault = exports && exports.__importDefault || function(mod) {
       return mod && mod.__esModule ? mod : { "default": mod };
@@ -11291,9 +11291,9 @@ var require_parse_proxy_response = __commonJS({
   }
 });
 
-// node_modules/https-proxy-agent/dist/agent.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/https-proxy-agent/dist/agent.js
 var require_agent = __commonJS({
-  "node_modules/https-proxy-agent/dist/agent.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/https-proxy-agent/dist/agent.js"(exports) {
     "use strict";
     var __awaiter = exports && exports.__awaiter || function(thisArg, _arguments, P, generator) {
       function adopt(value) {
@@ -11462,9 +11462,9 @@ var require_agent = __commonJS({
   }
 });
 
-// node_modules/https-proxy-agent/dist/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/https-proxy-agent/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/https-proxy-agent/dist/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/https-proxy-agent/dist/index.js"(exports, module) {
     "use strict";
     var __importDefault = exports && exports.__importDefault || function(mod) {
       return mod && mod.__esModule ? mod : { "default": mod };
@@ -11482,9 +11482,9 @@ var require_dist = __commonJS({
   }
 });
 
-// node_modules/follow-redirects/debug.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/follow-redirects/debug.js
 var require_debug = __commonJS({
-  "node_modules/follow-redirects/debug.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/follow-redirects/debug.js"(exports, module) {
     var debug;
     module.exports = function() {
       if (!debug) {
@@ -11502,9 +11502,9 @@ var require_debug = __commonJS({
   }
 });
 
-// node_modules/follow-redirects/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/follow-redirects/index.js
 var require_follow_redirects = __commonJS({
-  "node_modules/follow-redirects/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/follow-redirects/index.js"(exports, module) {
     var url2 = __require("url");
     var URL2 = url2.URL;
     var http = __require("http");
@@ -12038,9 +12038,9 @@ var require_follow_redirects = __commonJS({
   }
 });
 
-// node_modules/axios/dist/node/axios.cjs
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/axios/dist/node/axios.cjs
 var require_axios = __commonJS({
-  "node_modules/axios/dist/node/axios.cjs"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/axios/dist/node/axios.cjs"(exports, module) {
     "use strict";
     var FormData$1 = require_form_data();
     var crypto = __require("crypto");
@@ -17903,16 +17903,16 @@ var require_axios = __commonJS({
   }
 });
 
-// node_modules/object-inspect/util.inspect.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/util.inspect.js
 var require_util_inspect = __commonJS({
-  "node_modules/object-inspect/util.inspect.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/util.inspect.js"(exports, module) {
     module.exports = __require("util").inspect;
   }
 });
 
-// node_modules/object-inspect/stringWidthRanges.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/stringWidthRanges.js
 var require_stringWidthRanges = __commonJS({
-  "node_modules/object-inspect/stringWidthRanges.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/stringWidthRanges.js"(exports, module) {
     var $join = Array.prototype.join;
     module.exports = $join.call([
       "00.v,02n.w,0gw.33,07n.6,07b.18,01.0,01.1,01.1,01.0,01k.5,0a.a,01.0,01a.k,0g.0,02t.7,01.5,02.1,01.3,",
@@ -17947,9 +17947,9 @@ var require_stringWidthRanges = __commonJS({
   }
 });
 
-// node_modules/object-inspect/stringWidth.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/stringWidth.js
 var require_stringWidth = __commonJS({
-  "node_modules/object-inspect/stringWidth.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/stringWidth.js"(exports, module) {
     var $charCodeAt = String.prototype.charCodeAt;
     var $indexOf = String.prototype.indexOf;
     var $normalize = String.prototype.normalize;
@@ -18019,9 +18019,9 @@ var require_stringWidth = __commonJS({
   }
 });
 
-// node_modules/object-inspect/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/index.js
 var require_object_inspect = __commonJS({
-  "node_modules/object-inspect/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/object-inspect/index.js"(exports, module) {
     var hasMap = typeof Map === "function" && Map.prototype;
     var mapSizeDescriptor = Object.getOwnPropertyDescriptor && hasMap ? Object.getOwnPropertyDescriptor(Map.prototype, "size") : null;
     var mapSize = hasMap && mapSizeDescriptor && typeof mapSizeDescriptor.get === "function" ? mapSizeDescriptor.get : null;
@@ -18862,9 +18862,9 @@ var require_object_inspect = __commonJS({
   }
 });
 
-// node_modules/side-channel-list/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel-list/index.js
 var require_side_channel_list = __commonJS({
-  "node_modules/side-channel-list/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel-list/index.js"(exports, module) {
     "use strict";
     var inspect = require_object_inspect();
     var $TypeError = require_type();
@@ -18955,9 +18955,9 @@ var require_side_channel_list = __commonJS({
   }
 });
 
-// node_modules/call-bound/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bound/index.js
 var require_call_bound = __commonJS({
-  "node_modules/call-bound/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/call-bound/index.js"(exports, module) {
     "use strict";
     var GetIntrinsic = require_get_intrinsic();
     var callBindBasic = require_call_bind_apply_helpers();
@@ -18978,9 +18978,9 @@ var require_call_bound = __commonJS({
   }
 });
 
-// node_modules/side-channel-map/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel-map/index.js
 var require_side_channel_map = __commonJS({
-  "node_modules/side-channel-map/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel-map/index.js"(exports, module) {
     "use strict";
     var GetIntrinsic = require_get_intrinsic();
     var callBound = require_call_bound();
@@ -19034,9 +19034,9 @@ var require_side_channel_map = __commonJS({
   }
 });
 
-// node_modules/side-channel-weakmap/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel-weakmap/index.js
 var require_side_channel_weakmap = __commonJS({
-  "node_modules/side-channel-weakmap/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel-weakmap/index.js"(exports, module) {
     "use strict";
     var GetIntrinsic = require_get_intrinsic();
     var callBound = require_call_bound();
@@ -19107,9 +19107,9 @@ var require_side_channel_weakmap = __commonJS({
   }
 });
 
-// node_modules/side-channel/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel/index.js
 var require_side_channel = __commonJS({
-  "node_modules/side-channel/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/side-channel/index.js"(exports, module) {
     "use strict";
     var $TypeError = require_type();
     var inspect = require_object_inspect();
@@ -19147,9 +19147,9 @@ var require_side_channel = __commonJS({
   }
 });
 
-// node_modules/qs/lib/formats.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/formats.js
 var require_formats = __commonJS({
-  "node_modules/qs/lib/formats.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/formats.js"(exports, module) {
     "use strict";
     var replace = String.prototype.replace;
     var percentTwenties = /%20/g;
@@ -19178,9 +19178,9 @@ var require_formats = __commonJS({
   }
 });
 
-// node_modules/qs/lib/utils.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/utils.js
 var require_utils = __commonJS({
-  "node_modules/qs/lib/utils.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/utils.js"(exports, module) {
     "use strict";
     var formats = require_formats();
     var getSideChannel = require_side_channel();
@@ -19598,9 +19598,9 @@ var require_utils = __commonJS({
   }
 });
 
-// node_modules/qs/lib/stringify.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/stringify.js
 var require_stringify = __commonJS({
-  "node_modules/qs/lib/stringify.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/stringify.js"(exports, module) {
     "use strict";
     var getSideChannel = require_side_channel();
     var utils = require_utils();
@@ -19895,9 +19895,9 @@ var require_stringify = __commonJS({
   }
 });
 
-// node_modules/qs/lib/parse.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/parse.js
 var require_parse = __commonJS({
-  "node_modules/qs/lib/parse.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/parse.js"(exports, module) {
     "use strict";
     var getSideChannel = require_side_channel();
     var utils = require_utils();
@@ -20306,9 +20306,9 @@ var require_parse = __commonJS({
   }
 });
 
-// node_modules/qs/lib/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/index.js
 var require_lib = __commonJS({
-  "node_modules/qs/lib/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qs/lib/index.js"(exports, module) {
     "use strict";
     var stringify = require_stringify();
     var parse2 = require_parse();
@@ -20321,9 +20321,9 @@ var require_lib = __commonJS({
   }
 });
 
-// node_modules/lodash.identity/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/lodash.identity/index.js
 var require_lodash = __commonJS({
-  "node_modules/lodash.identity/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/lodash.identity/index.js"(exports, module) {
     function identity(value) {
       return value;
     }
@@ -20332,9 +20332,9 @@ var require_lodash = __commonJS({
   }
 });
 
-// node_modules/lodash.pickby/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/lodash.pickby/index.js
 var require_lodash2 = __commonJS({
-  "node_modules/lodash.pickby/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/lodash.pickby/index.js"(exports, module) {
     var LARGE_ARRAY_SIZE = 200;
     var FUNC_ERROR_TEXT = "Expected a function";
     var HASH_UNDEFINED = "__lodash_hash_undefined__";
@@ -21300,9 +21300,9 @@ var require_lodash2 = __commonJS({
   }
 });
 
-// node_modules/lodash.merge/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/lodash.merge/index.js
 var require_lodash3 = __commonJS({
-  "node_modules/lodash.merge/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/lodash.merge/index.js"(exports, module) {
     var LARGE_ARRAY_SIZE = 200;
     var HASH_UNDEFINED = "__lodash_hash_undefined__";
     var HOT_COUNT = 800;
@@ -22100,9 +22100,9 @@ var require_lodash3 = __commonJS({
   }
 });
 
-// node_modules/ws/lib/constants.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
-  "node_modules/ws/lib/constants.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/constants.js"(exports, module) {
     "use strict";
     var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
     var hasBlob = typeof Blob !== "undefined";
@@ -22123,9 +22123,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/ws/lib/buffer-util.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/buffer-util.js
 var require_buffer_util = __commonJS({
-  "node_modules/ws/lib/buffer-util.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/buffer-util.js"(exports, module) {
     "use strict";
     var { websocketMask, websocketUnmask } = __require("http");
     var {
@@ -22216,9 +22216,9 @@ var require_buffer_util = __commonJS({
   }
 });
 
-// node_modules/ws/lib/limiter.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/limiter.js
 var require_limiter = __commonJS({
-  "node_modules/ws/lib/limiter.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/limiter.js"(exports, module) {
     "use strict";
     var kDone = Symbol("kDone");
     var kRun = Symbol("kRun");
@@ -22269,9 +22269,9 @@ var require_limiter = __commonJS({
   }
 });
 
-// node_modules/ws/lib/permessage-deflate.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/permessage-deflate.js
 var require_permessage_deflate = __commonJS({
-  "node_modules/ws/lib/permessage-deflate.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/permessage-deflate.js"(exports, module) {
     "use strict";
     var zlib = __require("zlib");
     var bufferUtil = require_buffer_util();
@@ -22657,9 +22657,9 @@ var require_permessage_deflate = __commonJS({
   }
 });
 
-// node_modules/ws/lib/validation.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/validation.js
 var require_validation = __commonJS({
-  "node_modules/ws/lib/validation.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/validation.js"(exports, module) {
     "use strict";
     var { isUtf8 } = __require("buffer");
     var { hasBlob } = require_constants();
@@ -22861,9 +22861,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ws/lib/receiver.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/receiver.js
 var require_receiver = __commonJS({
-  "node_modules/ws/lib/receiver.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/receiver.js"(exports, module) {
     "use strict";
     var { Writable } = __require("stream");
     var PerMessageDeflate = require_permessage_deflate();
@@ -23498,9 +23498,9 @@ var require_receiver = __commonJS({
   }
 });
 
-// node_modules/ws/lib/sender.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/sender.js
 var require_sender = __commonJS({
-  "node_modules/ws/lib/sender.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/sender.js"(exports, module) {
     "use strict";
     var { Duplex } = __require("stream");
     var { randomFillSync } = __require("crypto");
@@ -23999,9 +23999,9 @@ var require_sender = __commonJS({
   }
 });
 
-// node_modules/ws/lib/event-target.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/event-target.js
 var require_event_target = __commonJS({
-  "node_modules/ws/lib/event-target.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/event-target.js"(exports, module) {
     "use strict";
     var { kForOnEventAttribute, kListener } = require_constants();
     var kCode = Symbol("kCode");
@@ -24241,9 +24241,9 @@ var require_event_target = __commonJS({
   }
 });
 
-// node_modules/ws/lib/extension.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/extension.js
 var require_extension = __commonJS({
-  "node_modules/ws/lib/extension.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/extension.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function push(dest, name, elem) {
@@ -24397,9 +24397,9 @@ var require_extension = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/websocket.js
 var require_websocket = __commonJS({
-  "node_modules/ws/lib/websocket.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/websocket.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var https = __require("https");
@@ -25363,9 +25363,9 @@ var require_websocket = __commonJS({
   }
 });
 
-// node_modules/ws/lib/stream.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/stream.js
 var require_stream = __commonJS({
-  "node_modules/ws/lib/stream.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/stream.js"(exports, module) {
     "use strict";
     var WebSocket = require_websocket();
     var { Duplex } = __require("stream");
@@ -25465,9 +25465,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/ws/lib/subprotocol.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/subprotocol.js
 var require_subprotocol = __commonJS({
-  "node_modules/ws/lib/subprotocol.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/subprotocol.js"(exports, module) {
     "use strict";
     var { tokenChars } = require_validation();
     function parse2(header) {
@@ -25511,9 +25511,9 @@ var require_subprotocol = __commonJS({
   }
 });
 
-// node_modules/ws/lib/websocket-server.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/websocket-server.js
 var require_websocket_server = __commonJS({
-  "node_modules/ws/lib/websocket-server.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/lib/websocket-server.js"(exports, module) {
     "use strict";
     var EventEmitter = __require("events");
     var http = __require("http");
@@ -25923,9 +25923,9 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// node_modules/ws/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/index.js
 var require_ws = __commonJS({
-  "node_modules/ws/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/ws/index.js"(exports, module) {
     "use strict";
     var createWebSocketStream = require_stream();
     var extension = require_extension();
@@ -25948,9 +25948,9 @@ var require_ws = __commonJS({
   }
 });
 
-// node_modules/@protobufjs/aspromise/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/aspromise/index.js
 var require_aspromise = __commonJS({
-  "node_modules/@protobufjs/aspromise/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/aspromise/index.js"(exports, module) {
     "use strict";
     module.exports = asPromise;
     function asPromise(fn, ctx) {
@@ -25985,9 +25985,9 @@ var require_aspromise = __commonJS({
   }
 });
 
-// node_modules/@protobufjs/base64/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/base64/index.js
 var require_base64 = __commonJS({
-  "node_modules/@protobufjs/base64/index.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/base64/index.js"(exports) {
     "use strict";
     var base64 = exports;
     base64.length = /* @__PURE__ */ __name(function length(string) {
@@ -26085,9 +26085,9 @@ var require_base64 = __commonJS({
   }
 });
 
-// node_modules/@protobufjs/eventemitter/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/eventemitter/index.js
 var require_eventemitter = __commonJS({
-  "node_modules/@protobufjs/eventemitter/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/eventemitter/index.js"(exports, module) {
     "use strict";
     module.exports = EventEmitter;
     function EventEmitter() {
@@ -26134,9 +26134,9 @@ var require_eventemitter = __commonJS({
   }
 });
 
-// node_modules/@protobufjs/float/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/float/index.js
 var require_float = __commonJS({
-  "node_modules/@protobufjs/float/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/float/index.js"(exports, module) {
     "use strict";
     module.exports = factory(factory);
     function factory(exports2) {
@@ -26345,9 +26345,9 @@ var require_float = __commonJS({
   }
 });
 
-// node_modules/@protobufjs/utf8/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/utf8/index.js
 var require_utf8 = __commonJS({
-  "node_modules/@protobufjs/utf8/index.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/utf8/index.js"(exports) {
     "use strict";
     var utf8 = exports;
     var replacementCharCode = 65533;
@@ -26430,9 +26430,9 @@ var require_utf8 = __commonJS({
   }
 });
 
-// node_modules/@protobufjs/pool/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/pool/index.js
 var require_pool = __commonJS({
-  "node_modules/@protobufjs/pool/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@protobufjs/pool/index.js"(exports, module) {
     "use strict";
     module.exports = pool;
     function pool(alloc, slice, size) {
@@ -26457,9 +26457,9 @@ var require_pool = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/util/longbits.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/util/longbits.js
 var require_longbits = __commonJS({
-  "node_modules/protobufjs/src/util/longbits.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/util/longbits.js"(exports, module) {
     "use strict";
     module.exports = LongBits;
     var util = require_minimal();
@@ -26560,9 +26560,9 @@ var require_longbits = __commonJS({
   }
 });
 
-// node_modules/long/umd/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/long/umd/index.js
 var require_umd = __commonJS({
-  "node_modules/long/umd/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/long/umd/index.js"(exports, module) {
     (function(global2, factory) {
       function preferDefault(exports2) {
         return exports2.default || exports2;
@@ -27547,9 +27547,9 @@ var require_umd = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/util/minimal.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/util/minimal.js
 var require_minimal = __commonJS({
-  "node_modules/protobufjs/src/util/minimal.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/util/minimal.js"(exports) {
     "use strict";
     var util = exports;
     util.asPromise = require_aspromise();
@@ -27752,9 +27752,9 @@ var require_minimal = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/writer.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/writer.js
 var require_writer = __commonJS({
-  "node_modules/protobufjs/src/writer.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/writer.js"(exports, module) {
     "use strict";
     module.exports = Writer;
     var util = require_minimal();
@@ -27953,9 +27953,9 @@ var require_writer = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/writer_buffer.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/writer_buffer.js
 var require_writer_buffer = __commonJS({
-  "node_modules/protobufjs/src/writer_buffer.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/writer_buffer.js"(exports, module) {
     "use strict";
     module.exports = BufferWriter;
     var Writer = require_writer();
@@ -28005,9 +28005,9 @@ var require_writer_buffer = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/reader.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/reader.js
 var require_reader = __commonJS({
-  "node_modules/protobufjs/src/reader.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/reader.js"(exports, module) {
     "use strict";
     module.exports = Reader;
     var util = require_minimal();
@@ -28257,9 +28257,9 @@ var require_reader = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/reader_buffer.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/reader_buffer.js
 var require_reader_buffer = __commonJS({
-  "node_modules/protobufjs/src/reader_buffer.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/reader_buffer.js"(exports, module) {
     "use strict";
     module.exports = BufferReader;
     var Reader = require_reader();
@@ -28281,9 +28281,9 @@ var require_reader_buffer = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/rpc/service.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/rpc/service.js
 var require_service = __commonJS({
-  "node_modules/protobufjs/src/rpc/service.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/rpc/service.js"(exports, module) {
     "use strict";
     module.exports = Service;
     var util = require_minimal();
@@ -28357,26 +28357,26 @@ var require_service = __commonJS({
   }
 });
 
-// node_modules/protobufjs/src/rpc.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/rpc.js
 var require_rpc = __commonJS({
-  "node_modules/protobufjs/src/rpc.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/rpc.js"(exports) {
     "use strict";
     var rpc = exports;
     rpc.Service = require_service();
   }
 });
 
-// node_modules/protobufjs/src/roots.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/roots.js
 var require_roots = __commonJS({
-  "node_modules/protobufjs/src/roots.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/roots.js"(exports, module) {
     "use strict";
     module.exports = /* @__PURE__ */ Object.create(null);
   }
 });
 
-// node_modules/protobufjs/src/index-minimal.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/index-minimal.js
 var require_index_minimal = __commonJS({
-  "node_modules/protobufjs/src/index-minimal.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/src/index-minimal.js"(exports) {
     "use strict";
     var protobuf = exports;
     protobuf.build = "minimal";
@@ -28398,17 +28398,17 @@ var require_index_minimal = __commonJS({
   }
 });
 
-// node_modules/protobufjs/minimal.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/minimal.js
 var require_minimal2 = __commonJS({
-  "node_modules/protobufjs/minimal.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/protobufjs/minimal.js"(exports, module) {
     "use strict";
     module.exports = require_index_minimal();
   }
 });
 
-// node_modules/@larksuiteoapi/node-sdk/lib/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@larksuiteoapi/node-sdk/lib/index.js
 var require_lib2 = __commonJS({
-  "node_modules/@larksuiteoapi/node-sdk/lib/index.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/@larksuiteoapi/node-sdk/lib/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var axios = require_axios();
@@ -128287,17 +128287,17 @@ ${lines.join("\n")}
   }
 });
 
-// node_modules/shebang-regex/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/shebang-regex/index.js
 var require_shebang_regex = __commonJS({
-  "node_modules/shebang-regex/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/shebang-regex/index.js"(exports, module) {
     "use strict";
     module.exports = /^#!(.*)/;
   }
 });
 
-// node_modules/shebang-command/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/shebang-command/index.js
 var require_shebang_command = __commonJS({
-  "node_modules/shebang-command/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/shebang-command/index.js"(exports, module) {
     "use strict";
     var shebangRegex = require_shebang_regex();
     module.exports = (string = "") => {
@@ -128315,9 +128315,9 @@ var require_shebang_command = __commonJS({
   }
 });
 
-// node_modules/isexe/dist/commonjs/index.min.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/isexe/dist/commonjs/index.min.js
 var require_index_min = __commonJS({
-  "node_modules/isexe/dist/commonjs/index.min.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/isexe/dist/commonjs/index.min.js"(exports) {
     "use strict";
     var a = /* @__PURE__ */ __name((t, e) => () => (e || t((e = { exports: {} }).exports, e), e.exports), "a");
     var _ = a((i) => {
@@ -128439,9 +128439,9 @@ var require_index_min = __commonJS({
   }
 });
 
-// node_modules/which/lib/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/which/lib/index.js
 var require_lib3 = __commonJS({
-  "node_modules/which/lib/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/which/lib/index.js"(exports, module) {
     var { isexe, sync: isexeSync } = require_index_min();
     var { join: join2, delimiter, sep, posix } = __require("path");
     var isWindows = process.platform === "win32";
@@ -128527,18 +128527,18 @@ var require_lib3 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/can-promise.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/can-promise.js
 var require_can_promise = __commonJS({
-  "node_modules/qrcode/lib/can-promise.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/can-promise.js"(exports, module) {
     module.exports = function() {
       return typeof Promise === "function" && Promise.prototype && Promise.prototype.then;
     };
   }
 });
 
-// node_modules/qrcode/lib/core/utils.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/utils.js
 var require_utils2 = __commonJS({
-  "node_modules/qrcode/lib/core/utils.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/utils.js"(exports) {
     var toSJISFunction;
     var CODEWORDS_COUNT = [
       0,
@@ -128615,9 +128615,9 @@ var require_utils2 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/error-correction-level.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/error-correction-level.js
 var require_error_correction_level = __commonJS({
-  "node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/error-correction-level.js"(exports) {
     exports.L = { bit: 1 };
     exports.M = { bit: 0 };
     exports.Q = { bit: 3 };
@@ -128661,9 +128661,9 @@ var require_error_correction_level = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/bit-buffer.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/bit-buffer.js
 var require_bit_buffer = __commonJS({
-  "node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/bit-buffer.js"(exports, module) {
     function BitBuffer() {
       this.buffer = [];
       this.length = 0;
@@ -128697,9 +128697,9 @@ var require_bit_buffer = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/bit-matrix.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/bit-matrix.js
 var require_bit_matrix = __commonJS({
-  "node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/bit-matrix.js"(exports, module) {
     function BitMatrix(size) {
       if (!size || size < 1) {
         throw new Error("BitMatrix size must be defined and greater than 0");
@@ -128727,9 +128727,9 @@ var require_bit_matrix = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/alignment-pattern.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/alignment-pattern.js
 var require_alignment_pattern = __commonJS({
-  "node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/alignment-pattern.js"(exports) {
     var getSymbolSize = require_utils2().getSymbolSize;
     exports.getRowColCoords = /* @__PURE__ */ __name(function getRowColCoords(version) {
       if (version === 1) return [];
@@ -128762,9 +128762,9 @@ var require_alignment_pattern = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/finder-pattern.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/finder-pattern.js
 var require_finder_pattern = __commonJS({
-  "node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/finder-pattern.js"(exports) {
     var getSymbolSize = require_utils2().getSymbolSize;
     var FINDER_PATTERN_SIZE = 7;
     exports.getPositions = /* @__PURE__ */ __name(function getPositions(version) {
@@ -128781,9 +128781,9 @@ var require_finder_pattern = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/mask-pattern.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/mask-pattern.js
 var require_mask_pattern = __commonJS({
-  "node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/mask-pattern.js"(exports) {
     exports.Patterns = {
       PATTERN000: 0,
       PATTERN001: 1,
@@ -128924,9 +128924,9 @@ var require_mask_pattern = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/error-correction-code.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/error-correction-code.js
 var require_error_correction_code = __commonJS({
-  "node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/error-correction-code.js"(exports) {
     var ECLevel = require_error_correction_level();
     var EC_BLOCKS_TABLE = [
       // L  M  Q  H
@@ -129285,9 +129285,9 @@ var require_error_correction_code = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/galois-field.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/galois-field.js
 var require_galois_field = __commonJS({
-  "node_modules/qrcode/lib/core/galois-field.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/galois-field.js"(exports) {
     var EXP_TABLE = new Uint8Array(512);
     var LOG_TABLE = new Uint8Array(256);
     (/* @__PURE__ */ __name(function initTables() {
@@ -129318,9 +129318,9 @@ var require_galois_field = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/polynomial.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/polynomial.js
 var require_polynomial = __commonJS({
-  "node_modules/qrcode/lib/core/polynomial.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/polynomial.js"(exports) {
     var GF = require_galois_field();
     exports.mul = /* @__PURE__ */ __name(function mul(p1, p2) {
       const coeff = new Uint8Array(p1.length + p2.length - 1);
@@ -129354,9 +129354,9 @@ var require_polynomial = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/reed-solomon-encoder.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/reed-solomon-encoder.js
 var require_reed_solomon_encoder = __commonJS({
-  "node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/reed-solomon-encoder.js"(exports, module) {
     var Polynomial = require_polynomial();
     function ReedSolomonEncoder(degree) {
       this.genPoly = void 0;
@@ -129387,18 +129387,18 @@ var require_reed_solomon_encoder = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/version-check.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/version-check.js
 var require_version_check = __commonJS({
-  "node_modules/qrcode/lib/core/version-check.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/version-check.js"(exports) {
     exports.isValid = /* @__PURE__ */ __name(function isValid(version) {
       return !isNaN(version) && version >= 1 && version <= 40;
     }, "isValid");
   }
 });
 
-// node_modules/qrcode/lib/core/regex.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/regex.js
 var require_regex = __commonJS({
-  "node_modules/qrcode/lib/core/regex.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/regex.js"(exports) {
     var numeric = "[0-9]+";
     var alphanumeric = "[A-Z $%*+\\-./:]+";
     var kanji = "(?:[u3000-u303F]|[u3040-u309F]|[u30A0-u30FF]|[uFF00-uFFEF]|[u4E00-u9FAF]|[u2605-u2606]|[u2190-u2195]|u203B|[u2010u2015u2018u2019u2025u2026u201Cu201Du2225u2260]|[u0391-u0451]|[u00A7u00A8u00B1u00B4u00D7u00F7])+";
@@ -129424,9 +129424,9 @@ var require_regex = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/mode.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/mode.js
 var require_mode = __commonJS({
-  "node_modules/qrcode/lib/core/mode.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/mode.js"(exports) {
     var VersionCheck = require_version_check();
     var Regex = require_regex();
     exports.NUMERIC = {
@@ -129506,9 +129506,9 @@ var require_mode = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/version.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/version.js
 var require_version = __commonJS({
-  "node_modules/qrcode/lib/core/version.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/version.js"(exports) {
     var Utils = require_utils2();
     var ECCode = require_error_correction_code();
     var ECLevel = require_error_correction_level();
@@ -129605,9 +129605,9 @@ var require_version = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/format-info.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/format-info.js
 var require_format_info = __commonJS({
-  "node_modules/qrcode/lib/core/format-info.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/format-info.js"(exports) {
     var Utils = require_utils2();
     var G15 = 1 << 10 | 1 << 8 | 1 << 5 | 1 << 4 | 1 << 2 | 1 << 1 | 1 << 0;
     var G15_MASK = 1 << 14 | 1 << 12 | 1 << 10 | 1 << 4 | 1 << 1;
@@ -129623,9 +129623,9 @@ var require_format_info = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/numeric-data.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/numeric-data.js
 var require_numeric_data = __commonJS({
-  "node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/numeric-data.js"(exports, module) {
     var Mode = require_mode();
     function NumericData(data) {
       this.mode = Mode.NUMERIC;
@@ -129659,9 +129659,9 @@ var require_numeric_data = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/alphanumeric-data.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/alphanumeric-data.js
 var require_alphanumeric_data = __commonJS({
-  "node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/alphanumeric-data.js"(exports, module) {
     var Mode = require_mode();
     var ALPHA_NUM_CHARS = [
       "0",
@@ -129739,9 +129739,9 @@ var require_alphanumeric_data = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/byte-data.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/byte-data.js
 var require_byte_data = __commonJS({
-  "node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/byte-data.js"(exports, module) {
     var Mode = require_mode();
     function ByteData(data) {
       this.mode = Mode.BYTE;
@@ -129770,9 +129770,9 @@ var require_byte_data = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/kanji-data.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/kanji-data.js
 var require_kanji_data = __commonJS({
-  "node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/kanji-data.js"(exports, module) {
     var Mode = require_mode();
     var Utils = require_utils2();
     function KanjiData(data) {
@@ -129810,9 +129810,9 @@ var require_kanji_data = __commonJS({
   }
 });
 
-// node_modules/dijkstrajs/dijkstra.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/dijkstrajs/dijkstra.js
 var require_dijkstra = __commonJS({
-  "node_modules/dijkstrajs/dijkstra.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/dijkstrajs/dijkstra.js"(exports, module) {
     "use strict";
     var dijkstra = {
       single_source_shortest_paths: /* @__PURE__ */ __name(function(graph, s, d) {
@@ -129911,9 +129911,9 @@ var require_dijkstra = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/segments.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/segments.js
 var require_segments = __commonJS({
-  "node_modules/qrcode/lib/core/segments.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/segments.js"(exports) {
     var Mode = require_mode();
     var NumericData = require_numeric_data();
     var AlphanumericData = require_alphanumeric_data();
@@ -130105,9 +130105,9 @@ var require_segments = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/core/qrcode.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/qrcode.js
 var require_qrcode = __commonJS({
-  "node_modules/qrcode/lib/core/qrcode.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/core/qrcode.js"(exports) {
     var Utils = require_utils2();
     var ECLevel = require_error_correction_level();
     var BitBuffer = require_bit_buffer();
@@ -130375,9 +130375,9 @@ var require_qrcode = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/chunkstream.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/chunkstream.js
 var require_chunkstream = __commonJS({
-  "node_modules/pngjs/lib/chunkstream.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/chunkstream.js"(exports, module) {
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
@@ -130513,9 +130513,9 @@ var require_chunkstream = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/interlace.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/interlace.js
 var require_interlace = __commonJS({
-  "node_modules/pngjs/lib/interlace.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/interlace.js"(exports) {
     "use strict";
     var imagePasses = [
       {
@@ -130596,9 +130596,9 @@ var require_interlace = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/paeth-predictor.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/paeth-predictor.js
 var require_paeth_predictor = __commonJS({
-  "node_modules/pngjs/lib/paeth-predictor.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/paeth-predictor.js"(exports, module) {
     "use strict";
     module.exports = /* @__PURE__ */ __name(function paethPredictor(left, above, upLeft) {
       let paeth = left + above - upLeft;
@@ -130616,9 +130616,9 @@ var require_paeth_predictor = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/filter-parse.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-parse.js
 var require_filter_parse = __commonJS({
-  "node_modules/pngjs/lib/filter-parse.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-parse.js"(exports, module) {
     "use strict";
     var interlaceUtils = require_interlace();
     var paethPredictor = require_paeth_predictor();
@@ -130758,9 +130758,9 @@ var require_filter_parse = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/filter-parse-async.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-parse-async.js
 var require_filter_parse_async = __commonJS({
-  "node_modules/pngjs/lib/filter-parse-async.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-parse-async.js"(exports, module) {
     "use strict";
     var util = __require("util");
     var ChunkStream = require_chunkstream();
@@ -130784,9 +130784,9 @@ var require_filter_parse_async = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/constants.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/constants.js
 var require_constants2 = __commonJS({
-  "node_modules/pngjs/lib/constants.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/constants.js"(exports, module) {
     "use strict";
     module.exports = {
       PNG_SIGNATURE: [137, 80, 78, 71, 13, 10, 26, 10],
@@ -130819,9 +130819,9 @@ var require_constants2 = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/crc.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/crc.js
 var require_crc = __commonJS({
-  "node_modules/pngjs/lib/crc.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/crc.js"(exports, module) {
     "use strict";
     var crcTable = [];
     (function() {
@@ -130859,9 +130859,9 @@ var require_crc = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/parser.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/parser.js
 var require_parser = __commonJS({
-  "node_modules/pngjs/lib/parser.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/parser.js"(exports, module) {
     "use strict";
     var constants = require_constants2();
     var CrcCalculator = require_crc();
@@ -131080,9 +131080,9 @@ var require_parser = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/bitmapper.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/bitmapper.js
 var require_bitmapper = __commonJS({
-  "node_modules/pngjs/lib/bitmapper.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/bitmapper.js"(exports) {
     "use strict";
     var interlaceUtils = require_interlace();
     var pixelBppMapper = [
@@ -131332,9 +131332,9 @@ var require_bitmapper = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/format-normaliser.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/format-normaliser.js
 var require_format_normaliser = __commonJS({
-  "node_modules/pngjs/lib/format-normaliser.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/format-normaliser.js"(exports, module) {
     "use strict";
     function dePalette(indata, outdata, width, height, palette) {
       let pxPos = 0;
@@ -131416,9 +131416,9 @@ var require_format_normaliser = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/parser-async.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/parser-async.js
 var require_parser_async = __commonJS({
-  "node_modules/pngjs/lib/parser-async.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/parser-async.js"(exports, module) {
     "use strict";
     var util = __require("util");
     var zlib = __require("zlib");
@@ -131542,9 +131542,9 @@ var require_parser_async = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/bitpacker.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/bitpacker.js
 var require_bitpacker = __commonJS({
-  "node_modules/pngjs/lib/bitpacker.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/bitpacker.js"(exports, module) {
     "use strict";
     var constants = require_constants2();
     module.exports = function(dataIn, width, height, options) {
@@ -131693,9 +131693,9 @@ var require_bitpacker = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/filter-pack.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-pack.js
 var require_filter_pack = __commonJS({
-  "node_modules/pngjs/lib/filter-pack.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-pack.js"(exports, module) {
     "use strict";
     var paethPredictor = require_paeth_predictor();
     function filterNone(pxData, pxPos, byteWidth, rawData, rawPos) {
@@ -131845,9 +131845,9 @@ var require_filter_pack = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/packer.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/packer.js
 var require_packer = __commonJS({
-  "node_modules/pngjs/lib/packer.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/packer.js"(exports, module) {
     "use strict";
     var constants = require_constants2();
     var CrcStream = require_crc();
@@ -131945,9 +131945,9 @@ var require_packer = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/packer-async.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/packer-async.js
 var require_packer_async = __commonJS({
-  "node_modules/pngjs/lib/packer-async.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/packer-async.js"(exports, module) {
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
@@ -131987,9 +131987,9 @@ var require_packer_async = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/sync-inflate.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/sync-inflate.js
 var require_sync_inflate = __commonJS({
-  "node_modules/pngjs/lib/sync-inflate.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/sync-inflate.js"(exports, module) {
     "use strict";
     var assert = __require("assert").ok;
     var zlib = __require("zlib");
@@ -132130,9 +132130,9 @@ var require_sync_inflate = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/sync-reader.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/sync-reader.js
 var require_sync_reader = __commonJS({
-  "node_modules/pngjs/lib/sync-reader.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/sync-reader.js"(exports, module) {
     "use strict";
     var SyncReader = module.exports = function(buffer) {
       this._buffer = buffer;
@@ -132168,9 +132168,9 @@ var require_sync_reader = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/filter-parse-sync.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-parse-sync.js
 var require_filter_parse_sync = __commonJS({
-  "node_modules/pngjs/lib/filter-parse-sync.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/filter-parse-sync.js"(exports) {
     "use strict";
     var SyncReader = require_sync_reader();
     var Filter = require_filter_parse();
@@ -132192,9 +132192,9 @@ var require_filter_parse_sync = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/parser-sync.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/parser-sync.js
 var require_parser_sync = __commonJS({
-  "node_modules/pngjs/lib/parser-sync.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/parser-sync.js"(exports, module) {
     "use strict";
     var hasSyncZlib = true;
     var zlib = __require("zlib");
@@ -132290,9 +132290,9 @@ var require_parser_sync = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/packer-sync.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/packer-sync.js
 var require_packer_sync = __commonJS({
-  "node_modules/pngjs/lib/packer-sync.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/packer-sync.js"(exports, module) {
     "use strict";
     var hasSyncZlib = true;
     var zlib = __require("zlib");
@@ -132335,9 +132335,9 @@ var require_packer_sync = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/png-sync.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/png-sync.js
 var require_png_sync = __commonJS({
-  "node_modules/pngjs/lib/png-sync.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/png-sync.js"(exports) {
     "use strict";
     var parse2 = require_parser_sync();
     var pack = require_packer_sync();
@@ -132350,9 +132350,9 @@ var require_png_sync = __commonJS({
   }
 });
 
-// node_modules/pngjs/lib/png.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/png.js
 var require_png = __commonJS({
-  "node_modules/pngjs/lib/png.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/pngjs/lib/png.js"(exports) {
     "use strict";
     var util = __require("util");
     var Stream = __require("stream");
@@ -132487,9 +132487,9 @@ var require_png = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/utils.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/utils.js
 var require_utils3 = __commonJS({
-  "node_modules/qrcode/lib/renderer/utils.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/utils.js"(exports) {
     function hex2rgba(hex) {
       if (typeof hex === "number") {
         hex = hex.toString();
@@ -132568,9 +132568,9 @@ var require_utils3 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/png.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/png.js
 var require_png2 = __commonJS({
-  "node_modules/qrcode/lib/renderer/png.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/png.js"(exports) {
     var fs3 = __require("fs");
     var PNG = require_png().PNG;
     var Utils = require_utils3();
@@ -132635,9 +132635,9 @@ var require_png2 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/utf8.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/utf8.js
 var require_utf82 = __commonJS({
-  "node_modules/qrcode/lib/renderer/utf8.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/utf8.js"(exports) {
     var Utils = require_utils3();
     var BLOCK_CHAR = {
       WW: " ",
@@ -132698,9 +132698,9 @@ var require_utf82 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/terminal/terminal.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/terminal/terminal.js
 var require_terminal = __commonJS({
-  "node_modules/qrcode/lib/renderer/terminal/terminal.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/terminal/terminal.js"(exports) {
     exports.render = function(qrData, options, cb) {
       const size = qrData.modules.size;
       const data = qrData.modules.data;
@@ -132726,9 +132726,9 @@ var require_terminal = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/terminal/terminal-small.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/terminal/terminal-small.js
 var require_terminal_small = __commonJS({
-  "node_modules/qrcode/lib/renderer/terminal/terminal-small.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/terminal/terminal-small.js"(exports) {
     var backgroundWhite = "\x1B[47m";
     var backgroundBlack = "\x1B[40m";
     var foregroundWhite = "\x1B[37m";
@@ -132785,9 +132785,9 @@ var require_terminal_small = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/terminal.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/terminal.js
 var require_terminal2 = __commonJS({
-  "node_modules/qrcode/lib/renderer/terminal.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/terminal.js"(exports) {
     var big = require_terminal();
     var small = require_terminal_small();
     exports.render = function(qrData, options, cb) {
@@ -132799,9 +132799,9 @@ var require_terminal2 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/svg-tag.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/svg-tag.js
 var require_svg_tag = __commonJS({
-  "node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/svg-tag.js"(exports) {
     var Utils = require_utils3();
     function getColorAttrib(color, attrib) {
       const alpha = color.a / 255;
@@ -132860,9 +132860,9 @@ var require_svg_tag = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/svg.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/svg.js
 var require_svg = __commonJS({
-  "node_modules/qrcode/lib/renderer/svg.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/svg.js"(exports) {
     var svgTagRenderer = require_svg_tag();
     exports.render = svgTagRenderer.render;
     exports.renderToFile = /* @__PURE__ */ __name(function renderToFile(path10, qrData, options, cb) {
@@ -132878,9 +132878,9 @@ var require_svg = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/renderer/canvas.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/canvas.js
 var require_canvas = __commonJS({
-  "node_modules/qrcode/lib/renderer/canvas.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/renderer/canvas.js"(exports) {
     var Utils = require_utils3();
     function clearCanvas(ctx, canvas, size) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -132933,9 +132933,9 @@ var require_canvas = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/browser.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/browser.js
 var require_browser2 = __commonJS({
-  "node_modules/qrcode/lib/browser.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/browser.js"(exports) {
     var canPromise = require_can_promise();
     var QRCode2 = require_qrcode();
     var CanvasRenderer = require_canvas();
@@ -133004,9 +133004,9 @@ var require_browser2 = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/server.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/server.js
 var require_server = __commonJS({
-  "node_modules/qrcode/lib/server.js"(exports) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/server.js"(exports) {
     var canPromise = require_can_promise();
     var QRCode2 = require_qrcode();
     var PngRenderer = require_png2();
@@ -133129,9 +133129,9 @@ var require_server = __commonJS({
   }
 });
 
-// node_modules/qrcode/lib/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/index.js
 var require_lib4 = __commonJS({
-  "node_modules/qrcode/lib/index.js"(exports, module) {
+  "../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/qrcode/lib/index.js"(exports, module) {
     module.exports = require_server();
   }
 });
@@ -133511,18 +133511,18 @@ function validateListBotChatsInput(raw) {
 }
 __name(validateListBotChatsInput, "validateListBotChatsInput");
 
-// node_modules/cross-spawn/src/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/index.js
 import cp from "child_process";
 
-// node_modules/cross-spawn/src/parse.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/parse.js
 import path2 from "path";
 
-// node_modules/cross-spawn/src/util/command.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/util/command.js
 import fs from "fs";
 import path from "path";
 import url from "url";
 
-// node_modules/path-key/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/path-key/index.js
 function pathKey(options = {}) {
   const {
     env = process.env,
@@ -133535,7 +133535,7 @@ function pathKey(options = {}) {
 }
 __name(pathKey, "pathKey");
 
-// node_modules/cross-spawn/src/util/command.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/util/command.js
 var isWin = process.platform === "win32";
 var pathSeparatorRegExp = isWin ? /[\\/]/ : /\//;
 var defaultPathExt = ".EXE;.CMD;.BAT;.COM";
@@ -133610,7 +133610,7 @@ function resolveCommand(parsed) {
 }
 __name(resolveCommand, "resolveCommand");
 
-// node_modules/cross-spawn/src/util/escape.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/util/escape.js
 var metaCharsRegExp = /([()\][!^"`<>&|;, *?])/g;
 function escapePercent(arg) {
   return arg.replace(/%/g, "%%cd:~,%");
@@ -133654,7 +133654,7 @@ function escapeBatchArgument(arg) {
 }
 __name(escapeBatchArgument, "escapeBatchArgument");
 
-// node_modules/cross-spawn/src/util/validate.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/util/validate.js
 var lineBreakRegExp = /[\r\n]/;
 var doubleQuoteRegExp = /"/;
 var caretOrPercentRegExp = /[\^%]/;
@@ -133685,7 +133685,7 @@ function assertValidArgument(arg) {
 }
 __name(assertValidArgument, "assertValidArgument");
 
-// node_modules/cross-spawn/src/util/shebang.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/util/shebang.js
 var import_shebang_command = __toESM(require_shebang_command(), 1);
 import fs2 from "fs";
 function readShebang(command) {
@@ -133709,7 +133709,7 @@ function readShebang(command) {
 }
 __name(readShebang, "readShebang");
 
-// node_modules/cross-spawn/src/parse.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/parse.js
 var isWin2 = process.platform === "win32";
 var isExecutableRegExp = /\.(?:com|exe)$/i;
 var isBatchFileRegExp = /\.(?:bat|cmd)$/i;
@@ -133779,7 +133779,7 @@ function parse(command, args, options) {
 }
 __name(parse, "parse");
 
-// node_modules/cross-spawn/src/index.js
+// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/cross-spawn/src/index.js
 function spawn(command, args, options) {
   const parsed = parse(command, args, options);
   return cp.spawn(parsed.command, parsed.args, parsed.options);
@@ -137507,8 +137507,11 @@ function buildProactiveAlertCard(params) {
 __name(buildProactiveAlertCard, "buildProactiveAlertCard");
 function buildConfirmCard(params) {
   const location = params.cwd || params.workspaceName || "(default)";
-  const meta = [`**${params.agentName || "Agent"}**`, `\`${location}\``];
-  if (params.model?.trim()) meta.push(`\`${params.model.trim()}\``);
+  const meta = [`**${params.agentName || "Agent"}**`];
+  if (params.showWorkspace !== false) {
+    meta.push(`\`${location}\``);
+    if (params.model?.trim()) meta.push(`\`${params.model.trim()}\``);
+  }
   const elements = [
     { tag: "markdown", content: meta.join("  \xB7  ") },
     { tag: "hr" },
@@ -138741,11 +138744,16 @@ var MessagePipeline = class {
     }
   }
   makePluginHookBase(params) {
-    const replyInThread = params.chatType === "topic";
+    const replyInThread = params.replyInThread ?? params.chatType === "topic";
+    const replyToMessageId = params.replyToMessageId ?? params.messageId;
     return {
       bot: params.bot,
       stats: params.stats,
-      runtime: this.botManager.getRuntime(params.bot.id),
+      runtime: this.botManager?.getRuntime(params.bot.id) ?? {
+        state: "stopped",
+        reconnectAttempt: 0,
+        activeTasks: 0
+      },
       sessionKey: params.sessionKey,
       chatId: params.chatId,
       chatType: params.chatType,
@@ -138755,7 +138763,7 @@ var MessagePipeline = class {
       reply: /* @__PURE__ */ __name(async (text) => {
         await sendTextReply(params.client, {
           chatId: params.chatId,
-          replyToMessageId: params.messageId,
+          replyToMessageId,
           replyInThread,
           text
         });
@@ -138769,7 +138777,7 @@ var MessagePipeline = class {
         });
         await sendCardReply(params.client, {
           chatId: params.chatId,
-          replyToMessageId: params.messageId,
+          replyToMessageId,
           replyInThread,
           cardJson
         });
@@ -138777,7 +138785,7 @@ var MessagePipeline = class {
       sendCard: /* @__PURE__ */ __name(async (card) => {
         await sendCardReply(params.client, {
           chatId: params.chatId,
-          replyToMessageId: params.messageId,
+          replyToMessageId,
           replyInThread,
           cardJson: JSON.stringify(card)
         });
@@ -138823,7 +138831,33 @@ var MessagePipeline = class {
     }
     const msg = this.topicForReply(bot.id, incoming);
     const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId);
-    const replyInThread = msg.chatType === "topic";
+    const sourceChatType = incoming.chatType;
+    const isTopLevelGroupMention = sourceChatType === "group" && incoming.mentionedBot && msg.chatType === "topic";
+    let replyInThread = msg.chatType === "topic";
+    let replyToMessageId = msg.messageId;
+    if (this.plugins) {
+      const target = await this.plugins.runReplyTargetHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId,
+          replyInThread
+        }),
+        sourceChatType,
+        effectiveChatType: msg.chatType,
+        isTopLevelGroupMention,
+        replyInThread,
+        replyToMessageId
+      });
+      replyInThread = target.replyInThread;
+      replyToMessageId = target.replyToMessageId ?? replyToMessageId;
+    }
     const directText = msg.cleanText.trim();
     this.logs.info(
       "pipeline",
@@ -138847,7 +138881,9 @@ var MessagePipeline = class {
         chatType: msg.chatType,
         threadId: msg.threadId,
         senderOpenId: msg.senderOpenId,
-        messageId: msg.messageId
+        messageId: msg.messageId,
+        replyToMessageId,
+        replyInThread
       });
       const msgOutcome = await this.plugins.runMessageHooks({
         ...hookBase,
@@ -138881,7 +138917,7 @@ var MessagePipeline = class {
     if (existingSession?.paused && msg.messageType !== "audio") {
       await sendTextReply(client, {
         chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
+        replyToMessageId,
         replyInThread,
         text: "\u23F8\uFE0F \u5F53\u524D\u4F1A\u8BDD\u5DF2\u6682\u505C\uFF0C\u53D1\u9001 /start \u5373\u53EF\u6062\u590D\u5BF9\u8BDD\u3002"
       });
@@ -138903,7 +138939,7 @@ var MessagePipeline = class {
     if (existingSession?.paused) {
       await sendTextReply(client, {
         chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
+        replyToMessageId,
         replyInThread,
         text: "\u23F8\uFE0F \u5F53\u524D\u4F1A\u8BDD\u5DF2\u6682\u505C\uFF0C\u53D1\u9001 /start \u5373\u53EF\u6062\u590D\u5BF9\u8BDD\u3002"
       });
@@ -138939,7 +138975,7 @@ ${enriched.warnings.join("\n")}` : "";
       }
       await sendTextReply(client, {
         chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
+        replyToMessageId,
         replyInThread,
         text: `${hint}${warnHint}`
       });
@@ -138956,7 +138992,9 @@ ${enriched.warnings.join("\n")}` : "";
           chatType: msg.chatType,
           threadId: msg.threadId,
           senderOpenId: msg.senderOpenId,
-          messageId: msg.messageId
+          messageId: msg.messageId,
+          replyToMessageId,
+          replyInThread
         }),
         prompt: promptText
       });
@@ -138982,7 +139020,9 @@ ${enriched.warnings.join("\n")}` : "";
       chatId: msg.chatId,
       chatType: msg.chatType,
       threadId: msg.threadId,
-      replyToMessageId: msg.messageId,
+      replyToMessageId,
+      replyInThread,
+      isTopLevelGroupMention,
       senderOpenId: msg.senderOpenId,
       sessionKey,
       prompt: promptText,
@@ -138996,7 +139036,7 @@ ${enriched.warnings.join("\n")}` : "";
   }
   async dispatchPrompt(params) {
     const { bot, client, sessionKey } = params;
-    const replyInThread = params.chatType === "topic";
+    const replyInThread = params.replyInThread ?? params.chatType === "topic";
     const session = this.sessions.get(bot.id, sessionKey);
     const agentId = session?.agentIdOverride ?? bot.agentId ?? "";
     const effectiveModel = session?.modelOverride ?? (bot.model.trim() || void 0);
@@ -139055,6 +139095,8 @@ ${enriched.warnings.join("\n")}` : "";
         chatType: params.chatType,
         threadId: params.threadId,
         replyToMessageId: params.replyToMessageId,
+        replyInThread,
+        isTopLevelGroupMention: params.isTopLevelGroupMention === true,
         senderOpenId: params.senderOpenId,
         sessionKey,
         agentId: resolvedAgentHint,
@@ -139081,6 +139123,7 @@ ${enriched.warnings.join("\n")}` : "";
       chatType: params.chatType,
       threadId: params.threadId,
       replyToMessageId: params.replyToMessageId,
+      replyInThread,
       senderOpenId: params.senderOpenId,
       sessionKey,
       agentId: resolvedAgentHint,
@@ -139339,6 +139382,36 @@ ${enriched.warnings.join("\n")}` : "";
     const token = randomUUID5();
     const taskId = randomUUID5();
     const preview = params.prompt.length > 160 ? `${params.prompt.slice(0, 160)}\u2026` : params.prompt;
+    const replyInThread = params.replyInThread ?? params.chatType === "topic";
+    const confirm = this.plugins ? await this.plugins.runBeforeConfirmHooks({
+      ...this.makePluginHookBase({
+        bot: params.bot,
+        client: params.client,
+        stats: this.botStore.getStats(params.bot.id),
+        sessionKey: params.sessionKey,
+        chatId: params.chatId,
+        chatType: params.chatType,
+        threadId: params.threadId,
+        senderOpenId: params.senderOpenId,
+        messageId: params.replyToMessageId,
+        replyToMessageId: params.replyToMessageId,
+        replyInThread
+      }),
+      agentName: params.agentName,
+      ...params.workspaceName !== void 0 ? { workspaceName: params.workspaceName } : {},
+      ...params.workspaceId !== void 0 ? { workspaceId: params.workspaceId } : {},
+      cwd: params.cwd,
+      promptPreview: preview,
+      ...params.model !== void 0 ? { model: params.model } : {},
+      replyInThread,
+      isTopLevelGroupMention: params.isTopLevelGroupMention === true
+    }) : {
+      agentName: params.agentName,
+      ...params.workspaceName !== void 0 ? { workspaceName: params.workspaceName } : {},
+      ...params.workspaceId !== void 0 ? { workspaceId: params.workspaceId } : {},
+      cwd: params.cwd,
+      showWorkspace: true
+    };
     const pending = {
       token,
       botId: params.bot.id,
@@ -139346,6 +139419,8 @@ ${enriched.warnings.join("\n")}` : "";
       chatType: params.chatType,
       threadId: params.threadId,
       replyToMessageId: params.replyToMessageId,
+      replyInThread,
+      showWorkspace: confirm.showWorkspace,
       senderOpenId: params.senderOpenId,
       sessionKey: params.sessionKey,
       agentId: params.agentId,
@@ -139377,19 +139452,20 @@ ${enriched.warnings.join("\n")}` : "";
       createdAt: pending.createdAt,
       promptPreview: `[Confirm] ${params.prompt.length} chars`
     });
-    const cardJson = buildConfirmCard({
-      agentName: params.agentName,
+    const cardJson = confirm.card ? JSON.stringify(confirm.card) : buildConfirmCard({
+      agentName: confirm.agentName,
       model: params.model,
-      workspaceName: params.workspaceName,
-      cwd: params.cwd,
+      workspaceName: confirm.workspaceName,
+      cwd: confirm.cwd,
       promptPreview: preview,
       token,
-      botId: params.bot.id
+      botId: params.bot.id,
+      showWorkspace: confirm.showWorkspace
     });
     await sendCardReply(params.client, {
       chatId: params.chatId,
       replyToMessageId: params.replyToMessageId,
-      replyInThread: params.chatType === "topic",
+      replyInThread,
       cardJson
     });
   }
@@ -139582,6 +139658,7 @@ ${enriched.warnings.join("\n")}` : "";
           promptPreview: preview,
           token: payload.token,
           botId: bot.id,
+          showWorkspace: pending.showWorkspace,
           resolved: "rejected"
         })
       );
@@ -139597,6 +139674,7 @@ ${enriched.warnings.join("\n")}` : "";
       chatType: pending.chatType,
       threadId: pending.threadId,
       replyToMessageId: pending.replyToMessageId,
+      replyInThread: pending.replyInThread,
       senderOpenId: pending.senderOpenId,
       sessionKey: pending.sessionKey,
       agentId: pending.agentId,
@@ -139624,6 +139702,7 @@ ${enriched.warnings.join("\n")}` : "";
         promptPreview: preview,
         token: payload.token,
         botId: bot.id,
+        showWorkspace: pending.showWorkspace,
         resolved: "approved"
       })
     );
@@ -139643,7 +139722,7 @@ ${enriched.warnings.join("\n")}` : "";
   async executeAgentTask(params) {
     const adapter = this.agents.getAdapter(params.agentId);
     if (!adapter) return;
-    const replyInThread = params.chatType === "topic";
+    const replyInThread = params.replyInThread ?? params.chatType === "topic";
     const chatKey = `${params.bot.id}::${params.sessionKey}`;
     if (this.runningChats.has(chatKey)) {
       await sendTextReply(params.client, {
@@ -140002,7 +140081,11 @@ ${footer}`;
       try {
         this.orca.panels.post("bridge.botRuntime", {
           id: params.bot.id,
-          runtime: this.botManager.getRuntime(params.bot.id),
+          runtime: this.botManager?.getRuntime(params.bot.id) ?? {
+            state: "stopped",
+            reconnectAttempt: 0,
+            activeTasks: 0
+          },
           stats
         });
       } catch {
@@ -140095,6 +140178,8 @@ function detectHooks(plugin) {
   if (typeof plugin.onMessage === "function") hooks.push("onMessage");
   if (typeof plugin.onCommand === "function") hooks.push("onCommand");
   if (typeof plugin.beforePrompt === "function") hooks.push("beforePrompt");
+  if (typeof plugin.beforeConfirm === "function") hooks.push("beforeConfirm");
+  if (typeof plugin.resolveReplyTarget === "function") hooks.push("resolveReplyTarget");
   if (typeof plugin.afterReply === "function") hooks.push("afterReply");
   if (typeof plugin.afterSend === "function") hooks.push("afterSend");
   if (typeof plugin.onCardAction === "function") hooks.push("onCardAction");
@@ -140123,6 +140208,8 @@ function validateLoadedPlugin(mod, sourcePath) {
     author: typeof meta.author === "string" && meta.author ? meta.author : "Community",
     description: typeof meta.description === "string" ? meta.description : "",
     descriptionEn: meta.descriptionEn,
+    ...typeof meta.docs === "string" ? { docs: meta.docs } : {},
+    ...typeof meta.docsEn === "string" ? { docsEn: meta.docsEn } : {},
     ...meta.i18n && typeof meta.i18n === "object" ? { i18n: meta.i18n } : {},
     category: meta.category ?? "command",
     builtin: false,
@@ -140430,6 +140517,74 @@ ${prompt}`;
     }
     return { aborted: false, prompt };
   }
+  async runBeforeConfirmHooks(params) {
+    let agentName = params.agentName;
+    let workspaceName = params.workspaceName;
+    let workspaceId = params.workspaceId;
+    let cwd = params.cwd;
+    let showWorkspace = true;
+    let card;
+    for (const plugin of this.plugins) {
+      if (!plugin.beforeConfirm || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const base = this.makeBaseCtx(plugin, params);
+      try {
+        const res = await plugin.beforeConfirm({
+          ...base,
+          agentName,
+          ...workspaceName !== void 0 ? { workspaceName } : {},
+          ...workspaceId !== void 0 ? { workspaceId } : {},
+          cwd,
+          promptPreview: params.promptPreview,
+          ...params.model !== void 0 ? { model: params.model } : {},
+          replyInThread: params.replyInThread,
+          isTopLevelGroupMention: params.isTopLevelGroupMention
+        });
+        if (!res) continue;
+        if (res.agentName !== void 0) agentName = res.agentName;
+        if (res.workspaceName !== void 0) workspaceName = res.workspaceName;
+        if (res.cwd !== void 0) cwd = res.cwd;
+        if (typeof res.showWorkspace === "boolean") showWorkspace = res.showWorkspace;
+        if (res.card) card = res.card;
+      } catch (err) {
+        base.log("warn", `beforeConfirm failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return {
+      agentName,
+      ...workspaceName !== void 0 ? { workspaceName } : {},
+      ...workspaceId !== void 0 ? { workspaceId } : {},
+      cwd,
+      showWorkspace,
+      ...card ? { card } : {}
+    };
+  }
+  async runReplyTargetHooks(params) {
+    let replyInThread = params.replyInThread;
+    let replyToMessageId = params.replyToMessageId;
+    for (const plugin of this.plugins) {
+      if (!plugin.resolveReplyTarget || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const base = this.makeBaseCtx(plugin, params);
+      try {
+        const res = await plugin.resolveReplyTarget({
+          ...base,
+          sourceChatType: params.sourceChatType,
+          effectiveChatType: params.effectiveChatType,
+          isTopLevelGroupMention: params.isTopLevelGroupMention,
+          replyInThread,
+          ...replyToMessageId !== void 0 ? { replyToMessageId } : {}
+        });
+        if (!res) continue;
+        if (typeof res.replyInThread === "boolean") replyInThread = res.replyInThread;
+        if (res.replyToMessageId !== void 0) replyToMessageId = res.replyToMessageId;
+      } catch (err) {
+        base.log("warn", `resolveReplyTarget failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return {
+      replyInThread,
+      ...replyToMessageId !== void 0 ? { replyToMessageId } : {}
+    };
+  }
   async runAfterReplyHooks(params) {
     let replyText = params.replyText;
     let suppressed = false;
@@ -140515,72 +140670,122 @@ ${prompt}`;
   }
 };
 
-// src/worker/plugins/builtins/replyRedactor.ts
-var BUILTIN_PATTERNS = [
-  { name: "sk-key", regex: /\b(sk-[a-zA-Z0-9_-]{16,})\b/g, mask: "[REDACTED_API_KEY]" },
-  { name: "github-pat", regex: /\b(gh[pousr]_[a-zA-Z0-9]{20,})\b/g, mask: "[REDACTED_GH_TOKEN]" },
-  { name: "bearer", regex: /(Bearer\s+)[a-zA-Z0-9._-]{20,}/gi, mask: "$1[REDACTED_TOKEN]" },
-  {
-    name: "private-key",
-    regex: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-    mask: "[REDACTED_PRIVATE_KEY]"
-  }
-];
-var replyRedactorPlugin = {
+// src/worker/plugins/builtins/approvalCardPrivacy.ts
+var DOC = `### \u5BA1\u6279\u5361\u9690\u79C1
+
+\u542F\u7528\u540E\uFF0C\u786E\u8BA4\u5361\u7B2C\u4E00\u884C\u7684 **Agent \u540D\u79F0** \u4ECD\u4F1A\u663E\u793A\uFF0C\u4F46\u672C\u5730\u5DE5\u4F5C\u76EE\u5F55\u3001\u5DE5\u4F5C\u533A\u8DEF\u5F84\u548C\u6A21\u578B\u4F1A\u88AB\u9690\u85CF\u3002
+
+- **\u663E\u793A\u5DE5\u4F5C\u76EE\u5F55** \u6253\u5F00\uFF1A\u4FDD\u6301\u539F\u6709 \`Agent \xB7 \u8DEF\u5F84 \xB7 \u6A21\u578B\` \u6837\u5F0F\u3002
+- **\u663E\u793A\u5DE5\u4F5C\u76EE\u5F55** \u5173\u95ED\uFF1A\u53EA\u663E\u793A \`Agent\`\uFF0C\u9002\u5408\u7FA4\u804A\u3001\u8F6C\u53D1\u6216\u622A\u56FE\u573A\u666F\u3002
+- \u8BE5\u8BBE\u7F6E\u540C\u65F6\u4F5C\u7528\u4E8E\u5F85\u5BA1\u6279\u5361\u7247\uFF0C\u4EE5\u53CA\u6279\u51C6/\u53D6\u6D88\u540E\u7684\u5361\u7247\u3002
+- \u4EFB\u52A1\u672C\u8EAB\u7684\u5DE5\u4F5C\u76EE\u5F55\u4E0D\u4F1A\u6539\u53D8\uFF0CAgent \u4ECD\u5728\u539F\u6765\u7684\u5DE5\u4F5C\u533A\u6267\u884C\u3002
+
+\u63D2\u4EF6\u53EA\u6539\u786E\u8BA4\u5361\u7684\u5C55\u793A\uFF0C\u4E0D\u6539\u53D8\u5BA1\u6279\u6743\u9650\u3001\u4EFB\u52A1\u5185\u5BB9\u6216\u6267\u884C\u8DEF\u5F84\u3002`;
+var DOC_EN = `### Approval Card Privacy
+
+When enabled, the confirmation card still shows the **agent name**, but hides the local working directory, workspace path and model.
+
+- **Show working directory** on: keep the original \`Agent \xB7 path \xB7 model\` line.
+- **Show working directory** off: show only \`Agent\`, suitable for group chats, forwards and screenshots.
+- The setting applies to the pending card and the approved/rejected card.
+- The task still runs in the same working directory; only the card presentation changes.
+
+The plugin does not change approval permissions, task content or the execution path.`;
+var approvalCardPrivacyPlugin = {
   meta: {
-    id: "reply-redactor",
-    name: "\u56DE\u590D\u654F\u611F\u4FE1\u606F\u8131\u654F",
-    nameEn: "Reply Secret Redactor",
+    id: "approval-card-privacy",
+    name: "\u5BA1\u6279\u5361\u9690\u85CF\u5DE5\u4F5C\u76EE\u5F55",
+    nameEn: "Approval Card Privacy",
     version: "1.0.0",
     author: "Feishu Agent Bridge",
-    description: "\u5728 Agent \u56DE\u590D\u53D1\u5F80\u98DE\u4E66\u524D\uFF08afterReply\uFF09\uFF0C\u81EA\u52A8\u6253\u7801 API Key\u3001GitHub Token\u3001\u79C1\u94A5\u7247\u6BB5\u4EE5\u53CA\u81EA\u5B9A\u4E49\u654F\u611F\u8BCD\uFF0C\u9002\u5408\u7FA4\u804A\u9632\u6CC4\u6F0F\u3002",
-    descriptionEn: "Automatically masks API keys, GitHub tokens, private keys, and custom keywords in Agent replies (afterReply) before sending to Feishu.",
-    category: "postprocess",
+    description: "\u9690\u85CF\u5BA1\u6279\u5361\u4E2D\u7684\u672C\u5730\u5DE5\u4F5C\u76EE\u5F55\uFF0C\u53EA\u663E\u793A Agent \u540D\u79F0\uFF0C\u9002\u5408\u7FA4\u804A\u3001\u8F6C\u53D1\u548C\u622A\u56FE\u3002",
+    descriptionEn: "Hide local working directories from approval cards and show only the agent name.",
+    category: "presentation",
     builtin: true,
     defaultEnabled: false,
-    hooks: ["afterReply"],
+    hooks: ["beforeConfirm"],
+    docs: DOC,
+    docsEn: DOC_EN,
     configSchema: [
       {
-        key: "maskBuiltinSecrets",
-        label: "\u81EA\u52A8\u6253\u7801\u5E38\u89C1\u5BC6\u94A5\uFF08sk- / ghp_ / Bearer / Private Key\uFF09",
-        labelEn: "Mask common secrets (sk- / ghp_ / Bearer / Private Key)",
+        key: "showWorkingDirectory",
+        label: "\u5728\u5BA1\u6279\u5361\u4E2D\u663E\u793A\u5DE5\u4F5C\u76EE\u5F55",
+        labelEn: "Show working directory in approval cards",
         type: "boolean",
-        defaultValue: true
-      },
-      {
-        key: "customKeywords",
-        label: "\u81EA\u5B9A\u4E49\u8131\u654F\u8BCD\uFF08\u9017\u53F7\u6216\u6362\u884C\u5206\u9694\uFF09",
-        labelEn: "Custom redacted keywords (comma or newline separated)",
-        placeholder: "INTERNAL_SECRET, 10.0.0.1",
-        type: "tags",
-        defaultValue: []
+        defaultValue: false,
+        description: "\u5173\u95ED\u540E\u786E\u8BA4\u5361\u53EA\u663E\u793A Agent \u540D\u79F0\uFF0C\u4E0D\u663E\u793A\u672C\u5730\u8DEF\u5F84\u548C\u6A21\u578B\u3002",
+        descriptionEn: "When off, the confirmation card shows only the agent name."
       }
     ]
   },
-  afterReply(ctx) {
-    let text = ctx.replyText;
-    let changed = false;
-    if (ctx.config.maskBuiltinSecrets !== false) {
-      for (const p of BUILTIN_PATTERNS) {
-        const next = text.replace(p.regex, p.mask);
-        if (next !== text) {
-          text = next;
-          changed = true;
-        }
+  beforeConfirm(ctx) {
+    return { showWorkspace: ctx.config.showWorkingDirectory === true };
+  }
+};
+
+// src/worker/plugins/builtins/groupReplyPosition.ts
+var DOC2 = `### \u7FA4\u804A\u56DE\u590D\u4F4D\u7F6E
+
+\u63A7\u5236\u666E\u901A\u7FA4\u804A\u91CC **\u9876\u5C42 @ \u673A\u5668\u4EBA** \u65F6\uFF0C\u5BA1\u6279\u5361\u548C\u6700\u7EC8\u7ED3\u679C\u53D1\u5230\u54EA\u91CC\u3002
+
+- **\u5728\u8BDD\u9898\u4E2D\u56DE\u590D\uFF08\u9ED8\u8BA4\uFF09**\uFF1A\u5BA1\u6279\u5361\u548C\u7ED3\u679C\u5361\u8FDB\u5165\u539F\u6D88\u606F\u7684\u8BDD\u9898\uFF0C\u9002\u5408\u96C6\u4E2D\u8BA8\u8BBA\u3002
+- **\u76F4\u63A5\u5728\u7FA4\u91CC\u56DE\u590D**\uFF1A\u5BA1\u6279\u5361\u548C\u7ED3\u679C\u5361\u4F5C\u4E3A\u666E\u901A\u7FA4\u6D88\u606F\u53D1\u9001\uFF0C\u5E76\u5F15\u7528\u539F\u63D0\u95EE\uFF0C\u7FA4\u6210\u5458\u4E0D\u7528\u70B9\u5F00\u8BDD\u9898\u5C31\u80FD\u770B\u5230\u548C\u5BA1\u6279\u3002
+- **\u5DF2\u6709\u8BDD\u9898\u5185\u53D1\u8D77\u7684\u8BF7\u6C42**\uFF1A\u59CB\u7EC8\u7559\u5728\u8BE5\u8BDD\u9898\uFF0C\u4E0D\u53D7\u8FD9\u4E2A\u5F00\u5173\u5F71\u54CD\u3002
+- **\u79C1\u804A**\uFF1A\u4E0D\u9002\u7528\uFF0C\u4FDD\u6301\u539F\u6837\u3002
+
+\u8FD9\u4E2A\u63D2\u4EF6\u53EA\u6539\u53D8\u53D1\u9001\u4F4D\u7F6E\uFF0C\u4E0D\u6539\u53D8\u4F1A\u8BDD key\u3001\u6743\u9650\u6821\u9A8C\u6216\u4EFB\u52A1\u6267\u884C\u3002`;
+var DOC_EN2 = `### Group Reply Position
+
+Controls where the approval card and final result go for a **top-level group @mention**.
+
+- **Reply in thread (default)**: the approval card and result stay in the thread under the original message.
+- **Reply in the group**: they appear as normal group messages, quoting the original question, so members can see and approve without opening the thread.
+- **Requests started inside an existing thread**: always stay in that thread.
+- **Direct messages**: not affected.
+
+The plugin changes delivery placement only; session keys, permissions and task execution are unchanged.`;
+var groupReplyPositionPlugin = {
+  meta: {
+    id: "group-reply-position",
+    name: "\u7FA4\u804A\u56DE\u590D\u4F4D\u7F6E",
+    nameEn: "Group Reply Position",
+    version: "1.0.0",
+    author: "Feishu Agent Bridge",
+    description: "\u9009\u62E9\u666E\u901A\u7FA4\u804A\u9876\u5C42 @ \u673A\u5668\u4EBA\u65F6\uFF0C\u5BA1\u6279\u5361\u548C\u7ED3\u679C\u5361\u8FDB\u5165\u8BDD\u9898\u8FD8\u662F\u76F4\u63A5\u53D1\u5728\u7FA4\u91CC\u3002",
+    descriptionEn: "Choose whether approval and result cards go into a thread or directly into the group for top-level group mentions.",
+    category: "presentation",
+    builtin: true,
+    defaultEnabled: false,
+    hooks: ["resolveReplyTarget"],
+    docs: DOC2,
+    docsEn: DOC_EN2,
+    configSchema: [
+      {
+        key: "position",
+        label: "\u7FA4\u804A\u56DE\u590D\u4F4D\u7F6E",
+        labelEn: "Group reply position",
+        type: "radio",
+        defaultValue: "thread",
+        options: [
+          {
+            value: "thread",
+            label: "\u5728\u8BDD\u9898\u4E2D\u56DE\u590D\uFF08\u9ED8\u8BA4\uFF09",
+            labelEn: "Reply in thread (default)"
+          },
+          {
+            value: "group",
+            label: "\u76F4\u63A5\u5728\u7FA4\u91CC\u56DE\u590D",
+            labelEn: "Reply directly in the group"
+          }
+        ],
+        description: "\u4EC5\u5F71\u54CD\u666E\u901A\u7FA4\u804A\u9876\u5C42\u7684 @ \u6D88\u606F\uFF1B\u5DF2\u6709\u8BDD\u9898\u5185\u53D1\u8D77\u7684\u8BF7\u6C42\u59CB\u7EC8\u7559\u5728\u8BDD\u9898\u3002",
+        descriptionEn: "Only affects top-level group mentions; requests started inside a thread stay in that thread."
       }
-    }
-    const custom = Array.isArray(ctx.config.customKeywords) ? ctx.config.customKeywords.map(String).filter(Boolean) : [];
-    for (const kw of custom) {
-      if (text.includes(kw)) {
-        text = text.split(kw).join("[REDACTED]");
-        changed = true;
-      }
-    }
-    if (changed) {
-      ctx.log("info", "Redacted sensitive content before sending to Feishu");
-      return { replyText: text };
-    }
-    return void 0;
+    ]
+  },
+  resolveReplyTarget(ctx) {
+    if (!ctx.isTopLevelGroupMention) return void 0;
+    return { replyInThread: ctx.config.position !== "group" };
   }
 };
 
@@ -140666,189 +140871,12 @@ var slashCustomPlugin = {
   }
 };
 
-// src/worker/plugins/builtins/slashGit.ts
-async function runGit(exec, cwd, args) {
-  const res = await exec("git", args, { cwd, timeoutMs: 8e3 });
-  if (res.exitCode !== 0) {
-    throw new Error(res.stderr.trim() || `git exited with code ${res.exitCode}`);
-  }
-  return res.stdout.trim();
-}
-__name(runGit, "runGit");
-var slashGitPlugin = {
-  meta: {
-    id: "slash-git",
-    name: "Git \u5FEB\u6377\u547D\u4EE4",
-    nameEn: "Git Slash Commands",
-    version: "1.0.0",
-    author: "Feishu Agent Bridge",
-    description: "\u652F\u6301 /git [status|branch|log|diff] \u79D2\u67E5\u7ED1\u5B9A\u5DE5\u4F5C\u533A Git \u72B6\u6001\uFF1B\u5F53 /git \u540E\u9644\u5E26\u81EA\u7136\u8BED\u8A00\u95EE\u9898\u65F6\uFF0C\u53EF\u81EA\u52A8\u9644\u5E26 Git \u4E0A\u4E0B\u6587\u5E76\u653E\u884C\u7ED9 Agent \u5904\u7406\u3002",
-    descriptionEn: "Run read-only /git [status|branch|log|diff] directly in the bound workspace; optionally enrich natural-language /git queries with Git context and pass through to the Agent.",
-    category: "command",
-    builtin: true,
-    defaultEnabled: true,
-    commands: ["git"],
-    hooks: ["onCommand"],
-    configSchema: [
-      {
-        key: "logCount",
-        label: "\u6700\u8FD1\u63D0\u4EA4\u6761\u6570 (/git log)",
-        labelEn: "Recent commits (/git log)",
-        type: "number",
-        defaultValue: 8
-      },
-      {
-        key: "passNaturalLanguageToAgent",
-        label: "\u81EA\u7136\u8BED\u8A00\u653E\u884C\u7ED9 Agent\uFF08\u9644\u5E26 Git \u4E0A\u4E0B\u6587\uFF09",
-        labelEn: "Pass natural-language queries to Agent with Git context",
-        description: "\u4F8B\u5982\u53D1\u9001\u300C/git \u603B\u7ED3\u6700\u8FD1\u6539\u52A8\u300D\u65F6\uFF0C\u4E0D\u62E6\u622A\uFF0C\u81EA\u52A8\u6CE8\u5165 git status \u4E0E\u6700\u8FD1\u63D0\u4EA4\u540E\u4EA4\u7ED9 Agent\u3002",
-        descriptionEn: 'When enabled, messages like "/git summarize recent changes" continue to the Agent with git status & log attached.',
-        type: "boolean",
-        defaultValue: true
-      }
-    ]
-  },
-  async onCommand(ctx) {
-    if (ctx.command !== "git") return { action: "pass" };
-    const cwd = ctx.bot.cwd?.trim();
-    if (!cwd) {
-      return {
-        action: "handled",
-        reply: "\u26A0\uFE0F \u5F53\u524D\u673A\u5668\u4EBA\u672A\u7ED1\u5B9A\u672C\u5730\u5DE5\u4F5C\u533A\u76EE\u5F55\uFF0C\u65E0\u6CD5\u6267\u884C /git\u3002\u8BF7\u5148\u5728\u300CAgent \u4E0E\u89E6\u53D1\u300D\u4E2D\u7ED1\u5B9A\u5DE5\u4F5C\u533A\u3002"
-      };
-    }
-    const sub = ctx.args.split(/\s+/)[0]?.toLowerCase() || "status";
-    const logCount = Math.min(30, Math.max(1, Number(ctx.config.logCount) || 8));
-    if (sub === "status" || sub === "st") {
-      try {
-        const out = await runGit(ctx.exec, cwd, ["status", "-sb"]);
-        return {
-          action: "handled",
-          reply: `\u{1F4E6} Git Status (${cwd})
-\`\`\`
-${out || "(clean)"}
-\`\`\``
-        };
-      } catch (err) {
-        return { action: "handled", reply: `\u274C git status \u5931\u8D25\uFF1A${err instanceof Error ? err.message : String(err)}` };
-      }
-    }
-    if (sub === "branch" || sub === "br") {
-      try {
-        const out = await runGit(ctx.exec, cwd, ["branch", "-a", "--no-color"]);
-        return {
-          action: "handled",
-          reply: `\u{1F33F} Git Branches
-\`\`\`
-${out || "(none)"}
-\`\`\``
-        };
-      } catch (err) {
-        return { action: "handled", reply: `\u274C git branch \u5931\u8D25\uFF1A${err instanceof Error ? err.message : String(err)}` };
-      }
-    }
-    if (sub === "log") {
-      try {
-        const out = await runGit(ctx.exec, cwd, ["log", `-n`, String(logCount), "--oneline", "--decorate=short"]);
-        return {
-          action: "handled",
-          reply: `\u{1F4DC} \u6700\u8FD1 ${logCount} \u6761\u63D0\u4EA4
-\`\`\`
-${out || "(no commits)"}
-\`\`\``
-        };
-      } catch (err) {
-        return { action: "handled", reply: `\u274C git log \u5931\u8D25\uFF1A${err instanceof Error ? err.message : String(err)}` };
-      }
-    }
-    if (sub === "diff") {
-      try {
-        const out = await runGit(ctx.exec, cwd, ["diff", "--stat"]);
-        return {
-          action: "handled",
-          reply: `\u{1F4DD} Git Diff Stat
-\`\`\`
-${out || "(no unstaged changes)"}
-\`\`\``
-        };
-      } catch (err) {
-        return { action: "handled", reply: `\u274C git diff \u5931\u8D25\uFF1A${err instanceof Error ? err.message : String(err)}` };
-      }
-    }
-    if (ctx.config.passNaturalLanguageToAgent !== false && ctx.args.length > 0) {
-      let extraContext = "";
-      try {
-        const [st, lg] = await Promise.all([
-          runGit(ctx.exec, cwd, ["status", "-sb"]).catch(() => ""),
-          runGit(ctx.exec, cwd, ["log", "-n", "5", "--oneline"]).catch(() => "")
-        ]);
-        extraContext = `[Git Context for ${cwd}]
-Status:
-${st || "(clean)"}
-
-Recent commits:
-${lg || "(none)"}`;
-      } catch {
-      }
-      return {
-        action: "continue",
-        modifiedText: ctx.args,
-        ...extraContext ? { extraContext } : {}
-      };
-    }
-    return {
-      action: "handled",
-      reply: "\u7528\u6CD5\uFF1A`/git status` | `/git branch` | `/git log` | `/git diff`"
-    };
-  }
-};
-
-// src/worker/plugins/builtins/slashUsage.ts
-var slashUsagePlugin = {
-  meta: {
-    id: "slash-usage",
-    name: "\u72B6\u6001\u4E0E\u7528\u91CF\u7EDF\u8BA1",
-    nameEn: "Bot Usage & Stats",
-    version: "1.0.0",
-    author: "Feishu Agent Bridge",
-    description: "\u53D1\u9001 /usage \u6216 /stats \u79D2\u67E5\u5F53\u524D\u673A\u5668\u4EBA\u7684\u8FDE\u63A5\u72B6\u6001\u3001\u4ECA\u65E5\u6D88\u606F\u6570\u3001\u4EFB\u52A1\u6210\u529F\u7387\u4E0E\u5E73\u5747\u8017\u65F6\uFF0C\u4E0D\u6D88\u8017 Agent \u8D44\u6E90\u3002",
-    descriptionEn: "Instantly reply to /usage or /stats with bot connection state, today message count, success rate, and average duration without invoking the Agent.",
-    category: "command",
-    builtin: true,
-    defaultEnabled: true,
-    commands: ["usage", "stats"],
-    hooks: ["onCommand"],
-    configSchema: []
-  },
-  onCommand(ctx) {
-    if (ctx.command !== "usage" && ctx.command !== "stats") {
-      return { action: "pass" };
-    }
-    const { stats, runtime, bot } = ctx;
-    const rate = stats.totalTasks === 0 ? "\u2014" : `${Math.round(stats.successTasks / stats.totalTasks * 100)}% (${stats.successTasks}/${stats.totalTasks})`;
-    const avgSec = stats.totalTasks === 0 ? "\u2014" : `${(stats.avgDurationMs / 1e3).toFixed(1)}s`;
-    const lines = [
-      `\u{1F4CA} ${bot.name} \u8FD0\u884C\u7EDF\u8BA1`,
-      `- \u8FDE\u63A5\u72B6\u6001\uFF1A${runtime.state}`,
-      `- \u4ECA\u65E5\u6D88\u606F\uFF1A${stats.todayMessages}`,
-      `- \u4EFB\u52A1\u6210\u529F\u7387\uFF1A${rate}`,
-      `- \u5E73\u5747\u8017\u65F6\uFF1A${avgSec}`,
-      `- \u8FDB\u884C\u4E2D\u4EFB\u52A1\uFF1A${runtime.activeTasks}`
-    ];
-    return {
-      action: "handled",
-      reply: lines.join("\n")
-    };
-  }
-};
-
 // src/worker/plugins/index.ts
 function createPluginManager(logs) {
   const manager = new PluginManager(logs);
-  manager.register(slashGitPlugin);
-  manager.register(slashUsagePlugin);
   manager.register(slashCustomPlugin);
-  manager.register(replyRedactorPlugin);
+  manager.register(approvalCardPrivacyPlugin);
+  manager.register(groupReplyPositionPlugin);
   return manager;
 }
 __name(createPluginManager, "createPluginManager");

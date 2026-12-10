@@ -56,11 +56,27 @@ export interface AfterReplyOutcome {
   suppressed: boolean
 }
 
+export interface ConfirmHookOutcome {
+  agentName: string
+  workspaceName?: string
+  workspaceId?: string
+  cwd: string
+  showWorkspace: boolean
+  card?: Record<string, unknown>
+}
+
+export interface ReplyTargetOutcome {
+  replyInThread: boolean
+  replyToMessageId?: string
+}
+
 function detectHooks(plugin: BridgePlugin): BridgePluginHookName[] {
   const hooks: BridgePluginHookName[] = []
   if (typeof plugin.onMessage === 'function') hooks.push('onMessage')
   if (typeof plugin.onCommand === 'function') hooks.push('onCommand')
   if (typeof plugin.beforePrompt === 'function') hooks.push('beforePrompt')
+  if (typeof plugin.beforeConfirm === 'function') hooks.push('beforeConfirm')
+  if (typeof plugin.resolveReplyTarget === 'function') hooks.push('resolveReplyTarget')
   if (typeof plugin.afterReply === 'function') hooks.push('afterReply')
   if (typeof plugin.afterSend === 'function') hooks.push('afterSend')
   if (typeof plugin.onCardAction === 'function') hooks.push('onCardAction')
@@ -89,6 +105,8 @@ function validateLoadedPlugin(mod: unknown, sourcePath: string): BridgePlugin {
     author: typeof meta.author === 'string' && meta.author ? meta.author : 'Community',
     description: typeof meta.description === 'string' ? meta.description : '',
     descriptionEn: meta.descriptionEn,
+    ...(typeof meta.docs === 'string' ? { docs: meta.docs } : {}),
+    ...(typeof meta.docsEn === 'string' ? { docsEn: meta.docsEn } : {}),
     ...(meta.i18n && typeof meta.i18n === 'object' ? { i18n: meta.i18n } : {}),
     category: meta.category ?? 'command',
     builtin: false,
@@ -429,6 +447,99 @@ export class PluginManager {
       }
     }
     return { aborted: false, prompt }
+  }
+
+  async runBeforeConfirmHooks(
+    params: HookBaseParams & {
+      agentName: string
+      workspaceName?: string
+      workspaceId?: string
+      cwd: string
+      promptPreview: string
+      model?: string
+      replyInThread: boolean
+      isTopLevelGroupMention: boolean
+    }
+  ): Promise<ConfirmHookOutcome> {
+    let agentName = params.agentName
+    let workspaceName = params.workspaceName
+    let workspaceId = params.workspaceId
+    let cwd = params.cwd
+    let showWorkspace = true
+    let card: Record<string, unknown> | undefined
+
+    for (const plugin of this.plugins) {
+      if (!plugin.beforeConfirm || !this.isEnabledForBot(params.bot, plugin)) continue
+      const base = this.makeBaseCtx(plugin, params)
+      try {
+        const res = await plugin.beforeConfirm({
+          ...base,
+          agentName,
+          ...(workspaceName !== undefined ? { workspaceName } : {}),
+          ...(workspaceId !== undefined ? { workspaceId } : {}),
+          cwd,
+          promptPreview: params.promptPreview,
+          ...(params.model !== undefined ? { model: params.model } : {}),
+          replyInThread: params.replyInThread,
+          isTopLevelGroupMention: params.isTopLevelGroupMention
+        })
+        if (!res) continue
+        if (res.agentName !== undefined) agentName = res.agentName
+        if (res.workspaceName !== undefined) workspaceName = res.workspaceName
+        if (res.cwd !== undefined) cwd = res.cwd
+        if (typeof res.showWorkspace === 'boolean') showWorkspace = res.showWorkspace
+        if (res.card) card = res.card
+      } catch (err) {
+        base.log('warn', `beforeConfirm failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    return {
+      agentName,
+      ...(workspaceName !== undefined ? { workspaceName } : {}),
+      ...(workspaceId !== undefined ? { workspaceId } : {}),
+      cwd,
+      showWorkspace,
+      ...(card ? { card } : {})
+    }
+  }
+
+  async runReplyTargetHooks(
+    params: HookBaseParams & {
+      sourceChatType: FeishuChatType
+      effectiveChatType: FeishuChatType
+      isTopLevelGroupMention: boolean
+      replyInThread: boolean
+      replyToMessageId?: string
+    }
+  ): Promise<ReplyTargetOutcome> {
+    let replyInThread = params.replyInThread
+    let replyToMessageId = params.replyToMessageId
+
+    for (const plugin of this.plugins) {
+      if (!plugin.resolveReplyTarget || !this.isEnabledForBot(params.bot, plugin)) continue
+      const base = this.makeBaseCtx(plugin, params)
+      try {
+        const res = await plugin.resolveReplyTarget({
+          ...base,
+          sourceChatType: params.sourceChatType,
+          effectiveChatType: params.effectiveChatType,
+          isTopLevelGroupMention: params.isTopLevelGroupMention,
+          replyInThread,
+          ...(replyToMessageId !== undefined ? { replyToMessageId } : {})
+        })
+        if (!res) continue
+        if (typeof res.replyInThread === 'boolean') replyInThread = res.replyInThread
+        if (res.replyToMessageId !== undefined) replyToMessageId = res.replyToMessageId
+      } catch (err) {
+        base.log('warn', `resolveReplyTarget failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    return {
+      replyInThread,
+      ...(replyToMessageId !== undefined ? { replyToMessageId } : {})
+    }
   }
 
   async runAfterReplyHooks(

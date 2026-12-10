@@ -343,13 +343,18 @@ export function buildConfirmCard(params: {
   promptPreview: string
   token: string
   botId: string
+  /** false hides the workspace path and model, leaving only the agent name. */
+  showWorkspace?: boolean
   resolved?: 'approved' | 'rejected' | 'expired'
 }): string {
   // Keep this card deliberately small: one metadata line, a divider, the task,
   // and two buttons. No header, fields, or explanatory note.
   const location = params.cwd || params.workspaceName || '(default)'
-  const meta = [`**${params.agentName || 'Agent'}**`, `\`${location}\``]
-  if (params.model?.trim()) meta.push(`\`${params.model.trim()}\``)
+  const meta = [`**${params.agentName || 'Agent'}**`]
+  if (params.showWorkspace !== false) {
+    meta.push(`\`${location}\``)
+    if (params.model?.trim()) meta.push(`\`${params.model.trim()}\``)
+  }
 
   const elements: Record<string, unknown>[] = [
     { tag: 'markdown', content: meta.join('  ·  ') },

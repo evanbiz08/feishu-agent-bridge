@@ -4,7 +4,7 @@
   "execution": "trusted-worker",
   "id": "feishu-agent-bridge",
   "name": "Feishu Agent Bridge",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "在飞书 / Lark 里直接遥控本机与远程 SSH 的 Coding Agent！无需公网服务器，扫码一键创建机器人，支持流式卡片回复、安全确认、话题隔离与可插拔扩展。入口：主标签栏「+」→ Feishu Agent Bridge，或右上角机器人图标。",
   "icon": "assets/icon.png",
   "cover": {

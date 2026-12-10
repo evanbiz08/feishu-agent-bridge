@@ -4,16 +4,12 @@ export const PLUGIN_STARTER_TEMPLATE = `export default {
     name: '自定义示例插件',
     version: '1.0.0',
     author: 'Community',
-    description: '演示斜杠命令拦截、消息增强、卡片发送与持久化存储。',
+    description: '演示安全的斜杠命令拦截、消息增强与持久化存储。',
+    docs: '启用后发送 /hello 名字。关闭“交给 Agent”时直接回复；开启时继续交给 Agent。',
     category: 'command',
-    defaultEnabled: true,
+    defaultEnabled: false,
     commands: ['hello'],
     configSchema: [
-      {
-        key: 'tip',
-        label: '说明：插件支持来消息、回复消息、卡片点击与报错全链路钩子。',
-        type: 'notice'
-      },
       {
         key: 'greeting',
         label: '打招呼前缀',
@@ -21,29 +17,38 @@ export const PLUGIN_STARTER_TEMPLATE = `export default {
         defaultValue: '你好'
       },
       {
-        key: 'intercept',
-        label: '直接回复并拦截（不交给 Agent）',
+        key: 'continueToAgent',
+        label: '交给 Agent 继续处理',
         type: 'boolean',
-        defaultValue: true
+        defaultValue: false
       }
     ]
   },
 
   async onCommand(ctx) {
     if (ctx.command !== 'hello') return { action: 'pass' }
-    const count = ((await ctx.storage.get('count')) || 0) + 1
-    await ctx.storage.set('count', count)
 
-    const prefix = String(ctx.config.greeting || '你好')
-    if (ctx.config.intercept) {
-      await ctx.sendMarkdownCard('👋 Hello Plugin', \`**\${prefix}，\${ctx.args || '世界'}！**\\n\\n累计触发次数：\${count}\`)
-      return { action: 'handled' }
+    const prefix =
+      typeof ctx.config.greeting === 'string' && ctx.config.greeting.trim()
+        ? ctx.config.greeting.trim()
+        : '你好'
+    const target = ctx.args.trim() || '世界'
+    const storageKey = ctx.bot.id + ':count'
+    const oldCount = await ctx.storage.get(storageKey)
+    const count = typeof oldCount === 'number' && Number.isFinite(oldCount) ? oldCount + 1 : 1
+    await ctx.storage.set(storageKey, count)
+
+    if (ctx.config.continueToAgent === true) {
+      return {
+        action: 'continue',
+        reply: '已触发 /hello，正在交给 Agent 处理…',
+        modifiedText: '请用自然、简短的语气对 ' + target + ' 说：' + prefix
+      }
     }
+
     return {
-      action: 'continue',
-      reply: '已触发 /hello，正在交给 Agent 处理…',
-      modifiedText: ctx.args || '请打个招呼',
-      extraContext: \`[插件上下文] 用户偏好前缀：\${prefix}（第 \${count} 次调用）\`
+      action: 'handled',
+      reply: prefix + '，' + target + '！这是当前 Bot 的第 ' + count + ' 次问候。'
     }
   }
 }
@@ -55,166 +60,464 @@ export const PLUGIN_STARTER_TEMPLATE_EN = `export default {
     name: 'My Custom Plugin',
     version: '1.0.0',
     author: 'Community',
-    description: 'Demonstrates slash command interception, Markdown cards, and storage.',
+    description: 'Demonstrates safe slash-command interception, prompt enhancement, and storage.',
+    docs: 'Enable the plugin, then send /hello Name. It can reply directly or continue to the Agent.',
     category: 'command',
-    defaultEnabled: true,
+    defaultEnabled: false,
     commands: ['hello'],
     i18n: {
       zh: {
         name: '自定义示例插件',
-        description: '演示斜杠命令拦截、Markdown 卡片与持久化存储。',
+        description: '演示安全的斜杠命令拦截、消息增强与持久化存储。',
         fields: {
           greeting: { label: '打招呼前缀' },
-          intercept: { label: '直接回复并拦截（不交给 Agent）' }
+          continueToAgent: { label: '交给 Agent 继续处理' }
         }
       }
     },
     configSchema: [
       {
         key: 'greeting',
-        label: 'Greeting Prefix',
+        label: 'Greeting prefix',
         type: 'string',
         defaultValue: 'Hello'
       },
       {
-        key: 'intercept',
-        label: 'Reply & intercept (skip Agent)',
+        key: 'continueToAgent',
+        label: 'Continue to Agent',
         type: 'boolean',
-        defaultValue: true
+        defaultValue: false
       }
     ]
   },
 
   async onCommand(ctx) {
     if (ctx.command !== 'hello') return { action: 'pass' }
-    const count = ((await ctx.storage.get('count')) || 0) + 1
-    await ctx.storage.set('count', count)
 
-    const prefix = String(ctx.config.greeting || 'Hello')
-    if (ctx.config.intercept) {
-      await ctx.sendMarkdownCard('👋 Hello Plugin', \`**\${prefix}, \${ctx.args || 'World'}!**\\n\\nTotal calls: \${count}\`)
-      return { action: 'handled' }
+    const prefix =
+      typeof ctx.config.greeting === 'string' && ctx.config.greeting.trim()
+        ? ctx.config.greeting.trim()
+        : 'Hello'
+    const target = ctx.args.trim() || 'World'
+    const storageKey = ctx.bot.id + ':count'
+    const oldCount = await ctx.storage.get(storageKey)
+    const count = typeof oldCount === 'number' && Number.isFinite(oldCount) ? oldCount + 1 : 1
+    await ctx.storage.set(storageKey, count)
+
+    if (ctx.config.continueToAgent === true) {
+      return {
+        action: 'continue',
+        reply: 'Triggered /hello, forwarding to the Agent…',
+        modifiedText: 'Greet ' + target + ' naturally and briefly using: ' + prefix
+      }
     }
+
     return {
-      action: 'continue',
-      reply: 'Triggered /hello, forwarding to Agent…',
-      modifiedText: ctx.args || 'Say hello',
-      extraContext: \`[Plugin Context] Preferred greeting: \${prefix} (call #\${count})\`
+      action: 'handled',
+      reply: prefix + ', ' + target + '! This is call #' + count + ' for this Bot.'
     }
   }
 }
 `
 
+export const PLUGIN_API_DOC_MD = `# 插件开发接口文档
+
+外部插件是运行在 Worker 进程里的单文件 ESM 模块，安装目录为：
+
+\`\`\`text
+~/.feishu-agent-bridge/plugins/<name>.mjs
+\`\`\`
+
+> 插件没有沙箱，导入时顶层代码会立即执行，并拥有 Worker 的本机权限。只导入可信源码。\`password\` 仅掩码显示，不是加密密钥存储。
+
+## 一、官方内置插件
+
+当前只保留 3 个官方插件，均默认关闭且不能卸载：
+
+### 自定义斜杠命令（\`slash-custom\`）
+
+- \`/ping => pong\`：直接回复并拦截，不进入 Agent。
+- \`/review -> 请审查：{{args}}\`：替换参数后继续交给 Agent。
+- 适合固定回复和提示词快捷入口。
+
+### 审批卡隐藏工作目录（\`approval-card-privacy\`）
+
+- 默认隐藏审批卡里的工作区、路径和模型，只保留 Agent 名称。
+- 同时作用于待审批、已批准和已拒绝卡片。
+- 只改变展示，不改变真实执行目录、权限或任务参数。
+
+### 群聊回复位置（\`group-reply-position\`）
+
+- 控制普通群顶层 @ 时，在话题中回复还是直接发到群里。
+- 默认 \`thread\`；已有话题和私聊保持原样。
+- 只改变发送位置，不改变 session key 或 Agent 执行。
+
+## 二、让 AI 生成插件时的约束
+
+把本页提供给 AI，并明确要求：
+
+1. 生成单文件 \`.mjs\`，只导出 \`export default { meta, ...hooks }\`。
+2. 外部插件显式设置 \`defaultEnabled: false\`。
+3. 只实现真正需要的 Hook；不要写 \`meta.hooks\`，宿主会自动检测。
+4. \`commands\` 只是展示元数据；\`onCommand\` 必须判断 \`ctx.command\`，不匹配时返回 \`pass\`。
+5. 对配置、参数和 storage 数据做类型与空值检查。
+6. 不依赖 \`onEvent\` 或自定义卡片按钮回调，它们当前不可用。
+7. CLI 必须使用 \`ctx.exec(command, args, options)\`，禁止拼接 shell 命令。
+8. 不记录 token、密码、完整隐私消息或本机敏感路径。
+9. 说明使用的 Hook、拦截/放行行为、安全风险和人工验证步骤。
+10. 不虚构本页没有的 API。
+
+## 三、最小示例
+
+\`\`\`js
+export default {
+  meta: {
+    id: 'hello-command',
+    name: 'Hello 命令',
+    description: '响应 /hello。',
+    docs: '启用后发送 /hello 名字。',
+    category: 'command',
+    defaultEnabled: false,
+    commands: ['hello'],
+    configSchema: []
+  },
+  onCommand(ctx) {
+    if (ctx.command !== 'hello') return { action: 'pass' }
+    return { action: 'handled', reply: '你好，' + (ctx.args.trim() || '世界') + '！' }
+  }
+}
+\`\`\`
+
+## 四、meta 字段
+
+- \`id\`：必填；2–64 位，只能使用 \`[a-zA-Z0-9._-]\`。
+- \`name\`：必填；显示名称。
+- \`nameEn\`：英文名称。
+- \`version\`：默认 \`1.0.0\`。
+- \`author\`：默认 \`Community\`。
+- \`description\` / \`descriptionEn\`：中英文简介。
+- \`docs\` / \`docsEn\`：插件卡片中的 Markdown 说明。
+- \`i18n\`：多语言名称、简介和字段文案。
+- \`category\`：\`command\`、\`context\`、\`postprocess\`、\`event\`、\`presentation\`；默认 \`command\`。
+- \`defaultEnabled\`：宿主默认值为 \`true\`；外部插件应显式使用 \`false\`。
+- \`commands\`：仅展示，不自动注册命令。
+- \`configSchema\`：声明式配置表单，默认空数组。
+
+只有 \`id\` 和 \`name\` 是加载必填项。\`builtin\`、\`sourcePath\` 和 \`hooks\` 由宿主生成；手写 \`meta.hooks\` 会被忽略。
+
+\`id\` 必须唯一。重复 ID 会由后加载的插件替换先注册的插件，因此不要使用官方插件 ID，也不要让多个外部文件共用同一 ID。
+
+## 五、真实执行顺序
+
+\`\`\`text
+规则与白名单检查
+→ resolveReplyTarget
+→ 内置 /new、/stop、/start
+→ onMessage
+→ onCommand
+→ 多模态与历史消息处理
+→ beforePrompt
+→ Agent 调度
+→ beforeConfirm（仅需要审批时）
+→ Agent 执行
+→ afterReply
+→ 默认发送（未 suppress 时）
+→ afterSend
+→ onError（仅 Agent 失败时）
+\`\`\`
+
+官方插件先运行，外部插件按文件名升序运行。Hook 抛出的异常会被捕获并写日志，通常不会终止后续插件链。
+
+## 六、通用 ctx
+
+- \`locale\`：Worker 系统语言产生的 \`zh\` 或 \`en\`，不一定等于面板语言。
+- \`bot\` / \`stats\` / \`runtime\`：当前 Bot、统计和运行状态。
+- \`sessionKey\`：当前会话 key。
+- \`chatId\` / \`chatType\` / \`threadId?\`：会话和话题信息。
+- \`senderOpenId?\` / \`messageId\`：用户和来源消息信息。
+- \`config\`：schema 默认值与当前 Bot 保存值的浅合并。
+- \`reply(text)\`：按当前回复目标发送文本。
+- \`sendMarkdownCard(title, md, footer?)\`：发送标准 Markdown 卡片。
+- \`sendCard(card)\`：发送完整卡片 JSON；不代表自定义按钮回调可用。
+- \`sendMessage(chatId, text)\`：向指定 chat_id 主动发文本。
+- \`storage.get/set/delete\`：插件 ID 级 JSON 存储。
+- \`exec(command, args, options?)\`：无 shell 的 CLI 执行。
+- \`log(level, message)\`：写入插件日志。
+
+## 七、Hook 行为
+
+### \`resolveReplyTarget\`
+
+最早运行。字段：\`sourceChatType\`、\`effectiveChatType\`、\`isTopLevelGroupMention\`、\`replyInThread\`、\`replyToMessageId?\`。返回 \`{ replyInThread?, replyToMessageId? }\`。
+
+### \`onMessage\`
+
+字段：\`rawText\`、\`messageType\`、\`attachmentCount\`。此时附件正文尚未解析，只有数量。
+
+### \`onCommand\`
+
+字段：\`command\`、\`args\`、\`rawText\`。\`command\` 已转小写且不含斜杠。插件收不到内置 \`/new\`、\`/stop\`、\`/start\`。
+
+\`onMessage\` 与 \`onCommand\` 返回：
+
+- \`{ action: 'pass' }\`：不处理。
+- \`{ action: 'handled', reply?, card? }\`：回复后结束，不进入 Agent。
+- \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\`：修改文本或上下文后继续。
+
+### \`beforePrompt\`
+
+字段：\`prompt\`。返回 \`{ prompt?, extraContext?, abort?, reply?, card? }\`。使用 \`abort: true\` 时应同时给用户反馈，避免静默结束。
+
+### \`beforeConfirm\`
+
+只在需要审批时运行。字段包括 Agent、工作区、\`cwd\`、提示词预览、模型和回复位置。返回 \`{ agentName?, workspaceName?, cwd?, showWorkspace?, card? }\`。
+
+它只修改展示，不修改真实执行参数。自定义 \`card\` 必须保留批准/拒绝 action、token 和 botId，否则无法审批。
+
+### \`afterReply\`
+
+字段：\`prompt\`、\`replyText\`、\`ok\`、\`durationMs\`。返回 \`{ replyText?, suppress?, extraReply?, extraCard? }\`。一旦任意插件设置 \`suppress: true\`，后续插件不能恢复默认发送。
+
+### \`afterSend\`
+
+默认发送阶段后异步运行。即使已 suppress 也会运行，此时 \`sentMessageId\` 可能为空。
+
+### \`onError\`
+
+仅 Agent 返回失败时运行。插件自身异常不会触发它。
+
+### 当前不可依赖
+
+- \`onEvent\`：类型中保留，但没有运行时分发器。
+- \`onCardAction\`：只可能收到宿主已识别的非保留 action（目前主要是宿主生成的 \`followup\`）。任意自定义 action 会在进入插件前被拒绝；\`approve\`、\`reject\`、\`fab_*\` 由宿主直接处理。它不是通用自定义按钮 API。
+
+## 八、configSchema
+
+支持 \`boolean\`、\`string\`、\`password\`、\`number\`、\`select\`、\`radio\`、\`textarea\`、\`tags\`、\`kv\`、\`notice\`、\`divider\`。
+
+- 通用字段：\`key\`、\`label\`、\`labelEn\`、\`description\`、\`descriptionEn\`、\`placeholder\`、\`defaultValue\`。
+- 数字支持 \`min\` / \`max\`；选择项使用 \`options: [{ value, label, labelEn? }]\`。
+- \`tags\` 保存为字符串数组；\`kv\` 保存为字符串键值对象。
+- \`notice\` / \`divider\` 只展示，不保存值。
+- \`password\` 只掩码显示，不加密。
+
+## 九、存储与 CLI
+
+- storage 按插件 ID 隔离，但同一插件的所有 Bot 共用；需要隔离时使用 \`ctx.bot.id + ':key'\`。
+- 只存 JSON 值；\`get → set\` 不是原子操作，并发写入可能覆盖。
+- 卸载源码不会删除 plugin-data。
+- \`ctx.exec\` 不经过 shell，命令和参数必须分开传入。
+- 命令必须在 Worker PATH 中；默认超时 8000ms，范围 500–30000ms。
+- 返回 \`{ stdout, stderr, exitCode }\`；不要把未校验输入变成命令、cwd 或危险参数。
+
+## 十、安装与审查
+
+1. 导入 \`.mjs\` / \`.js\` 文件或粘贴源码。
+2. 检查名称、版本、Hook、命令和配置。
+3. 为目标 Bot 启用并保存。
+4. 验证插件关闭、配置缺失、pass、handled、continue 和失败路径。
+5. 在日志中查找 \`[plugin:<id>]\`。
+
+导入 AI 代码前确认：默认关闭、无混淆或远程下载执行、无敏感日志、输入有校验、CLI 无 shell 拼接、storage 隔离合理、不依赖未开放 Hook，并覆盖私聊、顶层群 @、已有话题和 Agent 失败等相关场景。
+`
+
 export const PLUGIN_API_DOC_MD_EN = `# Plugin SDK Documentation
 
-External plugins are single ESM files stored in:
-\`~/.feishu-agent-bridge/plugins/<name>.mjs\`
+External plugins are single-file ESM modules executed inside the Worker process. They are installed under:
 
-## 1. Inbound Hooks (Feishu -> Agent)
-- **onMessage(ctx)**: Runs on every accepted Feishu message (earliest entry)
-  - Extra fields: \`rawText\`, \`messageType\`, \`attachmentCount\`
-  - Return: \`{ action: 'handled', reply?, card? }\` | \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\` | \`{ action: 'pass' }\`
-- **onCommand(ctx)**: Runs on \`/cmd\` slash commands
-  - Extra fields: \`command\`, \`args\`, \`rawText\`; same return contract as \`onMessage\`
-- **beforePrompt(ctx)**: Runs right before dispatching to Orca Agent
-  - Extra fields: \`prompt\`
-  - Return: \`{ prompt?, extraContext?, abort?, reply?, card? }\`
+\`\`\`text
+~/.feishu-agent-bridge/plugins/<name>.mjs
+\`\`\`
 
-## 2. Outbound Hooks (Agent -> Feishu)
-- **afterReply(ctx)**: Runs after Agent finishes, before sending to Feishu (redaction / rewrite / custom card)
-  - Extra fields: \`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`
-  - Return: \`{ replyText?, suppress?, extraReply?, extraCard? }\`
-- **afterSend(ctx)**: Runs after the reply is delivered to Feishu (archival / metrics)
-  - Extra fields: \`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`, \`sentMessageId\`
+> Plugins are not sandboxed. Top-level module code runs immediately on import and has the Worker's local privileges. Install reviewed, trusted source only. A \`password\` field is UI masking, not encrypted secret storage.
 
-## 3. Interactive & Lifecycle Hooks
-- **onCardAction(ctx)**: Feishu interactive card button callback
-  - Fields: \`actionValue\`, \`operatorOpenId\`, \`openMessageId\`, \`storage\`, \`sendMessage\`
-  - Return: \`{ handled: true, toast?: 'Message' }\`
-- **onError(ctx)**: Runs when an Agent task fails (alerts / diagnostics)
+## 1. Official built-in plugins
 
-## 4. Context APIs (ctx)
-- \`ctx.locale\`: Active locale (\`'zh' | 'en'\`) for localized replies
-- \`await ctx.reply(text)\`: Reply with plain text
-- \`await ctx.sendMarkdownCard(title, md, footer?)\`: Send a Feishu Markdown card
-- \`await ctx.sendCard(cardJson)\`: Send a raw Feishu interactive card JSON
-- \`await ctx.sendMessage(chatId, text)\`: Send a message to any chat_id
-- \`await ctx.storage.get / set / delete\`: Scoped JSON key-value persistence
-- \`await ctx.exec(cmd, args, { cwd?, timeoutMs? })\`: Cross-platform CLI runner
-- \`ctx.log('info' | 'warn' | 'error', msg)\`: Write to the Logs tab
+Only three official plugins remain. All are disabled by default and cannot be uninstalled.
 
-## 5. UI Components (configSchema) & i18n
-- Types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`textarea\`, \`tags\`, \`kv\`, \`notice\`, \`divider\`
-- Multi-language: use \`meta.i18n[locale]\` (\`{ name, description, fields: { [key]: { label, description, placeholder } } }\`) or \`nameEn\` / \`labelEn\`.
+### Custom Slash Commands (\`slash-custom\`)
 
-## 6. Minimal Example
+- \`/ping => pong\`: reply directly and intercept before the Agent.
+- \`/review -> Review this: {{args}}\`: replace the arguments and continue to the Agent.
+- Intended for fixed replies and prompt shortcuts.
+
+### Approval Card Privacy (\`approval-card-privacy\`)
+
+- Hides workspace, local path, and model by default while keeping the Agent name.
+- Applies to pending, approved, and rejected cards.
+- Presentation only; execution directory, permissions, and task parameters do not change.
+
+### Group Reply Position (\`group-reply-position\`)
+
+- Selects thread or group delivery for a top-level group @mention.
+- Defaults to \`thread\`; existing topics and direct messages are unchanged.
+- Delivery placement only; session keys and Agent execution do not change.
+
+## 2. Instructions for AI-generated plugins
+
+Give this page to the AI and require it to:
+
+1. Produce one \`.mjs\` file exporting \`export default { meta, ...hooks }\`.
+2. Set \`defaultEnabled: false\` explicitly.
+3. Implement only required hooks. Do not declare \`meta.hooks\`; the host detects real functions.
+4. Treat \`commands\` as display metadata. \`onCommand\` must inspect \`ctx.command\` and return \`pass\` when unmatched.
+5. Type-check config, arguments, and stored values.
+6. Never depend on \`onEvent\` or custom card button callbacks; they are not currently usable.
+7. Use \`ctx.exec(command, args, options)\`; never concatenate shell commands.
+8. Never log tokens, passwords, complete private messages, or sensitive local paths.
+9. Explain hooks, interception behavior, risks, and manual verification.
+10. Do not invent APIs not documented here.
+
+## 3. Minimal example
+
 \`\`\`js
 export default {
-  meta: { id: 'demo', name: 'Demo', version: '1.0.0', hooks: ['onCommand'], configSchema: [] },
-  async onCommand(ctx) {
-    if (ctx.command !== 'hi') return { action: 'pass' }
-    await ctx.sendMarkdownCard('Hi', 'Args: ' + (ctx.args || 'none'))
-    return { action: 'handled' }
+  meta: {
+    id: 'hello-command',
+    name: 'Hello Command',
+    description: 'Handles /hello.',
+    docs: 'Enable it, then send /hello Name.',
+    category: 'command',
+    defaultEnabled: false,
+    commands: ['hello'],
+    configSchema: []
+  },
+  onCommand(ctx) {
+    if (ctx.command !== 'hello') return { action: 'pass' }
+    return { action: 'handled', reply: 'Hello, ' + (ctx.args.trim() || 'World') + '!' }
   }
 }
-\`\`\``
+\`\`\`
 
-export const PLUGIN_API_DOC_MD = `# 插件开发接口文档 (Plugin SDK)
+## 4. meta fields
 
-外部插件为单个 ESM 文件，存放于：
-\`~/.feishu-agent-bridge/plugins/<name>.mjs\`
+- \`id\`: required; 2–64 characters from \`[a-zA-Z0-9._-]\`.
+- \`name\`: required display name.
+- \`nameEn\`: optional English name.
+- \`version\`: defaults to \`1.0.0\`.
+- \`author\`: defaults to \`Community\`.
+- \`description\` / \`descriptionEn\`: localized summaries.
+- \`docs\` / \`docsEn\`: Markdown guide in the plugin card.
+- \`i18n\`: localized name, description, and field strings.
+- \`category\`: \`command\`, \`context\`, \`postprocess\`, \`event\`, or \`presentation\`; defaults to \`command\`.
+- \`defaultEnabled\`: host default is \`true\`; external plugins should explicitly use \`false\`.
+- \`commands\`: display metadata only; it does not register commands.
+- \`configSchema\`: declarative form fields; defaults to an empty array.
 
-## 一、来消息链路（Inbound）
-- **onMessage(ctx)**：收到任意通过规则的消息（最早入口）
-  - 额外字段：\`rawText\`, \`messageType\`, \`attachmentCount\`
-  - 返回：\`{ action: 'handled', reply?, card? }\` | \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\` | \`{ action: 'pass' }\`
-- **onCommand(ctx)**：收到 \`/cmd\` 斜杠命令时触发
-  - 额外字段：\`command\`, \`args\`, \`rawText\`，返回值同 \`onMessage\`
-- **beforePrompt(ctx)**：发给 Orca Agent 前触发
-  - 额外字段：\`prompt\`
-  - 返回：\`{ prompt?, extraContext?, abort?, reply?, card? }\`
+Only \`id\` and \`name\` are required for loading. \`builtin\`, \`sourcePath\`, and \`hooks\` are host-generated. A user-provided \`meta.hooks\` value is ignored.
 
-## 二、回复消息链路（Outbound）
-- **afterReply(ctx)**：Agent 完成后、回发飞书前触发（脱敏 / 改写 / 替代发送）
-  - 额外字段：\`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`
-  - 返回：\`{ replyText?, suppress?, extraReply?, extraCard? }\`
-- **afterSend(ctx)**：回复送达飞书后触发（归档 / 埋点）
-  - 额外字段：\`prompt\`, \`replyText\`, \`ok\`, \`durationMs\`, \`sentMessageId\`
+The \`id\` must be unique. A later plugin with the same ID replaces the earlier registration, so never reuse an official ID or share one ID across external files.
 
-## 三、交互与生命周期（Interactive & Lifecycle）
-- **onCardAction(ctx)**：飞书交互卡片按钮点击回调
-  - 字段：\`actionValue\`, \`operatorOpenId\`, \`openMessageId\`, \`storage\`, \`sendMessage\`
-  - 返回：\`{ handled: true, toast?: '提示文案' }\`
-- **onError(ctx)**：Agent 任务执行报错时触发（告警 / 诊断）
-  - 额外字段：\`prompt\`, \`error\`, \`durationMs\`
+## 5. Actual execution order
 
-## 四、上下文能力 API（ctx）
-- \`await ctx.reply(text)\`：回复文本到当前会话/话题
-- \`await ctx.sendMarkdownCard(title, md, footer?)\`：一键发标准飞书 Markdown 卡片
-- \`await ctx.sendCard(cardJson)\`：发送自定义飞书交互卡片
-- \`await ctx.sendMessage(chatId, text)\`：主动向任意群/私聊发消息
-- \`await ctx.storage.get / set / delete\`：插件专属 JSON 持久化存储
-- \`await ctx.exec(cmd, args, { cwd?, timeoutMs? })\`：跨平台执行本机命令（支持 Windows/macOS）
-- \`ctx.log('info' | 'warn' | 'error', msg)\`：写入日志面板
+\`\`\`text
+trigger / allow-list checks
+→ resolveReplyTarget
+→ built-in /new, /stop, /start
+→ onMessage
+→ onCommand
+→ multimodal and history enrichment
+→ beforePrompt
+→ Agent dispatch
+→ beforeConfirm (confirmation-required tasks only)
+→ Agent execution
+→ afterReply
+→ default delivery unless suppressed
+→ afterSend
+→ onError for failed Agent results
+\`\`\`
 
-## 五、面板内置 UI 组件（configSchema）
-- \`boolean\`：开关勾选行
-- \`string\` / \`password\`：单行文本 / 密码掩码输入
-- \`number\`：数字输入（支持 \`min\` / \`max\`）
-- \`select\`：下拉选择（\`options: [{ value, label }]\`）
-- \`textarea\`：多行文本 / 规则编辑器
-- \`tags\`：标签列表（存为 \`string[]\`）
-- \`kv\`：键值对映射（每行 \`key=value\`，存为 \`Record<string, string>\`）
-- \`notice\` / \`divider\`：只读提示条 / 分组标题
+Built-ins run first. External plugins then run in filename order. Hook exceptions are caught and logged and normally do not stop later plugins.
 
-## 六、最小示例
-\`\`\`js
-export default {
-  meta: { id: 'demo', name: '示例', version: '1.0.0', hooks: ['onCommand'], configSchema: [] },
-  async onCommand(ctx) {
-    if (ctx.command !== 'hi') return { action: 'pass' }
-    await ctx.sendMarkdownCard('Hi', '收到参数：' + (ctx.args || '无'))
-    return { action: 'handled' }
-  }
-}
-\`\`\``
+## 6. Base ctx
+
+- \`locale\`: \`zh\` or \`en\` from the Worker host locale, not necessarily the panel locale.
+- \`bot\` / \`stats\` / \`runtime\`: current Bot configuration, statistics, and runtime state.
+- \`sessionKey\`: current session key.
+- \`chatId\` / \`chatType\` / \`threadId?\`: chat and topic information.
+- \`senderOpenId?\` / \`messageId\`: sender and source message information.
+- \`config\`: shallow merge of schema defaults and saved per-Bot overrides.
+- \`reply(text)\`: send text to the current reply target.
+- \`sendMarkdownCard(title, md, footer?)\`: send a standard Markdown card.
+- \`sendCard(card)\`: send raw card JSON; this does not make custom action callbacks available.
+- \`sendMessage(chatId, text)\`: proactively send text to a chat_id.
+- \`storage.get/set/delete\`: plugin-ID-scoped JSON storage.
+- \`exec(command, args, options?)\`: shell-free CLI execution.
+- \`log(level, message)\`: write a scoped plugin log.
+
+## 7. Hook behavior
+
+### \`resolveReplyTarget\`
+
+Runs first. Fields: \`sourceChatType\`, \`effectiveChatType\`, \`isTopLevelGroupMention\`, \`replyInThread\`, and \`replyToMessageId?\`. Return \`{ replyInThread?, replyToMessageId? }\`.
+
+### \`onMessage\`
+
+Fields: \`rawText\`, \`messageType\`, and \`attachmentCount\`. Attachment contents are not enriched yet; only the count is available.
+
+### \`onCommand\`
+
+Fields: \`command\`, \`args\`, and \`rawText\`. The command is lowercase without \`/\`. Plugins do not receive built-in \`/new\`, \`/stop\`, or \`/start\`.
+
+\`onMessage\` and \`onCommand\` return:
+
+- \`{ action: 'pass' }\`: do nothing.
+- \`{ action: 'handled', reply?, card? }\`: optionally reply, then stop before the Agent.
+- \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\`: modify and continue.
+
+### \`beforePrompt\`
+
+Receives \`prompt\` and returns \`{ prompt?, extraContext?, abort?, reply?, card? }\`. An aborted request should include user feedback to avoid silent termination.
+
+### \`beforeConfirm\`
+
+Runs only when confirmation is required. It receives Agent, workspace, cwd, prompt preview, model, and reply-position fields. Return \`{ agentName?, workspaceName?, cwd?, showWorkspace?, card? }\`.
+
+It changes presentation only, not real execution arguments. A replacement card must preserve valid approve/reject actions, token, and botId.
+
+### \`afterReply\`
+
+Receives \`prompt\`, \`replyText\`, \`ok\`, and \`durationMs\`. Return \`{ replyText?, suppress?, extraReply?, extraCard? }\`. Suppression is sticky; later plugins cannot restore default delivery.
+
+### \`afterSend\`
+
+Runs asynchronously after the delivery stage. It still runs after suppression, so \`sentMessageId\` may be undefined.
+
+### \`onError\`
+
+Runs only for a failed Agent result. Plugin exceptions do not trigger it.
+
+### Not currently dependable
+
+- \`onEvent\`: present in types, but no runtime dispatcher calls it.
+- \`onCardAction\`: plugins can only see host-recognized, non-reserved actions (currently mainly the host-generated \`followup\`). Arbitrary custom actions are rejected before plugins; \`approve\`, \`reject\`, and \`fab_*\` are handled directly by the host. This is not a general custom-button API.
+
+## 8. configSchema
+
+Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`radio\`, \`textarea\`, \`tags\`, \`kv\`, \`notice\`, and \`divider\`.
+
+- Common fields: \`key\`, \`label\`, \`labelEn\`, \`description\`, \`descriptionEn\`, \`placeholder\`, and \`defaultValue\`.
+- Numbers support \`min\` / \`max\`; choices use \`options: [{ value, label, labelEn? }]\`.
+- \`tags\` stores \`string[]\`; \`kv\` stores a string map.
+- \`notice\` and \`divider\` are display-only.
+- \`password\` masks the UI only; it is not encrypted.
+
+## 9. Storage and CLI boundaries
+
+- Storage is scoped by plugin ID but shared by all Bots using that plugin. Prefix keys with \`ctx.bot.id + ':key'\` when isolation is needed.
+- Store JSON values only. Read-modify-write is not atomic, so concurrent updates can overwrite each other.
+- Uninstalling source does not delete plugin data.
+- \`ctx.exec\` does not use a shell. Pass the executable and argument array separately.
+- The executable must be on the Worker PATH. Timeout defaults to 8000ms and is clamped to 500–30000ms.
+- It returns \`{ stdout, stderr, exitCode }\`. Never turn unchecked user input into a command, cwd, or dangerous argument.
+
+## 10. Install and review
+
+1. Import a \`.mjs\` / \`.js\` file or paste source.
+2. Inspect the displayed metadata, hooks, commands, and configuration.
+3. Enable it for the intended Bot and save.
+4. Verify disabled, missing-config, pass, handled, continue, and failure paths.
+5. Inspect logs for \`[plugin:<id>]\`.
+
+Before importing AI-generated code, confirm that it is disabled by default, contains no obfuscation or download-and-execute logic, validates inputs, avoids sensitive logs and shell concatenation, uses suitable per-Bot storage keys, does not depend on unavailable hooks, and covers relevant DM, top-level group mention, existing-topic, and Agent-failure cases.
+`

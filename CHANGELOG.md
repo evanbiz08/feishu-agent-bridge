@@ -2,6 +2,23 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [Unreleased]
+
+## [0.6.0] - 2026-12-10
+
+### Added
+- Plugin area: a collapsed built-in section (default off, not removable), an external plugin list with a confirmed uninstall action, per-plugin Markdown docs, and a `radio` config component.
+- Plugin SDK: `beforeConfirm` and `resolveReplyTarget` presentation/routing hooks, the `presentation` category, and `meta.docs` / `meta.docsEn`.
+- Built-in `approval-card-privacy` plugin: optionally hide the working directory and model from pending/approved/rejected approval cards (#10).
+- Built-in `group-reply-position` plugin: choose thread or direct-group delivery for top-level group mentions (#11).
+
+### Changed
+- All built-in plugins now default to disabled.
+- Expanded the repository and in-panel Plugin SDK documentation with official-plugin introductions, exact hook ordering, runtime limitations, security notes, and an AI-generated-plugin review checklist.
+
+### Removed
+- Removed the built-in `slash-git`, `slash-usage`, and `reply-redactor` plugins. The official built-in set now contains only custom slash commands, approval-card privacy, and group reply positioning.
+
 ## [0.5.0] - 2026-12-10
 
 ### Added

@@ -21,6 +21,7 @@
   --fab-space-5: 20px;
   --fab-space-6: 28px;
   --fab-radius-sm: 11px;
+  --fab-radius-md: 13px;
   --fab-radius: 15px;
   --fab-radius-lg: 20px;
 
@@ -729,6 +730,141 @@ code {
 
 .fab-details-flat .fab-details-body {
   padding: var(--fab-space-3) 14px var(--fab-space-4);
+}
+
+/* ───────── Plugin tab ───────── */
+.fab-plugin-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--fab-space-3);
+}
+
+.fab-plugin-builtins {
+  display: block;
+}
+
+.fab-plugin-builtins-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px var(--fab-space-5);
+  background: var(--fab-surface);
+  border: 1px solid var(--fab-line);
+  border-radius: var(--fab-radius-lg);
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background 140ms ease;
+}
+
+.fab-plugin-builtins-summary::-webkit-details-marker {
+  display: none;
+}
+
+.fab-plugin-builtins-summary:hover {
+  background: var(--fab-surface-hover);
+}
+
+.fab-plugin-builtins-summary:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--fab-accent) 40%, transparent);
+}
+
+.fab-plugin-builtins[open] > .fab-plugin-builtins-summary .fab-details-chevron {
+  transform: rotate(45deg);
+}
+
+.fab-plugin-builtins-body {
+  margin-top: var(--fab-space-3);
+}
+
+.fab-plugin-section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--fab-space-2);
+  padding: 0 2px;
+  min-width: 0;
+}
+
+.fab-plugin-section-hint {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.fab-plugin-docs {
+  border-top: 1px solid var(--fab-line);
+  padding-top: 2px;
+}
+
+.fab-plugin-docs-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 2px 2px;
+  color: var(--orca-muted-foreground);
+  font-size: 11.5px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+.fab-plugin-docs-summary::-webkit-details-marker {
+  display: none;
+}
+
+.fab-plugin-docs-summary:hover {
+  color: var(--orca-foreground);
+}
+
+.fab-plugin-docs-summary:focus-visible {
+  outline: none;
+  border-radius: 6px;
+  box-shadow: var(--fab-ring);
+}
+
+.fab-plugin-docs[open] > .fab-plugin-docs-summary .fab-details-chevron {
+  transform: rotate(45deg);
+}
+
+.fab-plugin-docs-body {
+  padding: 8px 2px 2px 17px;
+  color: var(--orca-muted-foreground);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.fab-plugin-docs-space {
+  height: 6px;
+}
+
+.fab-empty-inline.fab-plugin-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fab-space-4);
+  text-align: left;
+}
+
+.fab-plugin-empty > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.fab-plugin-empty strong {
+  font-size: 12.5px;
+}
+
+@media (max-width: 560px) {
+  .fab-plugin-section-hint {
+    display: none;
+  }
+
+  .fab-plugin-empty {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 .fab-danger-zone {
@@ -1968,6 +2104,7 @@ code {
   border-radius: var(--fab-radius-md);
   background: var(--fab-surface);
   cursor: pointer;
+  transition: border-color 140ms ease;
 }
 
 .fab-scope-option.is-active {

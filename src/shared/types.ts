@@ -483,12 +483,19 @@ export interface OrcaAgentStatusChangedEvent {
   sessionId?: string
 }
 
-export type BridgePluginCategory = 'command' | 'context' | 'postprocess' | 'event'
+export type BridgePluginCategory =
+  | 'command'
+  | 'context'
+  | 'postprocess'
+  | 'event'
+  | 'presentation'
 
 export type BridgePluginHookName =
   | 'onMessage'
   | 'onCommand'
   | 'beforePrompt'
+  | 'beforeConfirm'
+  | 'resolveReplyTarget'
   | 'afterReply'
   | 'afterSend'
   | 'onCardAction'
@@ -505,6 +512,7 @@ export interface BridgePluginConfigField {
     | 'password'
     | 'number'
     | 'select'
+    | 'radio'
     | 'textarea'
     | 'tags'
     | 'kv'
@@ -533,6 +541,9 @@ export interface BridgePluginMeta {
   author: string
   description: string
   descriptionEn?: string
+  /** Optional per-plugin Markdown documentation shown in the plugin card. */
+  docs?: string
+  docsEn?: string
   /** Optional multi-language packs keyed by locale code (e.g. 'zh', 'en', 'ja'). */
   i18n?: Record<string, BridgePluginLocalePack>
   category: BridgePluginCategory

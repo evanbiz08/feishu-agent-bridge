@@ -45,6 +45,8 @@ interface PendingConfirmation {
   chatType: FeishuChatType
   threadId?: string
   replyToMessageId: string
+  replyInThread?: boolean
+  showWorkspace?: boolean
   senderOpenId: string
   sessionKey: string
   agentId: string
@@ -235,12 +237,19 @@ export class MessagePipeline {
     threadId?: string
     senderOpenId?: string
     messageId: string
+    replyToMessageId?: string
+    replyInThread?: boolean
   }) {
-    const replyInThread = params.chatType === 'topic'
+    const replyInThread = params.replyInThread ?? params.chatType === 'topic'
+    const replyToMessageId = params.replyToMessageId ?? params.messageId
     return {
       bot: params.bot,
       stats: params.stats,
-      runtime: this.botManager.getRuntime(params.bot.id),
+      runtime: this.botManager?.getRuntime(params.bot.id) ?? {
+        state: 'stopped',
+        reconnectAttempt: 0,
+        activeTasks: 0
+      },
       sessionKey: params.sessionKey,
       chatId: params.chatId,
       chatType: params.chatType,
@@ -250,7 +259,7 @@ export class MessagePipeline {
       reply: async (text: string) => {
         await sendTextReply(params.client, {
           chatId: params.chatId,
-          replyToMessageId: params.messageId,
+          replyToMessageId,
           replyInThread,
           text
         })
@@ -264,7 +273,7 @@ export class MessagePipeline {
         })
         await sendCardReply(params.client, {
           chatId: params.chatId,
-          replyToMessageId: params.messageId,
+          replyToMessageId,
           replyInThread,
           cardJson
         })
@@ -272,7 +281,7 @@ export class MessagePipeline {
       sendCard: async (card: Record<string, unknown>) => {
         await sendCardReply(params.client, {
           chatId: params.chatId,
-          replyToMessageId: params.messageId,
+          replyToMessageId,
           replyInThread,
           cardJson: JSON.stringify(card)
         })
@@ -329,7 +338,34 @@ export class MessagePipeline {
 
     const msg = this.topicForReply(bot.id, incoming)
     const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId)
-    const replyInThread = msg.chatType === 'topic'
+    const sourceChatType = incoming.chatType
+    const isTopLevelGroupMention =
+      sourceChatType === 'group' && incoming.mentionedBot && msg.chatType === 'topic'
+    let replyInThread = msg.chatType === 'topic'
+    let replyToMessageId = msg.messageId
+    if (this.plugins) {
+      const target = await this.plugins.runReplyTargetHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId,
+          replyInThread
+        }),
+        sourceChatType,
+        effectiveChatType: msg.chatType,
+        isTopLevelGroupMention,
+        replyInThread,
+        replyToMessageId
+      })
+      replyInThread = target.replyInThread
+      replyToMessageId = target.replyToMessageId ?? replyToMessageId
+    }
     const directText = msg.cleanText.trim()
 
     this.logs.info(
@@ -358,7 +394,9 @@ export class MessagePipeline {
         chatType: msg.chatType,
         threadId: msg.threadId,
         senderOpenId: msg.senderOpenId,
-        messageId: msg.messageId
+        messageId: msg.messageId,
+        replyToMessageId,
+        replyInThread
       })
 
       const msgOutcome = await this.plugins.runMessageHooks({
@@ -396,7 +434,7 @@ export class MessagePipeline {
     if (existingSession?.paused && msg.messageType !== 'audio') {
       await sendTextReply(client, {
         chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
+        replyToMessageId: replyToMessageId,
         replyInThread,
         text: '⏸️ 当前会话已暂停，发送 /start 即可恢复对话。'
       })
@@ -423,7 +461,7 @@ export class MessagePipeline {
     if (existingSession?.paused) {
       await sendTextReply(client, {
         chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
+        replyToMessageId: replyToMessageId,
         replyInThread,
         text: '⏸️ 当前会话已暂停，发送 /start 即可恢复对话。'
       })
@@ -462,7 +500,7 @@ export class MessagePipeline {
       }
       await sendTextReply(client, {
         chatId: msg.chatId,
-        replyToMessageId: msg.messageId,
+        replyToMessageId: replyToMessageId,
         replyInThread,
         text: `${hint}${warnHint}`
       })
@@ -480,7 +518,9 @@ export class MessagePipeline {
           chatType: msg.chatType,
           threadId: msg.threadId,
           senderOpenId: msg.senderOpenId,
-          messageId: msg.messageId
+          messageId: msg.messageId,
+          replyToMessageId,
+          replyInThread
         }),
         prompt: promptText
       })
@@ -511,7 +551,9 @@ export class MessagePipeline {
       chatId: msg.chatId,
       chatType: msg.chatType,
       threadId: msg.threadId,
-      replyToMessageId: msg.messageId,
+      replyToMessageId,
+      replyInThread,
+      isTopLevelGroupMention,
       senderOpenId: msg.senderOpenId,
       sessionKey,
       prompt: promptText,
@@ -531,6 +573,8 @@ export class MessagePipeline {
     chatType: FeishuChatType
     threadId?: string
     replyToMessageId?: string
+    replyInThread?: boolean
+    isTopLevelGroupMention?: boolean
     senderOpenId: string
     sessionKey: string
     prompt: string
@@ -542,7 +586,7 @@ export class MessagePipeline {
     isMergeForward?: boolean
   }): Promise<void> {
     const { bot, client, sessionKey } = params
-    const replyInThread = params.chatType === 'topic'
+    const replyInThread = params.replyInThread ?? params.chatType === 'topic'
 
     const session = this.sessions.get(bot.id, sessionKey)
     const agentId = session?.agentIdOverride ?? bot.agentId ?? ''
@@ -620,6 +664,8 @@ export class MessagePipeline {
         chatType: params.chatType,
         threadId: params.threadId,
         replyToMessageId: params.replyToMessageId,
+        replyInThread,
+        isTopLevelGroupMention: params.isTopLevelGroupMention === true,
         senderOpenId: params.senderOpenId,
         sessionKey,
         agentId: resolvedAgentHint,
@@ -647,6 +693,7 @@ export class MessagePipeline {
       chatType: params.chatType,
       threadId: params.threadId,
       replyToMessageId: params.replyToMessageId,
+      replyInThread,
       senderOpenId: params.senderOpenId,
       sessionKey,
       agentId: resolvedAgentHint,
@@ -966,6 +1013,8 @@ export class MessagePipeline {
     chatType: FeishuChatType
     threadId?: string
     replyToMessageId: string
+    replyInThread?: boolean
+    isTopLevelGroupMention?: boolean
     senderOpenId: string
     sessionKey: string
     agentId: string
@@ -988,6 +1037,39 @@ export class MessagePipeline {
     const taskId = randomUUID()
     const preview =
       params.prompt.length > 160 ? `${params.prompt.slice(0, 160)}…` : params.prompt
+    const replyInThread = params.replyInThread ?? params.chatType === 'topic'
+
+    const confirm = this.plugins
+      ? await this.plugins.runBeforeConfirmHooks({
+          ...this.makePluginHookBase({
+            bot: params.bot,
+            client: params.client,
+            stats: this.botStore.getStats(params.bot.id),
+            sessionKey: params.sessionKey,
+            chatId: params.chatId,
+            chatType: params.chatType,
+            threadId: params.threadId,
+            senderOpenId: params.senderOpenId,
+            messageId: params.replyToMessageId,
+            replyToMessageId: params.replyToMessageId,
+            replyInThread
+          }),
+          agentName: params.agentName,
+          ...(params.workspaceName !== undefined ? { workspaceName: params.workspaceName } : {}),
+          ...(params.workspaceId !== undefined ? { workspaceId: params.workspaceId } : {}),
+          cwd: params.cwd,
+          promptPreview: preview,
+          ...(params.model !== undefined ? { model: params.model } : {}),
+          replyInThread,
+          isTopLevelGroupMention: params.isTopLevelGroupMention === true
+        })
+      : {
+          agentName: params.agentName,
+          ...(params.workspaceName !== undefined ? { workspaceName: params.workspaceName } : {}),
+          ...(params.workspaceId !== undefined ? { workspaceId: params.workspaceId } : {}),
+          cwd: params.cwd,
+          showWorkspace: true
+        }
 
     const pending: PendingConfirmation = {
       token,
@@ -996,6 +1078,8 @@ export class MessagePipeline {
       chatType: params.chatType,
       threadId: params.threadId,
       replyToMessageId: params.replyToMessageId,
+      replyInThread,
+      showWorkspace: confirm.showWorkspace,
       senderOpenId: params.senderOpenId,
       sessionKey: params.sessionKey,
       agentId: params.agentId,
@@ -1029,20 +1113,23 @@ export class MessagePipeline {
       promptPreview: `[Confirm] ${params.prompt.length} chars`
     })
 
-    const cardJson = buildConfirmCard({
-      agentName: params.agentName,
-      model: params.model,
-      workspaceName: params.workspaceName,
-      cwd: params.cwd,
-      promptPreview: preview,
-      token,
-      botId: params.bot.id
-    })
+    const cardJson = confirm.card
+      ? JSON.stringify(confirm.card)
+      : buildConfirmCard({
+          agentName: confirm.agentName,
+          model: params.model,
+          workspaceName: confirm.workspaceName,
+          cwd: confirm.cwd,
+          promptPreview: preview,
+          token,
+          botId: params.bot.id,
+          showWorkspace: confirm.showWorkspace
+        })
 
     await sendCardReply(params.client, {
       chatId: params.chatId,
       replyToMessageId: params.replyToMessageId,
-      replyInThread: params.chatType === 'topic',
+      replyInThread,
       cardJson
     })
   }
@@ -1265,6 +1352,7 @@ export class MessagePipeline {
           promptPreview: preview,
           token: payload.token,
           botId: bot.id,
+          showWorkspace: pending.showWorkspace,
           resolved: 'rejected'
         })
       ) as Record<string, unknown>
@@ -1283,6 +1371,7 @@ export class MessagePipeline {
       chatType: pending.chatType,
       threadId: pending.threadId,
       replyToMessageId: pending.replyToMessageId,
+      replyInThread: pending.replyInThread,
       senderOpenId: pending.senderOpenId,
       sessionKey: pending.sessionKey,
       agentId: pending.agentId,
@@ -1311,6 +1400,7 @@ export class MessagePipeline {
         promptPreview: preview,
         token: payload.token,
         botId: bot.id,
+        showWorkspace: pending.showWorkspace,
         resolved: 'approved'
       })
     ) as Record<string, unknown>
@@ -1337,6 +1427,7 @@ export class MessagePipeline {
     chatType: FeishuChatType
     threadId?: string
     replyToMessageId?: string
+    replyInThread?: boolean
     senderOpenId: string
     sessionKey: string
     agentId: string
@@ -1357,7 +1448,7 @@ export class MessagePipeline {
     const adapter = this.agents.getAdapter(params.agentId)
     if (!adapter) return
 
-    const replyInThread = params.chatType === 'topic'
+    const replyInThread = params.replyInThread ?? params.chatType === 'topic'
     const chatKey = `${params.bot.id}::${params.sessionKey}`
     if (this.runningChats.has(chatKey)) {
       await sendTextReply(params.client, {
@@ -1779,7 +1870,11 @@ export class MessagePipeline {
       try {
         this.orca.panels.post('bridge.botRuntime', {
           id: params.bot.id,
-          runtime: this.botManager.getRuntime(params.bot.id),
+          runtime: this.botManager?.getRuntime(params.bot.id) ?? {
+        state: 'stopped',
+        reconnectAttempt: 0,
+        activeTasks: 0
+      },
           stats
         })
       } catch {
