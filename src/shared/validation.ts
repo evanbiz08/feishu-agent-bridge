@@ -7,10 +7,13 @@ import {
   type BotTriggerRules,
   type BotUpdateInput,
   type FeishuDomain,
+  type ListBotChatsInput,
   type ReplyFormat,
   type ReplyStyle,
   type SafetyMode,
-  type TestConnectionInput
+  type TestConnectionInput,
+  type TrustedNotificationConfig,
+  type TrustedNotificationScope
 } from './types'
 
 export class ValidationError extends Error {
@@ -161,6 +164,38 @@ function parsePartialTriggers(val: unknown): Partial<BotTriggerRules> | undefine
   return out
 }
 
+function parseTrustedNotifications(raw: unknown): TrustedNotificationConfig | undefined {
+  if (raw === undefined) return undefined
+  if (!isRecord(raw)) {
+    throw new ValidationError('Field "trustedNotifications" must be an object.')
+  }
+  const enabled = raw.enabled === undefined ? false : raw.enabled
+  if (typeof enabled !== 'boolean') {
+    throw new ValidationError('Field "trustedNotifications.enabled" must be boolean.')
+  }
+  // Missing scope in an old payload keeps the original single-group rule.
+  // Anything other than the two explicit values is rejected, never widened.
+  let scope: TrustedNotificationScope
+  if (raw.scope === undefined) {
+    scope = 'chat'
+  } else if (raw.scope === 'chat' || raw.scope === 'anyGroup') {
+    scope = raw.scope
+  } else {
+    throw new ValidationError('Field "trustedNotifications.scope" must be "chat" or "anyGroup".')
+  }
+  const chatId = optionalString(raw, 'chatId', 128)?.trim() ?? ''
+  // The trusted sender is part of the single `triggers.allowUsers` list; a
+  // legacy `senderBotOpenId` is migrated by the store, not accepted as a
+  // second list here.
+  //
+  // A missing `chatId` is no longer an error: the merged `triggers.allowChats`
+  // list is the primary group source and `chatId` only remains as a legacy
+  // pin. An enabled `chat` scope with no group at all fails closed at runtime
+  // (`chat_unset`) and the panel warns before opting in; it is never widened
+  // to `anyGroup` here.
+  return { enabled, scope, chatId }
+}
+
 function parsePluginSettings(raw: unknown): Record<string, BotPluginSetting> | undefined {
   if (raw === undefined) return undefined
   if (!isRecord(raw)) {
@@ -214,6 +249,7 @@ export function validateBotCreateInput(raw: unknown): BotCreateInput {
     chatContextMessageLimit: parseChatContextMessageLimit(raw.chatContextMessageLimit),
     autoArtifactOnLongReply: parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply'),
     plugins: parsePluginSettings(raw.plugins),
+    trustedNotifications: parseTrustedNotifications(raw.trustedNotifications),
     replyStyle: parseReplyStyle(raw.replyStyle),
     safetyMode: parseSafetyMode(raw.safetyMode),
     timeoutSec: parseNumberRange(
@@ -279,6 +315,9 @@ export function validateBotUpdateInput(raw: unknown): BotUpdateInput {
   if (raw.plugins !== undefined) {
     out.plugins = parsePluginSettings(raw.plugins)
   }
+  if (raw.trustedNotifications !== undefined) {
+    out.trustedNotifications = parseTrustedNotifications(raw.trustedNotifications)
+  }
   if (raw.replyStyle !== undefined) out.replyStyle = parseReplyStyle(raw.replyStyle)
   if (raw.safetyMode !== undefined) out.safetyMode = parseSafetyMode(raw.safetyMode)
   if (raw.timeoutSec !== undefined) {
@@ -324,4 +363,24 @@ export function validateToggleInput(raw: unknown): { id: string; enabled: boolea
     throw new ValidationError('Field "enabled" must be boolean.')
   }
   return { id, enabled: raw.enabled }
+}
+
+export function validateListBotChatsInput(raw: unknown): ListBotChatsInput {
+  if (!isRecord(raw)) throw new ValidationError('Chat list payload must be an object.')
+  const botId = requireString(raw, 'botId', 64)
+  const query = raw.query === undefined ? undefined : optionalString(raw, 'query', 100)?.trim()
+  const page =
+    raw.page === undefined
+      ? undefined
+      : parseNumberRange(raw.page, 'page', 1, 10_000)
+  const pageSize =
+    raw.pageSize === undefined
+      ? undefined
+      : parseNumberRange(raw.pageSize, 'pageSize', 1, 50)
+  return {
+    botId,
+    ...(query !== undefined ? { query } : {}),
+    ...(page !== undefined ? { page } : {}),
+    ...(pageSize !== undefined ? { pageSize } : {})
+  }
 }

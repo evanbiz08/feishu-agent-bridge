@@ -6,7 +6,6 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import {
   DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
   DEFAULT_TASK_TIMEOUT_SEC,
-  DEFAULT_TRIGGER_RULES,
   MAX_TASK_TIMEOUT_SEC,
   MIN_TASK_TIMEOUT_SEC,
   type BotConfig,
@@ -15,6 +14,7 @@ import {
   type BotStats,
   type BotUpdateInput
 } from '../../shared/types'
+import { migrateTrustedNotificationSettings } from '../../shared/trustedSenders'
 import { callHostWithRetry } from './hostCall'
 import type { LogStore } from './logStore'
 
@@ -87,6 +87,7 @@ export class BotStore {
       storedTimeout === 120 || !Number.isFinite(storedTimeout)
         ? DEFAULT_TASK_TIMEOUT_SEC
         : Math.min(MAX_TASK_TIMEOUT_SEC, Math.max(MIN_TASK_TIMEOUT_SEC, Math.round(storedTimeout)))
+    const migrated = migrateTrustedNotificationSettings(cfg.triggers, cfg.trustedNotifications)
     return {
       ...cfg,
       model: cfg.model ?? '',
@@ -100,7 +101,8 @@ export class BotStore {
       chatContextMessageLimit: cfg.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
       timeoutSec,
-      triggers: { ...DEFAULT_TRIGGER_RULES, ...(cfg.triggers ?? {}) }
+      triggers: migrated.triggers,
+      trustedNotifications: migrated.trustedNotifications
     }
   }
 
@@ -378,6 +380,7 @@ export class BotStore {
   async create(input: BotCreateInput): Promise<BotConfig> {
     const now = Date.now()
     const id = randomUUID()
+    const migrated = migrateTrustedNotificationSettings(input.triggers, input.trustedNotifications)
     const config: BotConfig = {
       id,
       name: input.name,
@@ -394,7 +397,7 @@ export class BotStore {
       workspaceId: input.workspaceId ?? '',
       cwd: input.cwd ?? '',
       contextDir: input.contextDir ?? '',
-      triggers: { ...DEFAULT_TRIGGER_RULES, ...(input.triggers ?? {}) },
+      triggers: migrated.triggers,
       replyFormat: input.replyFormat ?? 'card',
       reactionEnabled: input.reactionEnabled ?? true,
       proactiveAlerts: input.proactiveAlerts ?? true,
@@ -402,6 +405,7 @@ export class BotStore {
       chatContextMessageLimit: input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
       ...(input.plugins ? { plugins: input.plugins } : {}),
+      trustedNotifications: migrated.trustedNotifications,
       replyStyle: input.replyStyle ?? 'stream',
       safetyMode: input.safetyMode ?? 'confirm',
       timeoutSec: input.timeoutSec ?? DEFAULT_TASK_TIMEOUT_SEC,
@@ -431,6 +435,15 @@ export class BotStore {
       throw Object.assign(new Error(`Bot not found: ${input.id}`), { code: 'invalid_params' })
     }
 
+    const nextTriggers = input.triggers
+      ? { ...existing.triggers, ...input.triggers }
+      : existing.triggers
+    const nextTrusted =
+      input.trustedNotifications !== undefined
+        ? input.trustedNotifications
+        : existing.trustedNotifications
+    const migrated = migrateTrustedNotificationSettings(nextTriggers, nextTrusted)
+
     const updated: BotConfig = {
       ...existing,
       name: input.name ?? existing.name,
@@ -447,9 +460,7 @@ export class BotStore {
       workspaceId: input.workspaceId !== undefined ? input.workspaceId : existing.workspaceId,
       cwd: input.cwd ?? existing.cwd,
       contextDir: input.contextDir !== undefined ? input.contextDir : existing.contextDir,
-      triggers: input.triggers
-        ? { ...existing.triggers, ...input.triggers }
-        : existing.triggers,
+      triggers: migrated.triggers,
       replyFormat: input.replyFormat ?? existing.replyFormat ?? 'card',
       reactionEnabled:
         input.reactionEnabled !== undefined ? input.reactionEnabled : (existing.reactionEnabled ?? true),
@@ -466,6 +477,7 @@ export class BotStore {
           ? input.autoArtifactOnLongReply
           : (existing.autoArtifactOnLongReply ?? true),
       plugins: input.plugins !== undefined ? input.plugins : existing.plugins,
+      trustedNotifications: migrated.trustedNotifications,
       replyStyle: input.replyStyle ?? existing.replyStyle,
       safetyMode: input.safetyMode ?? existing.safetyMode,
       timeoutSec: input.timeoutSec ?? existing.timeoutSec,

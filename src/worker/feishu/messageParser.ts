@@ -37,13 +37,18 @@ export interface ParsedFeishuMessage {
 interface RawEventMention {
   key?: string
   id?: { open_id?: string; user_id?: string; union_id?: string }
+  /** Feishu marks whether the structured mention targets a user or a bot. */
+  mentioned_type?: string
   name?: string
 }
 
 export interface RawFeishuMessageEvent {
+  /** Tenant of the app connection that received this event. */
+  tenant_key?: string
   sender?: {
     sender_id?: { open_id?: string; user_id?: string; union_id?: string }
     sender_type?: string
+    tenant_key?: string
   }
   message?: {
     message_id?: string

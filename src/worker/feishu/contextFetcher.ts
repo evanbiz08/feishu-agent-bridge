@@ -244,6 +244,49 @@ async function getQuotedMessage(client: Lark.Client, messageId: string) {
 }
 
 /**
+ * Reads the original card JSON of one already-received interactive message via
+ * `im.v1.message.get`, reusing the documented `card_msg_content_type=user_card_content`
+ * request with a plain-format fallback.
+ *
+ * This is a *read* of the same message the event already delivered, and it is
+ * accepted only when the API response proves all of:
+ * - the item's `message_id` equals the event's message id,
+ * - the item's `chat_id` equals the event's chat id (never another group),
+ * - the message is not deleted,
+ * - the message type is still `interactive`.
+ *
+ * Any mismatch, missing `chat_id` (unclear permission), non-interactive type,
+ * empty content or API failure yields `undefined`. Callers must keep their
+ * original fail-closed decision; this helper never widens anything.
+ */
+export async function fetchVerifiedCardContent(params: {
+  client: Lark.Client
+  chatId: string
+  messageId: string
+}): Promise<string | undefined> {
+  const chatId = params.chatId?.trim() ?? ''
+  const messageId = params.messageId?.trim() ?? ''
+  if (!chatId || !messageId) return undefined
+
+  try {
+    const res = await getQuotedMessage(params.client, messageId)
+    if (!res || res.code) return undefined
+
+    const items = (res.data?.items ?? []) as QuotedMessageItem[]
+    const item = items.find((entry) => entry?.message_id === messageId)
+    if (!item || item.deleted) return undefined
+    // Without a readable chat_id we cannot prove the card belongs to this chat.
+    if (!item.chat_id || item.chat_id !== chatId) return undefined
+    if (item.msg_type !== 'interactive') return undefined
+
+    const content = item.body?.content ?? ''
+    return content.trim() ? content : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * Reads the visible text and button targets of a quoted/replied interactive
  * card, but only when the parent message is verifiably in the same chat.
  * Cross-chat parents, missing `chat_id` (unclear permission), deleted

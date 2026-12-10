@@ -11,6 +11,14 @@ import {
   type RawFeishuMessageEvent
 } from './messageParser'
 import { resolveLarkDomain } from './testConnection'
+import { fetchVerifiedCardContent } from './contextFetcher'
+import {
+  evaluateTrustedNotificationWithCardContent,
+  formatTrustedDiagnostic,
+  TrustedNotificationGate,
+  VerifiedTrustedSenderRegistry,
+  type TrustedReviewRequest
+} from './trustedNotification'
 
 export type CardActionPayload =
   | {
@@ -97,6 +105,8 @@ export class FeishuBotManager {
   private readonly connections = new Map<string, ManagedConnection>()
   private readonly runtimes = new Map<string, BotRuntimeStatus>()
   private readonly deduper = new MessageDeduper()
+  private readonly trustedGate = new TrustedNotificationGate()
+  private readonly verifiedSenders = new VerifiedTrustedSenderRegistry()
   private readonly orca: OrcaWorkerApi
   private readonly botStore: BotStore
   private readonly logs: LogStore
@@ -125,6 +135,15 @@ export class FeishuBotManager {
 
   getClient(botId: string): Lark.Client | undefined {
     return this.connections.get(botId)?.client
+  }
+
+  /** Suggestions are scoped to this exact bot; no cross-bot reuse. */
+  listVerifiedSenders(botId: string) {
+    return this.verifiedSenders.list(botId)
+  }
+
+  clearVerifiedSenders(botId?: string): void {
+    this.verifiedSenders.clear(botId)
   }
 
   adjustActiveTasks(botId: string, delta: number): void {
@@ -223,11 +242,60 @@ export class FeishuBotManager {
         const latestCfg = this.botStore.getConfig(botId)
         if (!latestCfg || !latestCfg.enabled) return
 
-        const parsed = parseFeishuMessageEvent(
-          rawData as RawFeishuMessageEvent,
+        const raw = rawData as RawFeishuMessageEvent
+        // Narrow, default-off trusted-bot path. Runs before the user parser so
+        // app senders can never fall through into the user permission model.
+        const trusted = await evaluateTrustedNotificationWithCardContent(
+          latestCfg.trustedNotifications,
+          raw,
           latestCfg.botOpenId,
-          latestCfg.name
+          latestCfg.triggers.allowUsers,
+          latestCfg.triggers.allowChats,
+          {
+            // Only reached for an `interactive` event with no PR in its own
+            // content. The helper re-reads the same message and rejects any
+            // response whose message_id / chat_id differ, is deleted, or is
+            // not a card; that leaves the original pr_missing decision.
+            fetchCardContent: (chatId, messageId) =>
+              fetchVerifiedCardContent({ client, chatId, messageId })
+          }
         )
+        if (trusted.kind === 'rejected') {
+          // User messages are handled below; only surface app/other senders.
+          if (trusted.diagnostic.senderType !== 'user') {
+            this.logs.info('trusted-notify', formatTrustedDiagnostic(trusted.diagnostic), botId)
+          }
+          return
+        }
+        if (trusted.kind === 'accepted') {
+          const request = trusted.request
+          // Message-level dedupe only: a re-delivered event must not run twice.
+          // PR-level dedupe needs the current head commit, so it is decided in
+          // the pipeline after reading GitHub; doing it here would drop a
+          // re-review of a newly pushed commit before the head is known.
+          if (!this.trustedGate.admitMessage(request.messageId)) {
+            this.logs.info(
+              'trusted-notify',
+              `${formatTrustedDiagnostic(trusted.diagnostic)} gate=duplicate_message`,
+              botId
+            )
+            return
+          }
+          this.logs.info('trusted-notify', formatTrustedDiagnostic(trusted.diagnostic), botId)
+          // Reuse only what this accepted event proved: same bot, same chat,
+          // same tenant, app sender open_id. Never mentions, names or titles.
+          // This branch deliberately stops here: it records and diagnoses the
+          // trusted event but does not dispatch an automatic review.
+          this.verifiedSenders.record(botId, request)
+          this.logs.info(
+            'trusted-notify',
+            'verified dispatch=disabled reason=feature_not_enabled github=none',
+            botId
+          )
+          return
+        }
+
+        const parsed = parseFeishuMessageEvent(raw, latestCfg.botOpenId, latestCfg.name)
         if (!parsed) return
         if (!this.deduper.markIfNew(parsed.messageId)) {
           this.logs.info('feishu', `Duplicate message ignored (${parsed.messageId})`, botId)

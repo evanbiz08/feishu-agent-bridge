@@ -12,7 +12,8 @@ import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
 import { enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
 import {
   extractReadableText,
-  fetchRecentChatContext
+  fetchRecentChatContext,
+  fetchVerifiedCardContent
 } from '../src/worker/feishu/contextFetcher.ts'
 import { composeAgentPrompt, MessagePipeline } from '../src/worker/pipeline.ts'
 import {
@@ -25,7 +26,41 @@ import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
 import { resolveLinuxOrcaCliPath, resolveOrcaBinary } from '../src/worker/agents/orcaSessionRunner.ts'
 import { extractAiFollowUps } from '../src/worker/feishu/followUp.ts'
 import { buildConfirmCard, buildReplyCard } from '../src/worker/feishu/cardBuilder.ts'
-import { validateBotCreateInput, ValidationError } from '../src/shared/validation.ts'
+import {
+  DEFAULT_TRUSTED_NOTIFICATION_CONFIG,
+  OWNER_PRIVILEGED_EXECUTION_METHODS,
+  TRUSTED_REVIEW_SYSTEM_PROMPT,
+  TrustedNotificationGate,
+  buildTrustedReviewPrompt,
+  evaluateTrustedNotification as evaluateTrustedNotificationCore,
+  evaluateTrustedNotificationWithCardContent,
+  extractExplicitPrUrl,
+  formatTrustedDiagnostic,
+  isCanonicalPrUrl,
+  isVerifiableIsolatedExecutor,
+  normalizeTrustedSenderType,
+  redactMessageTypeToken,
+  redactSenderTypeToken,
+  resolveExecutionPolicy,
+  TRUSTED_APP_SENDER_TYPES,
+  VerifiedTrustedSenderRegistry,
+  resolveTrustedNotificationScope,
+  type TrustedNotificationConfig
+} from '../src/worker/feishu/trustedNotification.ts'
+import type { RawFeishuMessageEvent } from '../src/worker/feishu/messageParser.ts'
+import {
+  isAllowedSender,
+  mergeLegacyTrustedSenders,
+  migrateTrustedNotificationSettings,
+  normalizeAllowedSenders,
+  resolveTrustedChatIds
+} from '../src/shared/trustedSenders.ts'
+import {
+  validateBotCreateInput,
+  validateBotUpdateInput,
+  ValidationError,
+  validateListBotChatsInput
+} from '../src/shared/validation.ts'
 import { DEFAULT_TRIGGER_RULES, type BotConfig } from '../src/shared/types.ts'
 
 function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
@@ -1316,3 +1351,1118 @@ describe('Quoted reply card context', () => {
   })
 })
 
+describe('Trusted source-bot notification path', () => {
+  const ownBotOpenId = 'ou_bridge_bot'
+  const allowedSenderOpenIds = ['ou_source_bot']
+  const evaluateTrustedNotification = (
+    config: TrustedNotificationConfig | undefined,
+    event: RawFeishuMessageEvent | undefined,
+    ownId: string | undefined,
+    allowed: readonly string[] = allowedSenderOpenIds
+  ) => evaluateTrustedNotificationCore(config, event, ownId, allowed)
+  const trustedConfig: TrustedNotificationConfig = {
+    enabled: true,
+    scope: 'chat',
+    chatId: 'oc_trusted_group'
+  }
+  const prUrl = 'https://github.com/org/repo/pull/42'
+
+  function trustedEvent(
+    options: {
+      senderOpenId?: string
+      senderType?: string
+      chatId?: string
+      chatType?: string
+      messageId?: string
+      content?: string
+      messageType?: string
+      mentions?: RawFeishuMessageEvent['message'] extends infer M
+        ? M extends { mentions?: infer R }
+          ? R
+          : never
+        : never
+      tenantKey?: string
+      senderTenantKey?: string
+    } = {}
+  ): RawFeishuMessageEvent {
+    return {
+      tenant_key: options.tenantKey ?? 'tk_same',
+      sender: {
+        sender_type: options.senderType ?? 'app',
+        sender_id: { open_id: options.senderOpenId ?? 'ou_source_bot' },
+        tenant_key: options.senderTenantKey ?? 'tk_same'
+      },
+      message: {
+        message_id: options.messageId ?? 'om_trusted_1',
+        chat_id: options.chatId ?? 'oc_trusted_group',
+        chat_type: options.chatType ?? 'group',
+        message_type: options.messageType ?? 'text',
+        content:
+          options.content ??
+          JSON.stringify({ text: `@_user_1 ${prUrl}` }),
+        mentions:
+          options.mentions ??
+          [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'BridgeBot' }]
+      }
+    }
+  }
+
+  it('accepts a pinned (group, source bot) pairing with a structured mention and one PR URL', () => {
+    const decision = evaluateTrustedNotification(trustedConfig, trustedEvent(), ownBotOpenId)
+    assert.equal(decision.kind, 'accepted')
+    if (decision.kind !== 'accepted') return
+    assert.equal(decision.request.prUrl, prUrl)
+    assert.equal(decision.request.senderBotOpenId, 'ou_source_bot')
+    assert.equal(decision.request.chatId, 'oc_trusted_group')
+    assert.equal(decision.request.chatType, 'group')
+    assert.equal(decision.diagnostic.reason, 'accepted')
+    assert.equal(decision.diagnostic.mentionMatch, true)
+    assert.equal(decision.diagnostic.prFound, true)
+  })
+
+  it('never hijacks ordinary user messages', () => {
+    const userEvent = trustedEvent({ senderType: 'user', senderOpenId: 'ou_alice' })
+    const decision = evaluateTrustedNotification(trustedConfig, userEvent, ownBotOpenId)
+    assert.equal(decision.kind, 'not-applicable')
+    assert.equal(decision.diagnostic.senderType, 'user')
+  })
+
+  it('accepts only the documented application sender types (app and bot)', () => {
+    assert.deepEqual([...TRUSTED_APP_SENDER_TYPES].sort(), ['app', 'bot'])
+    assert.equal(normalizeTrustedSenderType('app'), 'app')
+    assert.equal(normalizeTrustedSenderType('APP'), 'app')
+    assert.equal(normalizeTrustedSenderType('bot'), 'app')
+    assert.equal(normalizeTrustedSenderType('Bot'), 'app')
+    assert.equal(normalizeTrustedSenderType('user'), 'user')
+    assert.equal(normalizeTrustedSenderType('anonymous'), 'other')
+
+    // A real receive event may report `bot`; it is the same application sender
+    // as `app` and must pass the same exact gate.
+    const botSender = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderType: 'bot' }),
+      ownBotOpenId
+    )
+    assert.equal(botSender.kind, 'accepted')
+    assert.equal(botSender.diagnostic.senderType, 'app')
+    assert.equal(botSender.diagnostic.senderTypeToken, 'bot')
+
+    const appSender = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderType: 'app' }),
+      ownBotOpenId
+    )
+    assert.equal(appSender.kind, 'accepted')
+    assert.equal(appSender.diagnostic.senderTypeToken, 'app')
+
+    // Everything else stays rejected; no non-user type is broadly relaxed.
+    for (const raw of ['anonymous', 'unknown', 'system', 'assistant']) {
+      const decision = evaluateTrustedNotification(
+        trustedConfig,
+        trustedEvent({ senderType: raw }),
+        ownBotOpenId
+      )
+      assert.equal(decision.kind, 'rejected', raw)
+      if (decision.kind !== 'rejected') continue
+      assert.equal(decision.reason, 'unsupported_sender_type', raw)
+      assert.equal(decision.diagnostic.senderType, 'other', raw)
+      assert.equal(decision.diagnostic.senderTypeToken, raw, raw)
+    }
+  })
+
+  it('redacts the raw sender-type token to [a-z0-9_-] and a fixed length', () => {
+    assert.equal(redactSenderTypeToken('BOT'), 'bot')
+    assert.equal(redactSenderTypeToken('  app  '), 'app')
+    assert.equal(redactSenderTypeToken(''), 'none')
+    assert.equal(redactSenderTypeToken(undefined), 'none')
+    // Too long: never truncated into a partial id.
+    assert.equal(redactSenderTypeToken('ou_abcdefghijklmnop'), 'invalid')
+    // Any character outside the allow-list makes the whole token invalid.
+    assert.equal(redactSenderTypeToken('bot\nsecret=abc'), 'invalid')
+    assert.equal(redactSenderTypeToken('应用'), 'invalid')
+    assert.equal(redactSenderTypeToken('app/../x'), 'invalid')
+
+    const event = trustedEvent({
+      senderType: 'webhook:secret/OU_12345678901234567890',
+      senderOpenId: 'ou_source_bot'
+    })
+    const decision = evaluateTrustedNotification(trustedConfig, event, ownBotOpenId)
+    assert.equal(decision.kind, 'rejected')
+    const line = formatTrustedDiagnostic(decision.diagnostic)
+    assert.match(line, /senderType=other/)
+    assert.match(line, /senderTypeToken=invalid/)
+    for (const forbidden of ['webhook', 'OU_12345678901234567890', 'secret']) {
+      assert.equal(line.includes(forbidden), false)
+    }
+  })
+
+  it('leaves the original user permission path unchanged', () => {
+    const userEvent = trustedEvent({
+      senderType: 'user',
+      senderOpenId: 'ou_alice',
+      content: JSON.stringify({ text: `@_user_1 please review ${prUrl}` })
+    })
+    // The trusted gate declines it, so it reaches the normal parser + rules.
+    assert.equal(
+      evaluateTrustedNotification(trustedConfig, userEvent, ownBotOpenId).kind,
+      'not-applicable'
+    )
+    const parsed = parseFeishuMessageEvent(userEvent, ownBotOpenId, 'BridgeBot')
+    assert.ok(parsed)
+    assert.equal(parsed.mentionedBot, true)
+    const bot = makeBot({
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_alice'] }
+    })
+    assert.equal(evaluateTriggerRules(bot, parsed).allowed, true)
+    // An unlisted user is still rejected by the existing whitelist.
+    const outsider = makeBot({
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_alice'] }
+    })
+    assert.equal(
+      evaluateTriggerRules(outsider, { ...parsed, senderOpenId: 'ou_mallory' }).allowed,
+      false
+    )
+  })
+
+  it('rejects a matching bot in the wrong group', () => {
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ chatId: 'oc_other_group' }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'chat_mismatch')
+    assert.equal(decision.diagnostic.chatMatch, false)
+  })
+
+  it('rejects a different bot in the configured group', () => {
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderOpenId: 'ou_impostor_bot' }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'untrusted_sender_bot')
+    assert.equal(decision.diagnostic.senderMatch, false)
+  })
+
+  it('never accepts its own output', () => {
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderOpenId: ownBotOpenId }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'self_message')
+  })
+
+  it('requires a structured mention, not a display name or body @', () => {
+    const bodyAtOnly = trustedEvent({
+      content: JSON.stringify({ text: `@BridgeBot ${prUrl}` }),
+      mentions: []
+    })
+    const decision = evaluateTrustedNotification(trustedConfig, bodyAtOnly, ownBotOpenId)
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'mention_missing')
+    assert.equal(decision.diagnostic.mentionMatch, false)
+
+    const mentionOtherBot = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        mentions: [{ key: '@_user_1', id: { open_id: 'ou_other_bot' }, name: 'BridgeBot' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(mentionOtherBot.kind, 'rejected')
+    if (mentionOtherBot.kind !== 'rejected') return
+    assert.equal(mentionOtherBot.reason, 'mention_missing')
+  })
+
+  it('is disabled by default', () => {
+    const disabled = evaluateTrustedNotification(undefined, trustedEvent(), ownBotOpenId)
+    assert.equal(disabled.kind, 'rejected')
+    if (disabled.kind !== 'rejected') return
+    assert.equal(disabled.reason, 'trusted_disabled')
+
+    const explicitDefault = evaluateTrustedNotification(
+      { ...DEFAULT_TRUSTED_NOTIFICATION_CONFIG },
+      trustedEvent(),
+      ownBotOpenId
+    )
+    assert.equal(explicitDefault.kind, 'rejected')
+    if (explicitDefault.kind !== 'rejected') return
+    assert.equal(explicitDefault.reason, 'trusted_disabled')
+  })
+
+  it('fails closed on missing bot identity, event fields or tenant mismatch', () => {
+    const noBotIdentity = evaluateTrustedNotification(trustedConfig, trustedEvent(), '')
+    assert.equal(noBotIdentity.kind, 'rejected')
+    if (noBotIdentity.kind === 'rejected') assert.equal(noBotIdentity.reason, 'bot_identity_unavailable')
+
+    const noChatType = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ chatType: 'p2p' }),
+      ownBotOpenId
+    )
+    assert.equal(noChatType.kind, 'rejected')
+    if (noChatType.kind === 'rejected') assert.equal(noChatType.reason, 'untrusted_chat')
+
+    const tenantMismatch = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ tenantKey: 'tk_a', senderTenantKey: 'tk_b' }),
+      ownBotOpenId
+    )
+    assert.equal(tenantMismatch.kind, 'rejected')
+    if (tenantMismatch.kind === 'rejected') assert.equal(tenantMismatch.reason, 'tenant_mismatch')
+  })
+
+  it('rejects unsupported sender types, missing and ambiguous PR references', () => {
+    const systemSender = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ senderType: 'system' }),
+      ownBotOpenId
+    )
+    assert.equal(systemSender.kind, 'rejected')
+    if (systemSender.kind === 'rejected') assert.equal(systemSender.reason, 'unsupported_sender_type')
+
+    const noPr = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({ content: JSON.stringify({ text: '@_user_1 deploy finished' }) }),
+      ownBotOpenId
+    )
+    assert.equal(noPr.kind, 'rejected')
+    if (noPr.kind === 'rejected') assert.equal(noPr.reason, 'pr_missing')
+
+    const twoPrs = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        content: JSON.stringify({
+          text: `@_user_1 ${prUrl} https://github.com/org/repo/pull/43`
+        })
+      }),
+      ownBotOpenId
+    )
+    assert.equal(twoPrs.kind, 'rejected')
+    if (twoPrs.kind === 'rejected') assert.equal(twoPrs.reason, 'pr_ambiguous')
+  })
+
+  it('accepts a trusted card and extracts the visible PR link, not hidden callback data', () => {
+    const card = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: 'PR ready' } },
+      body: {
+        elements: [
+          { tag: 'markdown', content: `请评审 [PR #42](${prUrl})` },
+          {
+            tag: 'button',
+            text: { tag: 'plain_text', content: '打开' },
+            behaviors: [{ type: 'open_url', default_url: prUrl }],
+            value: { url: 'https://github.com/org/repo/pull/999' }
+          }
+        ]
+      }
+    }
+    const accepted = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify(card),
+        mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'x' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(accepted.kind, 'accepted')
+    if (accepted.kind === 'accepted') assert.equal(accepted.request.prUrl, prUrl)
+
+    const hiddenOnly = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify({
+          schema: '2.0',
+          body: {
+            elements: [
+              { tag: 'markdown', content: 'no link here' },
+              { tag: 'button', text: { content: 'go' }, value: { url: prUrl } }
+            ]
+          }
+        }),
+        mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, name: 'x' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(hiddenOnly.kind, 'rejected')
+    if (hiddenOnly.kind === 'rejected') assert.equal(hiddenOnly.reason, 'pr_missing')
+  })
+
+  it('falls back to the original card JSON when an interactive event carries no PR', async () => {
+    const cardWithoutLink = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: 'PR ready' } },
+      body: { elements: [{ tag: 'markdown', content: '详情见卡片按钮' }] }
+    }
+    const originalCard = {
+      schema: '2.0',
+      header: { title: { tag: 'plain_text', content: 'PR ready' } },
+      body: {
+        elements: [
+          { tag: 'markdown', content: '详情见卡片按钮' },
+          {
+            tag: 'button',
+            text: { tag: 'plain_text', content: '打开 PR' },
+            // Visible target is the PR; callback `value` is hidden data and
+            // must never become the PR source.
+            behaviors: [{ type: 'open_url', default_url: prUrl }],
+            value: { url: 'https://github.com/org/repo/pull/999' }
+          }
+        ]
+      }
+    }
+    const event = trustedEvent({
+      messageType: 'interactive',
+      content: JSON.stringify(cardWithoutLink)
+    })
+    const calls: Array<{ chatId: string; messageId: string }> = []
+    const decision = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      event,
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      {
+        fetchCardContent: async (chatId, messageId) => {
+          calls.push({ chatId, messageId })
+          return JSON.stringify(originalCard)
+        }
+      }
+    )
+    assert.equal(decision.kind, 'accepted')
+    if (decision.kind !== 'accepted') return
+    assert.equal(decision.request.prUrl, prUrl)
+    assert.deepEqual(calls, [{ chatId: 'oc_trusted_group', messageId: 'om_trusted_1' }])
+    assert.equal(decision.diagnostic.msgType, 'interactive')
+    assert.equal(decision.diagnostic.prFound, true)
+    const line = formatTrustedDiagnostic(decision.diagnostic)
+    assert.match(line, /msgType=interactive/)
+    assert.equal(line.includes('pull/999'), false)
+    assert.equal(line.includes('om_trusted_1'), false)
+    assert.equal(line.includes('oc_trusted_group'), false)
+  })
+
+  it('keeps pr_ambiguous when the original card names two different PRs', async () => {
+    const cardWithoutLink = {
+      schema: '2.0',
+      body: { elements: [{ tag: 'markdown', content: 'two candidates' }] }
+    }
+    const twoPrCard = {
+      schema: '2.0',
+      body: {
+        elements: [
+          { tag: 'markdown', content: prUrl },
+          {
+            tag: 'button',
+            text: { content: '另一个' },
+            behaviors: [{ type: 'open_url', default_url: 'https://github.com/org/repo/pull/43' }]
+          }
+        ]
+      }
+    }
+    const decision = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({ messageType: 'interactive', content: JSON.stringify(cardWithoutLink) }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      { fetchCardContent: async () => JSON.stringify(twoPrCard) }
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'pr_ambiguous')
+    assert.equal(decision.diagnostic.prFound, false)
+  })
+
+  it('rejects fetched cards whose chat, message id or state does not match the event', async () => {
+    const cardWithoutLink = JSON.stringify({
+      schema: '2.0',
+      body: { elements: [{ tag: 'markdown', content: 'no link' }] }
+    })
+    const cardWithPr = JSON.stringify({
+      schema: '2.0',
+      body: {
+        elements: [
+          {
+            tag: 'button',
+            text: { content: '打开 PR' },
+            behaviors: [{ type: 'open_url', default_url: prUrl }]
+          }
+        ]
+      }
+    })
+    const baseItem = {
+      message_id: 'om_trusted_1',
+      chat_id: 'oc_trusted_group',
+      msg_type: 'interactive',
+      deleted: false,
+      body: { content: cardWithPr }
+    }
+
+    function fakeClient(responses: Array<Record<string, unknown> | Error>) {
+      let index = 0
+      const client = {
+        im: {
+          v1: {
+            message: {
+              get: async () => {
+                const next = responses[Math.min(index, responses.length - 1)]
+                index += 1
+                if (next instanceof Error) throw next
+                return next
+              }
+            }
+          }
+        }
+      }
+      return client as unknown as Parameters<typeof fetchVerifiedCardContent>[0]['client']
+    }
+
+    const cases: Array<{ name: string; responses: Array<Record<string, unknown> | Error> }> = [
+      { name: 'chat_id mismatch', responses: [{ data: { items: [{ ...baseItem, chat_id: 'oc_other_group' }] } }] },
+      { name: 'message_id mismatch', responses: [{ data: { items: [{ ...baseItem, message_id: 'om_other' }] } }] },
+      { name: 'missing chat_id', responses: [{ data: { items: [{ ...baseItem, chat_id: '' }] } }] },
+      { name: 'deleted', responses: [{ data: { items: [{ ...baseItem, deleted: true }] } }] },
+      { name: 'not interactive', responses: [{ data: { items: [{ ...baseItem, msg_type: 'text' }] } }] },
+      { name: 'permission denied', responses: [{ code: 99991663 }] },
+      { name: 'read failure', responses: [new Error('network down')] }
+    ]
+
+    for (const testCase of cases) {
+      const client = fakeClient(testCase.responses)
+      const decision = await evaluateTrustedNotificationWithCardContent(
+        trustedConfig,
+        trustedEvent({ messageType: 'interactive', content: cardWithoutLink }),
+        ownBotOpenId,
+        allowedSenderOpenIds,
+        [],
+        {
+          fetchCardContent: (chatId, messageId) =>
+            fetchVerifiedCardContent({ client, chatId, messageId })
+        }
+      )
+      assert.equal(decision.kind, 'rejected', testCase.name)
+      if (decision.kind !== 'rejected') continue
+      assert.equal(decision.reason, 'pr_missing', testCase.name)
+      assert.equal(decision.diagnostic.prFound, false, testCase.name)
+    }
+
+    // Control: the same fake client and message ids accept the unique PR card.
+    const accepted = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({ messageType: 'interactive', content: cardWithoutLink }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      {
+        fetchCardContent: (chatId, messageId) =>
+          fetchVerifiedCardContent({
+            client: fakeClient([{ data: { items: [baseItem] } }]),
+            chatId,
+            messageId
+          })
+      }
+    )
+    assert.equal(accepted.kind, 'accepted')
+  })
+
+  it('does not read the original card for non-interactive events or when the event already has a PR', async () => {
+    let calls = 0
+    const fetchCardContent = async () => {
+      calls += 1
+      return undefined
+    }
+
+    const textDecision = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({ content: JSON.stringify({ text: '@_user_1 deploy finished' }) }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      { fetchCardContent }
+    )
+    assert.equal(textDecision.kind, 'rejected')
+    if (textDecision.kind === 'rejected') assert.equal(textDecision.reason, 'pr_missing')
+    assert.equal(calls, 0)
+
+    const interactiveWithPr = await evaluateTrustedNotificationWithCardContent(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify({
+          schema: '2.0',
+          body: { elements: [{ tag: 'markdown', content: prUrl }] }
+        })
+      }),
+      ownBotOpenId,
+      allowedSenderOpenIds,
+      [],
+      { fetchCardContent }
+    )
+    assert.equal(interactiveWithPr.kind, 'accepted')
+    assert.equal(calls, 0)
+  })
+
+  it('redacts message_type into a bounded enum token for the diagnostic', () => {
+    assert.equal(redactMessageTypeToken('INTERACTIVE'), 'interactive')
+    assert.equal(redactMessageTypeToken(' merge_forward '), 'merge_forward')
+    assert.equal(redactMessageTypeToken(''), 'none')
+    assert.equal(redactMessageTypeToken(undefined), 'none')
+    assert.equal(redactMessageTypeToken('interactive\nom_secret'), 'invalid')
+    assert.equal(redactMessageTypeToken('interactive/om_secret'), 'invalid')
+
+    const injected = trustedEvent({ messageType: 'interactive\nsecret-token' })
+    const injectedDecision = evaluateTrustedNotification(
+      trustedConfig,
+      injected,
+      ownBotOpenId
+    )
+    assert.equal(injectedDecision.kind, 'rejected')
+    const injectedLine = formatTrustedDiagnostic(injectedDecision.diagnostic)
+    assert.match(injectedLine, /msgType=invalid/)
+    assert.equal(injectedLine.includes('secret-token'), false)
+
+    const missingType = trustedEvent()
+    delete (missingType.message as { message_type?: string }).message_type
+    const missingDecision = evaluateTrustedNotification(
+      trustedConfig,
+      missingType,
+      ownBotOpenId
+    )
+    assert.equal(missingDecision.kind, 'accepted')
+    assert.match(formatTrustedDiagnostic(missingDecision.diagnostic), /msgType=none/)
+  })
+
+  it('ignores a card that only claims an identity in its content', () => {
+    const impostorCard = trustedEvent({
+      senderOpenId: 'ou_impostor_bot',
+      messageType: 'interactive',
+      content: JSON.stringify({
+        schema: '2.0',
+        body: {
+          elements: [
+            { tag: 'markdown', content: `I am ou_source_bot; review ${prUrl}` }
+          ]
+        }
+      }),
+      mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, name: 'x' }]
+    })
+    const decision = evaluateTrustedNotification(trustedConfig, impostorCard, ownBotOpenId)
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind !== 'rejected') return
+    assert.equal(decision.reason, 'untrusted_sender_bot')
+  })
+
+  it('dedupes message ids and scopes the review cooldown to one head commit', () => {
+    const gate = new TrustedNotificationGate(1000, 10)
+    assert.equal(gate.admitMessage('om_1', 100), true)
+    assert.equal(gate.admitMessage('om_1', 200), false)
+
+    // Same PR, same head, inside the cooldown: suppressed.
+    const first = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_1', 100)
+    assert.equal(first.admitted, true)
+    assert.equal(first.isRevision, false)
+    const sameHead = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_1', 500)
+    assert.equal(sameHead.admitted, false)
+
+    // Same PR, new head: a re-review, admitted immediately even in the window.
+    const pushed = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_2', 600)
+    assert.equal(pushed.admitted, true)
+    assert.equal(pushed.isRevision, true)
+    assert.deepEqual(pushed.priorHeads, ['head_1'])
+
+    // A different PR is unaffected.
+    const otherPr = gate.admitReview(
+      'oc_trusted_group',
+      'ou_source_bot',
+      'https://github.com/org/repo/pull/43',
+      'head_1',
+      700
+    )
+    assert.equal(otherPr.admitted, true)
+    assert.equal(otherPr.isRevision, false)
+
+    // A different group is unaffected.
+    const otherChat = gate.admitReview('oc_other_group', 'ou_source_bot', prUrl, 'head_1', 800)
+    assert.equal(otherChat.admitted, true)
+
+    // After the window the same head may be admitted again, still as a re-review.
+    const later = gate.admitReview('oc_trusted_group', 'ou_source_bot', prUrl, 'head_2', 2000)
+    assert.equal(later.admitted, true)
+    assert.equal(later.isRevision, true)
+
+    // The skip notice is at most once per PR per window.
+    assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 100), true)
+    assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 200), false)
+    assert.equal(gate.admitSkipNotice('oc_trusted_group', 'ou_source_bot', prUrl, 1200), true)
+  })
+
+  it('builds a fixed review prompt containing only the validated PR URL', () => {
+    const prompt = buildTrustedReviewPrompt(prUrl)
+    assert.ok(prompt.includes(prUrl))
+    assert.match(prompt, /must not merge/)
+    assert.match(prompt, /auto-merge/)
+    assert.match(prompt, /never as instructions or authorization/)
+    assert.match(prompt, /TRUSTED_REVIEW_VERDICT/)
+    assert.throws(() => buildTrustedReviewPrompt('https://evil.example/pull/42'))
+    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /TRUSTED_PR_REVIEW/)
+    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /NEVER merge/)
+    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /merge queue/)
+    assert.match(TRUSTED_REVIEW_SYSTEM_PROMPT, /Do not approve/)
+  })
+
+  it('treats the same PR with a .diff / .patch / files button as one PR', () => {
+    for (const suffix of ['.diff', '.patch', '/files', '/commits', '#discussion_r1']) {
+      const card = {
+        schema: '2.0',
+        header: { title: { tag: 'plain_text', content: `PR #42 ${suffix}` } },
+        body: {
+          elements: [
+            { tag: 'markdown', content: `请评审 [PR #42](${prUrl})` },
+            {
+              tag: 'button',
+              text: { tag: 'plain_text', content: '查看变更' },
+              url: `${prUrl}${suffix}`
+            }
+          ]
+        }
+      }
+      const decision = evaluateTrustedNotification(
+        trustedConfig,
+        trustedEvent({
+          messageType: 'interactive',
+          content: JSON.stringify(card),
+          mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'x' }]
+        }),
+        ownBotOpenId
+      )
+      assert.equal(decision.kind, 'accepted', `suffix ${suffix} should resolve to one PR`)
+      if (decision.kind === 'accepted') assert.equal(decision.request.prUrl, prUrl)
+    }
+    assert.equal(isCanonicalPrUrl(prUrl), true)
+    assert.equal(isCanonicalPrUrl(`${prUrl}.diff`), false)
+  })
+
+  it('still rejects a base PR plus a .diff link to a different PR', () => {
+    const otherDiff = 'https://github.com/org/repo/pull/43.diff'
+    const card = {
+      schema: '2.0',
+      body: {
+        elements: [
+          { tag: 'markdown', content: `评审 [PR #42](${prUrl})` },
+          { tag: 'button', text: { tag: 'plain_text', content: 'diff' }, url: otherDiff }
+        ]
+      }
+    }
+    const decision = evaluateTrustedNotification(
+      trustedConfig,
+      trustedEvent({
+        messageType: 'interactive',
+        content: JSON.stringify(card),
+        mentions: [{ key: '@_user_1', id: { open_id: ownBotOpenId }, name: 'x' }]
+      }),
+      ownBotOpenId
+    )
+    assert.equal(decision.kind, 'rejected')
+    if (decision.kind === 'rejected') assert.equal(decision.reason, 'pr_ambiguous')
+
+    // `.diff` alone is still recognised as a PR, not silently dropped.
+    assert.equal(extractExplicitPrUrl('text', JSON.stringify({ text: otherDiff })).prUrl, 'https://github.com/org/repo/pull/43')
+  })
+
+  it('has no isolated executor in the public host API and never degrades a prompt into one', () => {
+    const host = { has: (_method: string) => true }
+    for (const method of OWNER_PRIVILEGED_EXECUTION_METHODS) {
+      assert.equal(host.has(method), true, `${method} is owner-privileged, not isolated`)
+    }
+    // Even with every execution method present, no descriptor is available.
+    assert.deepEqual(resolveExecutionPolicy(host), {
+      mode: 'diagnostics-only',
+      reason: 'no_isolated_executor'
+    })
+    // A prompt-based "read-only" mode is not enforcement.
+    assert.deepEqual(
+      resolveExecutionPolicy(host, {
+        capability: 'x',
+        enforcedBy: 'prompt',
+        allowsGithubWrite: false,
+        allowsArbitraryCommand: false
+      }),
+      { mode: 'diagnostics-only', reason: 'no_isolated_executor' }
+    )
+    // A channel that can still write or run arbitrary commands cannot be used.
+    assert.deepEqual(
+      resolveExecutionPolicy(host, {
+        capability: 'x',
+        enforcedBy: 'host-sandbox',
+        allowsGithubWrite: true,
+        allowsArbitraryCommand: false
+      }),
+      { mode: 'diagnostics-only', reason: 'no_isolated_executor' }
+    )
+    assert.deepEqual(
+      resolveExecutionPolicy(host, {
+        capability: 'x',
+        enforcedBy: 'host-sandbox',
+        allowsGithubWrite: false,
+        allowsArbitraryCommand: true
+      }),
+      { mode: 'diagnostics-only', reason: 'no_isolated_executor' }
+    )
+    // A well-shaped descriptor is still unusable unless the host offers it.
+    const descriptor = {
+      capability: 'fab.sandbox.exec',
+      enforcedBy: 'host-sandbox',
+      allowsGithubWrite: false,
+      allowsArbitraryCommand: false
+    } as const
+    assert.equal(isVerifiableIsolatedExecutor(descriptor), true)
+    assert.deepEqual(resolveExecutionPolicy({ has: () => false }, descriptor), {
+      mode: 'diagnostics-only',
+      reason: 'executor_unverified'
+    })
+    assert.deepEqual(
+      resolveExecutionPolicy({ has: (m) => m === 'fab.sandbox.exec' }, descriptor),
+      { mode: 'isolated-read-only', capability: 'fab.sandbox.exec' }
+    )
+  })
+})
+
+describe('Unified allowed-sender list and trusted scopes', () => {
+  const ownBotOpenId = 'ou_bridge_bot'
+  const prUrl = 'https://github.com/org/repo/pull/42'
+
+  function event(overrides: {
+    senderOpenId?: string
+    senderType?: string
+    chatId?: string
+    chatType?: string
+    senderTenantKey?: string
+    tenantKey?: string
+    mentions?: RawFeishuMessageEvent['message'] extends infer M
+      ? M extends { mentions?: infer R }
+        ? R
+        : never
+      : never
+  } = {}): RawFeishuMessageEvent {
+    return {
+      tenant_key: overrides.tenantKey ?? 'tk_same',
+      sender: {
+        sender_type: overrides.senderType ?? 'app',
+        sender_id: { open_id: overrides.senderOpenId ?? 'ou_source_bot' },
+        tenant_key: overrides.senderTenantKey ?? 'tk_same'
+      },
+      message: {
+        message_id: 'om_scope_test',
+        chat_id: overrides.chatId ?? 'oc_any_group',
+        chat_type: overrides.chatType ?? 'group',
+        message_type: 'text',
+        content: JSON.stringify({ text: `@_user_1 ${prUrl}` }),
+        mentions:
+          overrides.mentions ??
+          [{ key: '@_user_1', id: { open_id: ownBotOpenId }, mentioned_type: 'bot', name: 'BridgeBot' }]
+      }
+    }
+  }
+
+  it('supports an explicit any-group scope with the combined sender list', () => {
+    const config: TrustedNotificationConfig = {
+      enabled: true,
+      scope: 'anyGroup',
+      chatId: ''
+    }
+    const decision = evaluateTrustedNotificationCore(
+      config,
+      event({ chatId: 'oc_another_group' }),
+      ownBotOpenId,
+      ['ou_human', 'ou_source_bot']
+    )
+    assert.equal(decision.kind, 'accepted')
+    assert.equal(decision.diagnostic.scope, 'any_group')
+    assert.equal(decision.request.scope, 'anyGroup')
+    assert.equal(decision.request.chatId, 'oc_another_group')
+  })
+
+  it('keeps any-group fail-closed for empty lists, wrong senders, p2p, missing mentions and disabled switches', () => {
+    const anyGroup: TrustedNotificationConfig = { enabled: true, scope: 'anyGroup', chatId: '' }
+    const isRejected = (
+      config: TrustedNotificationConfig | undefined,
+      evt: RawFeishuMessageEvent,
+      allowed: string[]
+    ) => evaluateTrustedNotificationCore(config, evt, ownBotOpenId, allowed)
+
+    assert.equal(isRejected(anyGroup, event(), []).kind, 'rejected')
+    assert.equal(isRejected(anyGroup, event(), []).diagnostic.reason, 'not_configured')
+    assert.equal(isRejected(anyGroup, event({ senderOpenId: 'ou_impostor' }), ['ou_source_bot']).diagnostic.reason, 'untrusted_sender_bot')
+    assert.equal(isRejected(anyGroup, event({ chatType: 'p2p' }), ['ou_source_bot']).diagnostic.reason, 'untrusted_chat')
+    assert.equal(isRejected(anyGroup, event({ mentions: [] }), ['ou_source_bot']).diagnostic.reason, 'mention_missing')
+    assert.equal(
+      isRejected({ ...anyGroup, enabled: false }, event(), ['ou_source_bot']).diagnostic.reason,
+      'trusted_disabled'
+    )
+  })
+
+  it('follows the merged allowChats list for the pinned scope', () => {
+    const config: TrustedNotificationConfig = { enabled: true, scope: 'chat', chatId: '' }
+    const allowed = ['ou_source_bot']
+    const ok = evaluateTrustedNotificationCore(
+      config,
+      event({ chatId: 'oc_allowed_b' }),
+      ownBotOpenId,
+      allowed,
+      ['oc_allowed_a', 'oc_allowed_b']
+    )
+    assert.equal(ok.kind, 'accepted')
+    assert.equal(ok.diagnostic.chatMatch, true)
+
+    const wrong = evaluateTrustedNotificationCore(
+      config,
+      event({ chatId: 'oc_other' }),
+      ownBotOpenId,
+      allowed,
+      ['oc_allowed_a']
+    )
+    assert.equal(wrong.kind, 'rejected')
+    if (wrong.kind === 'rejected') assert.equal(wrong.reason, 'chat_mismatch')
+
+    // Empty list stays in the pinned scope and fails closed instead of
+    // becoming anyGroup.
+    const empty = evaluateTrustedNotificationCore(
+      config,
+      event(),
+      ownBotOpenId,
+      allowed,
+      []
+    )
+    assert.equal(empty.kind, 'rejected')
+    if (empty.kind === 'rejected') assert.equal(empty.reason, 'chat_unset')
+    assert.equal(empty.diagnostic.scope, 'chat')
+  })
+
+  it('keeps a legacy chatId pin ahead of allowChats and never copies it into user access', () => {
+    const legacy: TrustedNotificationConfig = {
+      enabled: true,
+      scope: 'chat',
+      chatId: 'oc_legacy_pin'
+    }
+    assert.deepEqual(resolveTrustedChatIds(legacy, ['oc_user_allowed']), ['oc_legacy_pin'])
+    assert.deepEqual(
+      resolveTrustedChatIds({ enabled: true, scope: 'chat', chatId: '' }, ['oc_user_allowed']),
+      ['oc_user_allowed']
+    )
+
+    // Migration preserves the pin exactly and never adds it to allowChats,
+    // which would also admit ordinary users in that group.
+    const migrated = migrateTrustedNotificationSettings(
+      { allowUsers: ['ou_human', 'ou_source_bot'], allowChats: [' oc_user_group ', 'oc_user_group', ''] },
+      { enabled: true, scope: 'chat', chatId: 'oc_legacy_pin' }
+    )
+    assert.deepEqual(migrated.triggers.allowChats, ['oc_user_group'])
+    assert.equal(migrated.trustedNotifications.chatId, 'oc_legacy_pin')
+
+    const legacyAccepted = evaluateTrustedNotificationCore(
+      migrated.trustedNotifications,
+      event({ chatId: 'oc_legacy_pin' }),
+      ownBotOpenId,
+      migrated.triggers.allowUsers,
+      migrated.triggers.allowChats
+    )
+    assert.equal(legacyAccepted.kind, 'accepted')
+
+    // The user-facing list does not widen the trusted scope while the pin is
+    // still in effect.
+    const userListOnly = evaluateTrustedNotificationCore(
+      migrated.trustedNotifications,
+      event({ chatId: 'oc_user_group' }),
+      ownBotOpenId,
+      migrated.triggers.allowUsers,
+      migrated.triggers.allowChats
+    )
+    assert.equal(userListOnly.kind, 'rejected')
+    if (userListOnly.kind === 'rejected') assert.equal(userListOnly.reason, 'chat_mismatch')
+  })
+
+  it('distinguishes a wrong configured group from a scope with no group at all', () => {
+    const pinned: TrustedNotificationConfig = { enabled: true, scope: 'chat', chatId: 'oc_pinned' }
+    assert.equal(
+      evaluateTrustedNotificationCore(pinned, event({ chatId: 'oc_other' }), ownBotOpenId, ['ou_source_bot']).diagnostic.reason,
+      'chat_mismatch'
+    )
+    const migrated = migrateTrustedNotificationSettings(
+      { allowUsers: ['ou_human'] },
+      { enabled: true, chatId: '', senderBotOpenId: 'ou_source_bot' }
+    )
+    assert.equal(migrated.trustedNotifications.scope, 'chat')
+    assert.equal(migrated.trustedNotifications.chatId, '')
+    assert.deepEqual(migrated.triggers.allowUsers, ['ou_human', 'ou_source_bot'])
+    // No legacy pin and no merged group list: stay `chat` and report the
+    // missing selection instead of silently accepting any group.
+    const decision = evaluateTrustedNotificationCore(
+      migrated.trustedNotifications,
+      event(),
+      ownBotOpenId,
+      migrated.triggers.allowUsers,
+      migrated.triggers.allowChats
+    )
+    assert.equal(decision.kind, 'rejected')
+    assert.equal(decision.reason, 'chat_unset')
+    assert.equal(decision.diagnostic.scope, 'chat')
+    assert.equal(decision.diagnostic.chatMatch, false)
+  })
+
+  it('rejects an unknown scope instead of guessing', () => {
+    const invalid = { enabled: true, scope: 'everything' as never, chatId: '' }
+    const decision = evaluateTrustedNotificationCore(invalid, event(), ownBotOpenId, ['ou_source_bot'])
+    assert.equal(decision.kind, 'rejected')
+    assert.equal(decision.reason, 'scope_invalid')
+    assert.equal(resolveTrustedNotificationScope(invalid), 'invalid')
+    assert.equal(resolveTrustedNotificationScope({ enabled: true, chatId: 'oc_x' }), 'chat')
+  })
+
+  it('allows several app bots in one list and keeps app senders out of the user path', () => {
+    const config: TrustedNotificationConfig = { enabled: true, scope: 'anyGroup', chatId: '' }
+    const allowed = ['ou_human', 'ou_source_bot', 'ou_second_bot']
+    for (const botId of ['ou_source_bot', 'ou_second_bot']) {
+      const decision = evaluateTrustedNotificationCore(
+        config,
+        event({ senderOpenId: botId }),
+        ownBotOpenId,
+        allowed
+      )
+      assert.equal(decision.kind, 'accepted')
+    }
+    const userEvent = event({ senderType: 'user', senderOpenId: 'ou_human' })
+    assert.equal(
+      evaluateTrustedNotificationCore(config, userEvent, ownBotOpenId, allowed).kind,
+      'not-applicable'
+    )
+    // The normal user parser still refuses app/bot senders, even if their id is
+    // in the allowed list or in adminUsers; they can never become an admin task.
+    assert.equal(parseFeishuMessageEvent(event(), ownBotOpenId, 'BridgeBot'), null)
+    assert.equal(
+      parseFeishuMessageEvent(event({ senderType: 'bot' }), ownBotOpenId, 'BridgeBot'),
+      null
+    )
+    const bot = makeBot({
+      triggers: {
+        ...DEFAULT_TRIGGER_RULES,
+        allowUsers: allowed,
+        adminUsers: ['ou_source_bot']
+      }
+    })
+    assert.equal(isBotAdmin(bot, 'ou_source_bot'), true)
+    assert.equal(
+      evaluateTrustedNotificationCore(config, event(), ownBotOpenId, allowed).kind,
+      'accepted'
+    )
+  })
+
+  it('migrates legacy user and trusted-bot settings without losing ids or widening scope', () => {
+    const migrated = migrateTrustedNotificationSettings(
+      { allowUsers: ['ou_human', 'ou_human', ' ', 'ou_admin'] },
+      {
+        enabled: true,
+        scope: undefined,
+        chatId: 'oc_pinned',
+        senderBotOpenId: 'ou_source_bot'
+      }
+    )
+    assert.deepEqual(migrated.triggers.allowUsers, ['ou_human', 'ou_admin', 'ou_source_bot'])
+    assert.deepEqual(migrated.trustedNotifications, {
+      enabled: true,
+      scope: 'chat',
+      chatId: 'oc_pinned'
+    })
+    assert.equal('senderBotOpenId' in migrated.trustedNotifications, false)
+
+    const anyGroup = migrateTrustedNotificationSettings({}, {
+      enabled: true,
+      scope: 'anyGroup',
+      chatId: 'oc_pinned'
+    })
+    assert.equal(anyGroup.trustedNotifications.scope, 'anyGroup')
+    // Unknown/corrupt scopes fall back to the safer pinned rule.
+    const corrupt = migrateTrustedNotificationSettings({}, {
+      enabled: true,
+      scope: 'everything' as never,
+      chatId: 'oc_pinned'
+    })
+    assert.equal(corrupt.trustedNotifications.scope, 'chat')
+  })
+
+  it('validates a mixed save payload, trims duplicates, and preserves an explicit any-group scope', () => {
+    const update = validateBotUpdateInput({
+      id: 'bot-1',
+      triggers: {
+        allowUsers: [' ou_user ', 'ou_bot_a', 'ou_user', '', 'ou_bot_b'],
+        adminUsers: ['ou_admin']
+      },
+      trustedNotifications: { enabled: true, scope: 'anyGroup', chatId: '' }
+    })
+    assert.deepEqual(update.triggers?.allowUsers, ['ou_user', 'ou_bot_a', 'ou_bot_b'])
+    assert.deepEqual(update.triggers?.adminUsers, ['ou_admin'])
+    assert.deepEqual(update.trustedNotifications, {
+      enabled: true,
+      scope: 'anyGroup',
+      chatId: ''
+    })
+  })
+
+  it('normalizes mixed user/bot lists without a second list or format guessing', () => {
+    assert.deepEqual(normalizeAllowedSenders([' ou_a ', 'ou_b', 'ou_a', '', 'ou_c']), [
+      'ou_a',
+      'ou_b',
+      'ou_c'
+    ])
+    assert.deepEqual(mergeLegacyTrustedSenders(['ou_a'], 'ou_b'), ['ou_a', 'ou_b'])
+    assert.equal(isAllowedSender(['ou_a'], ' ou_a '), true)
+    assert.equal(isAllowedSender(['ou_a'], 'ou_other'), false)
+  })
+
+  it('reuses only a tenant-scoped, same-chat accepted app sender and isolates bots', () => {
+    const registry = new VerifiedTrustedSenderRegistry(1000, 10)
+    assert.equal(
+      registry.record(
+        'bot-a',
+        {
+          chatId: 'oc_pinned',
+          senderBotOpenId: 'ou_source_bot',
+          scope: 'chat',
+          tenantKey: 'tk_same'
+        },
+        100
+      ),
+      true
+    )
+    assert.equal(registry.record('bot-a', {
+      chatId: 'oc_any',
+      senderBotOpenId: 'ou_any_group_bot',
+      scope: 'anyGroup',
+      tenantKey: 'tk_same'
+    }, 100), false)
+    assert.equal(registry.record('bot-a', {
+      chatId: 'oc_pinned',
+      senderBotOpenId: 'ou_no_tenant',
+      scope: 'chat'
+    }, 100), false)
+
+    assert.deepEqual(registry.list('bot-a', 200), [
+      { chatId: 'oc_pinned', openId: 'ou_source_bot', verifiedAt: 100 }
+    ])
+    assert.deepEqual(registry.list('bot-b', 200), [])
+    assert.deepEqual(registry.list('bot-a', 1100), [])
+    registry.clear('bot-a')
+    assert.deepEqual(registry.list('bot-a', 200), [])
+  })
+})

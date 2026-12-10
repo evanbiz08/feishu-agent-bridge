@@ -1,3 +1,4 @@
+import * as Lark from '@larksuiteoapi/node-sdk'
 import type { OrcaWorkerApi } from 'orca/worker'
 import '../shared/protocol'
 import type {
@@ -10,14 +11,16 @@ import {
   validateBotCreateInput,
   validateBotUpdateInput,
   validateIdInput,
+  validateListBotChatsInput,
   validateTestConnectionInput,
   validateToggleInput
 } from '../shared/validation'
 import { AgentRegistry } from './agents/adapters'
 import { getCachedBotIdentity } from './feishu/avatarCache'
 import { FeishuBotManager } from './feishu/botManager'
+import { listBotChats, type ChatListClient } from './feishu/chatDirectory'
 import { QrOnboardingManager } from './feishu/qrOnboarding'
-import { testFeishuConnection } from './feishu/testConnection'
+import { resolveLarkDomain, testFeishuConnection } from './feishu/testConnection'
 import { MessagePipeline } from './pipeline'
 import { createPluginManager } from './plugins'
 import { SessionStore } from './session/sessionStore'
@@ -206,6 +209,14 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
     if (
       before &&
+      (before.appId !== updated.appId || before.domain !== updated.domain)
+    ) {
+      // Verified sender hints belong to one bot identity; never carry them to
+      // a different app/tenant.
+      botManager.clearVerifiedSenders(updated.id)
+    }
+    if (
+      before &&
       (before.environment !== updated.environment ||
         before.workspaceId !== updated.workspaceId ||
         before.agentId !== updated.agentId)
@@ -237,6 +248,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const { id } = validateIdInput(raw)
     const existing = botStore.getConfig(id)
     botManager.stopBot(id)
+    botManager.clearVerifiedSenders(id)
     await sessionStore.clear(id)
     pipeline.clearHistory(id)
     await botStore.delete(id)
@@ -310,6 +322,59 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       logs.warn('feishu', `Connection failed: ${res.error ?? 'unknown'}`, input.botId)
     }
     return res
+  })
+
+  orca.panels.handle('bots.listChats', async (raw) => {
+    const input = validateListBotChatsInput(raw)
+    const cfg = botStore.getConfig(input.botId)
+    if (!cfg) {
+      throw Object.assign(new Error(`Bot not found: ${input.botId}`), { code: 'invalid_params' })
+    }
+    const verifiedSenders = botManager.listVerifiedSenders(input.botId)
+    const secrets = await botStore.getSecrets(input.botId)
+    if (!secrets?.appSecret) {
+      logs.warn('chats', 'Group list unavailable: identity_unavailable', input.botId)
+      return jsonClean({ status: 'identity_unavailable' as const, verifiedSenders })
+    }
+    logs.registerSecret(secrets.appSecret)
+    try {
+      // A read-only tenant-token client built from this bot's own saved
+      // credentials. It does not start the WebSocket and never borrows another
+      // bot. No scope is requested automatically.
+      const client = new Lark.Client({
+        appId: cfg.appId,
+        appSecret: secrets.appSecret,
+        domain: resolveLarkDomain(cfg.domain),
+        loggerLevel: Lark.LoggerLevel.error
+      })
+      const result = await listBotChats(client as unknown as ChatListClient, {
+        query: input.query,
+        page: input.page,
+        pageSize: input.pageSize
+      })
+      if (result.status === 'ok') {
+        logs.info(
+          'chats',
+          `Listed ${result.page?.total ?? 0} verifiable group(s)`,
+          input.botId
+        )
+      } else {
+        // Only enums/codes; never names, chat ids, tokens or raw API text.
+        logs.warn(
+          'chats',
+          `Group list unavailable: ${result.status}${result.errorCode ? ` code=${result.errorCode}` : ''}`,
+          input.botId
+        )
+      }
+      return jsonClean({ ...result, verifiedSenders })
+    } catch (err) {
+      logs.warn(
+        'chats',
+        `Group list failed: ${err instanceof Error ? err.name : 'unknown_error'}`,
+        input.botId
+      )
+      return jsonClean({ status: 'error' as const, verifiedSenders })
+    }
   })
 
   orca.panels.handle('bots.startQrAuth', async (raw) => {
