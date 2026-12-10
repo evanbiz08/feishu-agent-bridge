@@ -1,7 +1,7 @@
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
-// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/preact/dist/preact.module.js
+// node_modules/preact/dist/preact.module.js
 var n;
 var l;
 var u;
@@ -285,7 +285,7 @@ n = w.slice, l = { __e: /* @__PURE__ */ __name(function(n2, l3, u4, t3) {
   return n2.__v.__b - l3.__v.__b;
 }, "e"), H.__r = 0, f = Math.random().toString(8), c = "__d" + f, a = "__a" + f, s = /(PointerCapture)$|Capture$/i, h = 0, p = V(false), v = V(true), y = 0;
 
-// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/preact/hooks/dist/hooks.module.js
+// node_modules/preact/hooks/dist/hooks.module.js
 var t2;
 var r2;
 var u2;
@@ -1012,7 +1012,7 @@ async function requestWorker(name, input, options) {
 }
 __name(requestWorker, "requestWorker");
 
-// ../../../../../../../../Users/evan/Desktop/Learn/feishu-agent-bridge/node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js
+// node_modules/preact/jsx-runtime/dist/jsxRuntime.module.js
 var f3 = 0;
 function u3(e3, t3, n2, o3, i3, u4) {
   t3 || (t3 = {});
