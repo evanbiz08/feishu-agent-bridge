@@ -498,7 +498,9 @@ export class MessagePipeline {
       const quoted = await fetchQuotedCardContext({
         client,
         chatId: msg.chatId,
-        parentMessageId: msg.parentMessageId
+        parentMessageId: msg.parentMessageId,
+        ownBotOpenId: bot.botOpenId,
+        ownAppId: bot.appId
       })
       if (quoted) quotedCardContext = quoted
     }

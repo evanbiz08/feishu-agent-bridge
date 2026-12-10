@@ -48,7 +48,10 @@ function getEnvPathKey(env: NodeJS.ProcessEnv): string {
 // invalid or closed IPC FD and abort with SIGABRT on startup (notably on Linux).
 const STRIPPED_CHILD_ENV_KEYS = [
   'NODE_CHANNEL_FD',
-  'NODE_CHANNEL_SERIALIZATION_MODE'
+  'NODE_CHANNEL_SERIALIZATION_MODE',
+  // The plugin host runs under Electron's Node mode. Forwarding this to the
+  // Orca CLI makes it treat `agent` as a script path instead of a command.
+  'ELECTRON_RUN_AS_NODE'
 ] as const
 
 export async function buildAugmentedEnv(): Promise<NodeJS.ProcessEnv> {

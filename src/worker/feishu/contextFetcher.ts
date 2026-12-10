@@ -171,6 +171,7 @@ interface QuotedMessageItem {
   chat_id?: string
   msg_type?: string
   deleted?: boolean
+  sender?: { id?: string; sender_type?: string }
   body?: { content?: string }
 }
 
@@ -297,6 +298,9 @@ export async function fetchQuotedCardContext(params: {
   client: Lark.Client
   chatId: string
   parentMessageId?: string
+  /** The bridge's own identities; a reply to our last card is not quoted context. */
+  ownBotOpenId?: string
+  ownAppId?: string
   maxChars?: number
 }): Promise<string> {
   const parentId = params.parentMessageId?.trim()
@@ -313,6 +317,20 @@ export async function fetchQuotedCardContext(params: {
     // Without a readable chat_id we cannot prove the parent is in this chat.
     if (!item.chat_id || item.chat_id !== params.chatId) return ''
     if (item.msg_type !== 'interactive') return ''
+
+    // In a thread, the user's reply often has the bot's previous card as its
+    // parent. Re-injecting that card would duplicate the conversation every
+    // turn; only cards from another sender are quoted context.
+    const senderId = item.sender?.id?.trim() ?? ''
+    const senderType = item.sender?.sender_type?.trim().toLowerCase() ?? ''
+    if (
+      senderId &&
+      (senderId === params.ownBotOpenId?.trim() ||
+        ((senderType === 'app' || senderType === 'bot') &&
+          senderId === params.ownAppId?.trim()))
+    ) {
+      return ''
+    }
 
     const maxChars = params.maxChars ?? MAX_QUOTED_CARD_TEXT_CHARS
     const card = extractInteractiveCardText(item.body?.content ?? '', { maxChars })

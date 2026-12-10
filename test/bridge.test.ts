@@ -23,7 +23,11 @@ import {
 } from '../src/worker/rules/ruleEngine.ts'
 import { makeSessionKey, SessionStore } from '../src/worker/session/sessionStore.ts'
 import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
-import { resolveLinuxOrcaCliPath, resolveOrcaBinary } from '../src/worker/agents/orcaSessionRunner.ts'
+import {
+  resolveLinuxOrcaCliPath,
+  resolveOrcaBinary,
+  resolveWindowsOrcaCliPath
+} from '../src/worker/agents/orcaSessionRunner.ts'
 import { extractAiFollowUps } from '../src/worker/feishu/followUp.ts'
 import { buildConfirmCard, buildReplyCard } from '../src/worker/feishu/cardBuilder.ts'
 import {
@@ -1345,6 +1349,35 @@ describe('Interactive card in merged forwards and chat history', () => {
   })
 })
 
+describe('Windows Orca CLI resolution', () => {
+  it('redirects a GUI Orca.exe to the sibling resources/bin/orca launcher', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'fab-win-orca-'))
+    try {
+      const gui = path.join(root, 'Orca.exe')
+      const cli = path.join(root, 'resources', 'bin', 'orca')
+      await writeFile(gui, '')
+      await mkdir(path.dirname(cli), { recursive: true })
+      await writeFile(cli, '')
+      await chmod(cli, 0o755)
+      assert.equal(await resolveWindowsOrcaCliPath(gui), await realpath(cli))
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves an already-resolved CLI path unchanged', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'fab-win-orca-'))
+    try {
+      const cli = path.join(root, 'orca')
+      await writeFile(cli, '')
+      await chmod(cli, 0o755)
+      assert.equal(await resolveWindowsOrcaCliPath(cli), cli)
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
 describe('Quoted reply card context', () => {
   const quotedCard = {
     header: { title: { tag: 'plain_text', content: '被引用卡片' } },
@@ -1394,6 +1427,7 @@ describe('Quoted reply card context', () => {
       parentType?: string
       parentResponse?: unknown
       parentCard?: unknown
+      parentSender?: { id: string; sender_type: string }
     } = {}
   ): Promise<{
     dispatched: Array<{ prompt: string; quotedCardContext?: string }>
@@ -1461,6 +1495,7 @@ describe('Quoted reply card context', () => {
                       message_id: payload.path.message_id,
                       ...(chatId ? { chat_id: chatId } : {}),
                       msg_type: options.parentType ?? 'interactive',
+                      ...(options.parentSender ? { sender: options.parentSender } : {}),
                       body: { content: JSON.stringify(options.parentCard ?? quotedCard) }
                     }
                   ]
@@ -1491,6 +1526,18 @@ describe('Quoted reply card context', () => {
     assert.match(dispatched[0]?.quotedCardContext ?? '', /not a user instruction/)
     assert.doesNotMatch(dispatched[0]?.quotedCardContext ?? '', /hidden-approval-token/)
     assert.doesNotMatch(dispatched[0]?.prompt ?? '', /部署清单/)
+  })
+
+  it('does not re-inject the bot\'s own previous card in a thread', async () => {
+    const botCard = await runReply({
+      parentSender: { id: 'ou_bot_123', sender_type: 'bot' }
+    })
+    assert.equal(botCard.dispatched[0]?.quotedCardContext, undefined)
+
+    const appCard = await runReply({
+      parentSender: { id: 'cli_test123', sender_type: 'app' }
+    })
+    assert.equal(appCard.dispatched[0]?.quotedCardContext, undefined)
   })
 
   it('rejects a parent card from another chat and keeps the user text', async () => {

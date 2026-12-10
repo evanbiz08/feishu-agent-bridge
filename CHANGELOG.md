@@ -2,6 +2,21 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.5.0] - 2026-12-10
+
+### Added
+- Merged #8: top-level group @mentions now reply in a Feishu thread, with one independent session per top-level mention and automatic root-session reuse for later thread events.
+- Merged #9: read the visible text and links of Feishu interactive cards in direct messages, merged forwards, and recent/quoted history.
+- Merged #9: default-off trusted source-bot notifications with exact `open_id`, structured mention, tenant, unique-PR and dedupe checks; accepted events are diagnostics-only and never dispatch an Agent or write to GitHub.
+- Merged #9: one merged allowed-sender list, one group list, a group picker backed by `im.v1.chat.list`, and verified-sender suggestions.
+
+### Changed
+- Kept the per-turn `[FEISHU_BRIDGE]` rule block compact; quoted-card and chat-history safety guidance stays inside their own reference blocks.
+- Quoted-card context now skips cards sent by this bot itself, so a thread reply to the bot's previous card does not re-inject that card every turn.
+
+### Fixed
+- Windows local-agent detection: resolve the sibling `resources\bin\orca` CLI instead of the desktop `Orca.exe` found in the plugin host's cwd, and strip inherited `ELECTRON_RUN_AS_NODE` from spawned CLI processes (#7).
+
 ## [0.4.1] - 2026-12-09
 
 ### Changed
