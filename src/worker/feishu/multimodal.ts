@@ -6,6 +6,7 @@ import type * as Lark from '@larksuiteoapi/node-sdk'
 import { findBinary, spawnCli } from '../agents/cliRunner'
 import type { LogStore } from '../store/logStore'
 import { parseContentPayload, type ParsedFeishuMessage } from './messageParser'
+import { extractInteractiveCardText, MAX_MERGED_CARD_TEXT_CHARS } from './cardText'
 
 const MEDIA_ROOT = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
 const MEDIA_TTL_MS = 24 * 60 * 60 * 1000
@@ -157,34 +158,12 @@ interface ForwardedMessageItem {
 }
 
 function extractInteractiveDigest(contentJson: string): string {
-  try {
-    const card = JSON.parse(contentJson) as Record<string, unknown>
-    const parts: string[] = []
-    const headerTitle = (card.header as { title?: { content?: unknown } } | undefined)?.title?.content
-    if (typeof headerTitle === 'string' && headerTitle.trim()) {
-      parts.push(`**${headerTitle.trim()}**`)
-    }
-    const elements =
-      (card.elements as unknown[]) ??
-      ((card.body as { elements?: unknown[] } | undefined)?.elements ?? [])
-    if (Array.isArray(elements)) {
-      for (const el of elements) {
-        if (!el || typeof el !== 'object') continue
-        const obj = el as Record<string, unknown>
-        if (obj.tag === 'markdown' && typeof obj.content === 'string') {
-          parts.push(obj.content.trim())
-        } else if (
-          obj.tag === 'div' &&
-          typeof (obj.text as { content?: unknown } | undefined)?.content === 'string'
-        ) {
-          parts.push(((obj.text as { content: string }).content || '').trim())
-        }
-      }
-    }
-    return parts.filter(Boolean).join('\n') || '[交互卡片]'
-  } catch {
-    return '[交互卡片]'
-  }
+  const card = extractInteractiveCardText(contentJson, { maxChars: MAX_MERGED_CARD_TEXT_CHARS })
+  if (!card.text) return '[交互卡片]'
+  const parts: string[] = []
+  if (card.title) parts.push(`**${card.title}**`)
+  if (card.body) parts.push(card.body)
+  return parts.join('\n')
 }
 
 function formatSubMessageLine(item: ForwardedMessageItem, index: number): string {
