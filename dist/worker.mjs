@@ -136468,15 +136468,18 @@ async function listBotChats(client, options = {}) {
   }
 }
 __name(listBotChats, "listBotChats");
-async function newSessionTitle(client, chatId, chatType, botName) {
-  if (chatType === "p2p") return `\u98DE\u4E66 \xB7 ${botName} \xB7 \u79C1\u804A`;
-  let groupName;
+async function getGroupName(client, chatId) {
   try {
     const chat = await client.im.v1.chat.get({ path: { chat_id: chatId } });
-    if (!chat.code) groupName = chat.data?.name?.trim();
+    return chat.code ? null : chat.data?.name?.trim() || null;
   } catch {
+    return null;
   }
-  return `${groupName || chatId} \xB7 \u98DE\u4E66 \xB7 ${botName}`;
+}
+__name(getGroupName, "getGroupName");
+async function newSessionTitle(client, chatId, chatType, botName) {
+  if (chatType === "p2p") return `\u98DE\u4E66 \xB7 ${botName} \xB7 \u79C1\u804A`;
+  return `${await getGroupName(client, chatId) || chatId} \xB7 \u98DE\u4E66 \xB7 ${botName}`;
 }
 __name(newSessionTitle, "newSessionTitle");
 
@@ -137069,7 +137072,7 @@ async function sendTextReply(client, params) {
   const res = await withFeishuRetry(
     () => client.im.v1.message.create({
       params: { receive_id_type: "chat_id" },
-      data: { receive_id: params.chatId, msg_type: "text", content }
+      data: { receive_id: params.chatId, msg_type: "text", content, ...params.uuid ? { uuid: params.uuid } : {} }
     })
   );
   return res?.data?.message_id;
@@ -141789,6 +141792,19 @@ async function activate(orca) {
     }
     return res;
   });
+  async function chatClient(bot) {
+    const active = botManager.getClient(bot.id);
+    if (active) return active;
+    const secrets = await botStore.getSecrets(bot.id);
+    if (!secrets?.appSecret) return null;
+    return new Lark4.Client({
+      appId: bot.appId,
+      appSecret: secrets.appSecret,
+      domain: resolveLarkDomain(bot.domain),
+      loggerLevel: Lark4.LoggerLevel.error
+    });
+  }
+  __name(chatClient, "chatClient");
   orca.panels.handle("bots.listChats", async (raw) => {
     const input = validateListBotChatsInput(raw);
     const cfg = botStore.getConfig(input.botId);
@@ -141796,19 +141812,12 @@ async function activate(orca) {
       throw Object.assign(new Error(`Bot not found: ${input.botId}`), { code: "invalid_params" });
     }
     const verifiedSenders2 = listTrustedSourceVerifiedSenders(input.botId);
-    const secrets = await botStore.getSecrets(input.botId);
-    if (!secrets?.appSecret) {
-      logs.warn("chats", "Group list unavailable: identity_unavailable", input.botId);
-      return jsonClean2({ status: "identity_unavailable", verifiedSenders: verifiedSenders2 });
-    }
-    logs.registerSecret(secrets.appSecret);
     try {
-      const client = new Lark4.Client({
-        appId: cfg.appId,
-        appSecret: secrets.appSecret,
-        domain: resolveLarkDomain(cfg.domain),
-        loggerLevel: Lark4.LoggerLevel.error
-      });
+      const client = await chatClient(cfg);
+      if (!client) {
+        logs.warn("chats", "Group list unavailable: identity_unavailable", input.botId);
+        return jsonClean2({ status: "identity_unavailable", verifiedSenders: verifiedSenders2 });
+      }
       const result = await listBotChats(client, {
         query: input.query,
         page: input.page,
@@ -141869,6 +141878,31 @@ async function activate(orca) {
     return { bot, session };
   }
   __name(panelSession, "panelSession");
+  function panelGroup(raw) {
+    const target = panelSession(raw);
+    if (target.session.chatType !== "group" || !target.session.chatId) {
+      throw new Error("Select a group chat.");
+    }
+    return target;
+  }
+  __name(panelGroup, "panelGroup");
+  orca.panels.handle("sessions.groupName", async (raw) => {
+    const { bot, session } = panelGroup(raw);
+    const client = await chatClient(bot);
+    return { name: client ? await getGroupName(client, session.chatId) : null };
+  });
+  orca.panels.handle("sessions.sendGroupText", async (raw) => {
+    const { bot, session } = panelGroup(raw);
+    const { text, uuid } = raw;
+    if (typeof text !== "string" || !text.trim()) throw new Error("Enter a message.");
+    if (typeof uuid !== "string" || !/^[a-zA-Z0-9-]{1,50}$/.test(uuid)) throw new Error("Invalid message ID.");
+    if (!bot.enabled) throw new Error("Enable this bot before sending.");
+    const client = await chatClient(bot);
+    if (!client) throw new Error("Bot credentials unavailable.");
+    const messageId = await sendTextReply(client, { chatId: session.chatId, text, uuid });
+    if (!messageId) throw new Error("Feishu did not confirm delivery.");
+    return { messageId };
+  });
   orca.panels.handle("sessions.options", async (raw) => {
     const { bot, session } = panelSession(raw);
     return pipeline.sessionOptions(bot, session.sessionKey);

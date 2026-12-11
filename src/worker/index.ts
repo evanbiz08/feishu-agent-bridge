@@ -2,6 +2,7 @@ import * as Lark from '@larksuiteoapi/node-sdk'
 import type { OrcaWorkerApi } from 'orca/worker'
 import '../shared/protocol'
 import type {
+  BotConfig,
   BotView,
   BridgeSnapshot,
   HostCapabilitiesReport,
@@ -18,10 +19,11 @@ import {
 import { AgentRegistry } from './agents/adapters'
 import { getCachedBotIdentity } from './feishu/avatarCache'
 import { FeishuBotManager } from './feishu/botManager'
-import { listBotChats, type ChatListClient } from './feishu/chatDirectory'
+import { getGroupName, listBotChats, type ChatListClient } from './feishu/chatDirectory'
 import { QrOnboardingManager } from './feishu/qrOnboarding'
 import { resolveLarkDomain, testFeishuConnection } from './feishu/testConnection'
 import { MessagePipeline } from './pipeline'
+import { sendTextReply } from './feishu/cardBuilder'
 import {
   clearTrustedSourceVerifiedSenders,
   createPluginManager,
@@ -328,6 +330,19 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return res
   })
 
+  async function chatClient(bot: BotConfig) {
+    const active = botManager.getClient(bot.id)
+    if (active) return active
+    const secrets = await botStore.getSecrets(bot.id)
+    if (!secrets?.appSecret) return null
+    return new Lark.Client({
+      appId: bot.appId,
+      appSecret: secrets.appSecret,
+      domain: resolveLarkDomain(bot.domain),
+      loggerLevel: Lark.LoggerLevel.error
+    })
+  }
+
   orca.panels.handle('bots.listChats', async (raw) => {
     const input = validateListBotChatsInput(raw)
     const cfg = botStore.getConfig(input.botId)
@@ -335,22 +350,12 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       throw Object.assign(new Error(`Bot not found: ${input.botId}`), { code: 'invalid_params' })
     }
     const verifiedSenders = listTrustedSourceVerifiedSenders(input.botId)
-    const secrets = await botStore.getSecrets(input.botId)
-    if (!secrets?.appSecret) {
-      logs.warn('chats', 'Group list unavailable: identity_unavailable', input.botId)
-      return jsonClean({ status: 'identity_unavailable' as const, verifiedSenders })
-    }
-    logs.registerSecret(secrets.appSecret)
     try {
-      // A read-only tenant-token client built from this bot's own saved
-      // credentials. It does not start the WebSocket and never borrows another
-      // bot. No scope is requested automatically.
-      const client = new Lark.Client({
-        appId: cfg.appId,
-        appSecret: secrets.appSecret,
-        domain: resolveLarkDomain(cfg.domain),
-        loggerLevel: Lark.LoggerLevel.error
-      })
+      const client = await chatClient(cfg)
+      if (!client) {
+        logs.warn('chats', 'Group list unavailable: identity_unavailable', input.botId)
+        return jsonClean({ status: 'identity_unavailable' as const, verifiedSenders })
+      }
       const result = await listBotChats(client as unknown as ChatListClient, {
         query: input.query,
         page: input.page,
@@ -415,6 +420,30 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (!bot || !session) throw new Error('Feishu chat not found.')
     return { bot, session }
   }
+  function panelGroup(raw: unknown) {
+    const target = panelSession(raw)
+    if (target.session.chatType !== 'group' || !target.session.chatId) {
+      throw new Error('Select a group chat.')
+    }
+    return target
+  }
+  orca.panels.handle('sessions.groupName', async raw => {
+    const { bot, session } = panelGroup(raw)
+    const client = await chatClient(bot)
+    return { name: client ? await getGroupName(client, session.chatId) : null }
+  })
+  orca.panels.handle('sessions.sendGroupText', async raw => {
+    const { bot, session } = panelGroup(raw)
+    const { text, uuid } = raw as { text?: unknown; uuid?: unknown }
+    if (typeof text !== 'string' || !text.trim()) throw new Error('Enter a message.')
+    if (typeof uuid !== 'string' || !/^[a-zA-Z0-9-]{1,50}$/.test(uuid)) throw new Error('Invalid message ID.')
+    if (!bot.enabled) throw new Error('Enable this bot before sending.')
+    const client = await chatClient(bot)
+    if (!client) throw new Error('Bot credentials unavailable.')
+    const messageId = await sendTextReply(client, { chatId: session.chatId, text, uuid })
+    if (!messageId) throw new Error('Feishu did not confirm delivery.')
+    return { messageId }
+  })
   orca.panels.handle('sessions.options', async raw => {
     const { bot, session } = panelSession(raw)
     return pipeline.sessionOptions(bot, session.sessionKey)
