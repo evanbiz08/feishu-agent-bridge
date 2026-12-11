@@ -282,15 +282,13 @@ export function evaluateTrustedNotification(
   event: RawFeishuMessageEvent | undefined,
   ownBotOpenId: string | undefined,
   /**
-   * The single allowed-sender list (`triggers.allowUsers`). It may contain
-   * humans and several trusted app bots; only the event's exact, structured
-   * app `sender_id.open_id` is compared here.
+   * Dedicated trusted application-sender open IDs supplied by the plugin.
+   * Only the event's exact, structured app `sender_id.open_id` is compared.
    */
   allowedSenderOpenIds: readonly string[] = [],
   /**
-   * The merged group list (`triggers.allowChats`). It still gates ordinary
-   * user messages; the trusted `chat` scope follows it unless a legacy
-   * `chatId` pin is present (see `resolveTrustedChatIds`).
+   * Dedicated trusted notification group IDs supplied by the plugin. A
+   * legacy `chatId` pin still wins during compatibility evaluation.
    */
   allowChats: readonly string[] = []
 ): TrustedNotificationDecision {

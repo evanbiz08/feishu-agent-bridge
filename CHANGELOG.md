@@ -4,6 +4,21 @@ All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-11
+
+### Added
+- Added the default-off `trusted-source-notification` official plugin with independent sender/group configuration and a per-Bot joined-group picker.
+- Added the `beforeMessageParse` raw-event hook, `chat-picker` config field, and conditional `visibleWhen` fields to the Plugin SDK.
+
+### Changed
+- Moved trusted source notification authentication, dedupe, verified-sender state, and group selection out of Agent configuration and into the plugin layer.
+- Legacy `trustedNotifications` settings migrate fail-closed into `bot.plugins['trusted-source-notification']`; existing Agent allow/deny lists are not broadened.
+- Updated the Plugin SDK docs to cover the new hook, configuration fields, and official plugin.
+
+### Fixed
+- The joined-group picker no longer reloads and hides its results when unrelated panel updates arrive.
+- Panel dialogs use a shared modal with scrollable content so the group picker remains usable in short windows.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added

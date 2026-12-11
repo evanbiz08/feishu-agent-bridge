@@ -83,8 +83,8 @@ function H() {
 }
 __name(H, "H");
 function L(n2, l3, u4, t3, i3, r3, o3, e3, f4, c3, a3) {
-  var s3, h3, p3, v3, y3, _3, g2 = t3 && t3.__k || w, m3 = l3.length;
-  for (f4 = T(u4, l3, g2, f4, m3), s3 = 0; s3 < m3; s3++) null != (p3 = u4.__k[s3]) && (h3 = -1 != p3.__i && g2[p3.__i] || d, p3.__i = s3, _3 = q(n2, p3, h3, i3, r3, o3, e3, f4, c3, a3), v3 = p3.__e, p3.ref && h3.ref != p3.ref && (h3.ref && J(h3.ref, null, p3), a3.push(p3.ref, p3.__c || v3, p3)), null == y3 && null != v3 && (y3 = v3), 4 & p3.__u ? (f4 = j(p3, f4, n2), h3.__e && (h3.__e = null)) : "function" == typeof p3.type && void 0 !== _3 ? f4 = _3 : v3 && (f4 = v3.nextSibling), p3.__u &= -7);
+  var s3, h3, p3, v3, y3, _3, g4 = t3 && t3.__k || w, m3 = l3.length;
+  for (f4 = T(u4, l3, g4, f4, m3), s3 = 0; s3 < m3; s3++) null != (p3 = u4.__k[s3]) && (h3 = -1 != p3.__i && g4[p3.__i] || d, p3.__i = s3, _3 = q(n2, p3, h3, i3, r3, o3, e3, f4, c3, a3), v3 = p3.__e, p3.ref && h3.ref != p3.ref && (h3.ref && J(h3.ref, null, p3), a3.push(p3.ref, p3.__c || v3, p3)), null == y3 && null != v3 && (y3 = v3), 4 & p3.__u ? (f4 = j(p3, f4, n2), h3.__e && (h3.__e = null)) : "function" == typeof p3.type && void 0 !== _3 ? f4 = _3 : v3 && (f4 = v3.nextSibling), p3.__u &= -7);
   return u4.__e = y3, f4;
 }
 __name(L, "L");
@@ -108,6 +108,12 @@ function j(n2, l3, u4) {
   return l3;
 }
 __name(j, "j");
+function F(n2, l3) {
+  return l3 = l3 || [], null == n2 || "boolean" == typeof n2 || (g(n2) ? n2.some(function(n3) {
+    F(n3, l3);
+  }) : l3.push(n2)), l3;
+}
+__name(F, "F");
 function O(n2, l3, u4, t3) {
   var i3, r3, o3, e3 = n2.key, f4 = n2.type, c3 = l3[u4], a3 = null != c3 && 0 == (2 & c3.__u);
   if (null === c3 && null == e3 || a3 && e3 == c3.key && f4 == c3.type) return u4;
@@ -152,35 +158,35 @@ function V(n2) {
 }
 __name(V, "V");
 function q(n2, u4, t3, i3, r3, o3, e3, f4, c3, a3) {
-  var s3, h3, p3, v3, y3, d3, _3, k3, x2, M, I2, P2, A3, H2, T3, j3, F = u4.type;
+  var s3, h3, p3, v3, y3, d3, _3, k3, x3, M3, I2, P4, A4, H3, T4, j4, F3 = u4.type;
   if (void 0 !== u4.constructor) return null;
   128 & t3.__u && (c3 = !!(32 & t3.__u), o3 = [f4 = u4.__e = t3.__e]), (s3 = l.__b) && s3(u4);
-  n: if ("function" == typeof F) {
+  n: if ("function" == typeof F3) {
     h3 = e3.length;
     try {
-      if (x2 = u4.props, M = F.prototype && F.prototype.render, I2 = (s3 = F.contextType) && i3[s3.__c], P2 = s3 ? I2 ? I2.props.value : s3.__ : i3, t3.__c ? k3 = (p3 = u4.__c = t3.__c).__ = p3.__E : (M ? u4.__c = p3 = new F(x2, P2) : (u4.__c = p3 = new C(x2, P2), p3.constructor = F, p3.render = Q), I2 && I2.sub(p3), p3.state || (p3.state = {}), p3.__n = i3, v3 = p3.__d = true, p3.__h = [], p3._sb = []), M && null == p3.__s && (p3.__s = p3.state), M && null != F.getDerivedStateFromProps && (p3.__s == p3.state && (p3.__s = m({}, p3.__s)), m(p3.__s, F.getDerivedStateFromProps(x2, p3.__s))), y3 = p3.props, d3 = p3.state, p3.__v = u4, v3) M && null == F.getDerivedStateFromProps && null != p3.componentWillMount && p3.componentWillMount(), M && null != p3.componentDidMount && p3.__h.push(p3.componentDidMount);
+      if (x3 = u4.props, M3 = F3.prototype && F3.prototype.render, I2 = (s3 = F3.contextType) && i3[s3.__c], P4 = s3 ? I2 ? I2.props.value : s3.__ : i3, t3.__c ? k3 = (p3 = u4.__c = t3.__c).__ = p3.__E : (M3 ? u4.__c = p3 = new F3(x3, P4) : (u4.__c = p3 = new C(x3, P4), p3.constructor = F3, p3.render = Q), I2 && I2.sub(p3), p3.state || (p3.state = {}), p3.__n = i3, v3 = p3.__d = true, p3.__h = [], p3._sb = []), M3 && null == p3.__s && (p3.__s = p3.state), M3 && null != F3.getDerivedStateFromProps && (p3.__s == p3.state && (p3.__s = m({}, p3.__s)), m(p3.__s, F3.getDerivedStateFromProps(x3, p3.__s))), y3 = p3.props, d3 = p3.state, p3.__v = u4, v3) M3 && null == F3.getDerivedStateFromProps && null != p3.componentWillMount && p3.componentWillMount(), M3 && null != p3.componentDidMount && p3.__h.push(p3.componentDidMount);
       else {
-        if (M && null == F.getDerivedStateFromProps && x2 !== y3 && null != p3.componentWillReceiveProps && p3.componentWillReceiveProps(x2, P2), u4.__v == t3.__v || !p3.__e && null != p3.shouldComponentUpdate && false === p3.shouldComponentUpdate(x2, p3.__s, P2)) {
-          u4.__v != t3.__v && (p3.props = x2, p3.state = p3.__s, p3.__d = false), u4.__e = t3.__e, u4.__k = t3.__k, u4.__k.some(function(n3) {
+        if (M3 && null == F3.getDerivedStateFromProps && x3 !== y3 && null != p3.componentWillReceiveProps && p3.componentWillReceiveProps(x3, P4), u4.__v == t3.__v || !p3.__e && null != p3.shouldComponentUpdate && false === p3.shouldComponentUpdate(x3, p3.__s, P4)) {
+          u4.__v != t3.__v && (p3.props = x3, p3.state = p3.__s, p3.__d = false), u4.__e = t3.__e, u4.__k = t3.__k, u4.__k.some(function(n3) {
             n3 && (n3.__ = u4);
           }), w.push.apply(p3.__h, p3._sb), p3._sb = [], p3.__h.length && e3.push(p3), f4 = $(t3);
           break n;
         }
-        null != p3.componentWillUpdate && p3.componentWillUpdate(x2, p3.__s, P2), M && null != p3.componentDidUpdate && p3.__h.push(function() {
+        null != p3.componentWillUpdate && p3.componentWillUpdate(x3, p3.__s, P4), M3 && null != p3.componentDidUpdate && p3.__h.push(function() {
           p3.componentDidUpdate(y3, d3, _3);
         });
       }
-      if (p3.context = P2, p3.props = x2, p3.__P = n2, p3.__e = false, A3 = l.__r, H2 = 0, M) p3.state = p3.__s, p3.__d = false, A3 && A3(u4), s3 = p3.render(p3.props, p3.state, p3.context), w.push.apply(p3.__h, p3._sb), p3._sb = [];
+      if (p3.context = P4, p3.props = x3, p3.__P = n2, p3.__e = false, A4 = l.__r, H3 = 0, M3) p3.state = p3.__s, p3.__d = false, A4 && A4(u4), s3 = p3.render(p3.props, p3.state, p3.context), w.push.apply(p3.__h, p3._sb), p3._sb = [];
       else do {
-        p3.__d = false, A3 && A3(u4), s3 = p3.render(p3.props, p3.state, p3.context), p3.state = p3.__s;
-      } while (p3.__d && ++H2 < 25);
-      p3.state = p3.__s, null != p3.getChildContext && (i3 = m(m({}, i3), p3.getChildContext())), M && !v3 && null != p3.getSnapshotBeforeUpdate && (_3 = p3.getSnapshotBeforeUpdate(y3, d3)), T3 = null != s3 && s3.type === S && null == s3.key ? E(s3.props.children) : s3, f4 = L(n2, g(T3) ? T3 : [T3], u4, t3, i3, r3, o3, e3, f4, c3, a3), p3.base = u4.__e, u4.__u &= -161, p3.__h.length && e3.push(p3), k3 && (p3.__E = p3.__ = null);
+        p3.__d = false, A4 && A4(u4), s3 = p3.render(p3.props, p3.state, p3.context), p3.state = p3.__s;
+      } while (p3.__d && ++H3 < 25);
+      p3.state = p3.__s, null != p3.getChildContext && (i3 = m(m({}, i3), p3.getChildContext())), M3 && !v3 && null != p3.getSnapshotBeforeUpdate && (_3 = p3.getSnapshotBeforeUpdate(y3, d3)), T4 = null != s3 && s3.type === S && null == s3.key ? E(s3.props.children) : s3, f4 = L(n2, g(T4) ? T4 : [T4], u4, t3, i3, r3, o3, e3, f4, c3, a3), p3.base = u4.__e, u4.__u &= -161, p3.__h.length && e3.push(p3), k3 && (p3.__E = p3.__ = null);
     } catch (n3) {
       if (e3.length = h3, u4.__v = null, c3 || null != o3) {
         if (n3.then) {
           for (u4.__u |= c3 ? 160 : 128; f4 && 8 == f4.nodeType && f4.nextSibling; ) f4 = f4.nextSibling;
           null != o3 && (o3[o3.indexOf(f4)] = null), u4.__e = f4;
-        } else if (null != o3) for (j3 = o3.length; j3--; ) b(o3[j3]);
+        } else if (null != o3) for (j4 = o3.length; j4--; ) b(o3[j4]);
       } else u4.__e = t3.__e;
       null == u4.__k && (u4.__k = t3.__k || []), n3.then || B(u4), l.__e(n3, u4, t3);
     }
@@ -210,25 +216,25 @@ function E(n2) {
 }
 __name(E, "E");
 function G(u4, t3, i3, r3, o3, e3, f4, c3, a3) {
-  var s3, h3, p3, v3, y3, w3, _3, m3 = i3.props || d, k3 = t3.props, x2 = t3.type;
-  if ("svg" == x2 ? o3 = "http://www.w3.org/2000/svg" : "math" == x2 ? o3 = "http://www.w3.org/1998/Math/MathML" : o3 || (o3 = "http://www.w3.org/1999/xhtml"), null != e3) {
-    for (s3 = 0; s3 < e3.length; s3++) if ((y3 = e3[s3]) && "setAttribute" in y3 == !!x2 && (x2 ? y3.localName == x2 : 3 == y3.nodeType)) {
+  var s3, h3, p3, v3, y3, w3, _3, m3 = i3.props || d, k3 = t3.props, x3 = t3.type;
+  if ("svg" == x3 ? o3 = "http://www.w3.org/2000/svg" : "math" == x3 ? o3 = "http://www.w3.org/1998/Math/MathML" : o3 || (o3 = "http://www.w3.org/1999/xhtml"), null != e3) {
+    for (s3 = 0; s3 < e3.length; s3++) if ((y3 = e3[s3]) && "setAttribute" in y3 == !!x3 && (x3 ? y3.localName == x3 : 3 == y3.nodeType)) {
       u4 = y3, e3[s3] = null;
       break;
     }
   }
   if (null == u4) {
-    if (null == x2) return document.createTextNode(k3);
-    u4 = document.createElementNS(o3, x2, k3.is && k3), c3 && (l.__m && l.__m(t3, e3), c3 = false), e3 = null;
+    if (null == x3) return document.createTextNode(k3);
+    u4 = document.createElementNS(o3, x3, k3.is && k3), c3 && (l.__m && l.__m(t3, e3), c3 = false), e3 = null;
   }
-  if (null == x2) m3 === k3 || c3 && u4.data == k3 || (u4.data = k3);
+  if (null == x3) m3 === k3 || c3 && u4.data == k3 || (u4.data = k3);
   else {
-    if (e3 = "textarea" == x2 && null != k3.defaultValue ? null : e3 && n.call(u4.childNodes), !c3 && null != e3) for (m3 = {}, s3 = 0; s3 < u4.attributes.length; s3++) m3[(y3 = u4.attributes[s3]).name] = y3.value;
+    if (e3 = "textarea" == x3 && null != k3.defaultValue ? null : e3 && n.call(u4.childNodes), !c3 && null != e3) for (m3 = {}, s3 = 0; s3 < u4.attributes.length; s3++) m3[(y3 = u4.attributes[s3]).name] = y3.value;
     for (s3 in m3) y3 = m3[s3], "dangerouslySetInnerHTML" == s3 ? p3 = y3 : "children" == s3 || s3 in k3 || "value" == s3 && "defaultValue" in k3 || "checked" == s3 && "defaultChecked" in k3 || N(u4, s3, null, y3, o3);
     for (s3 in k3) y3 = k3[s3], "children" == s3 ? v3 = y3 : "dangerouslySetInnerHTML" == s3 ? h3 = y3 : "value" == s3 ? w3 = y3 : "checked" == s3 ? _3 = y3 : c3 && "function" != typeof y3 || m3[s3] === y3 || N(u4, s3, y3, m3[s3], o3);
     if (h3) c3 || p3 && (h3.__html == p3.__html || h3.__html == u4.innerHTML) || (u4.innerHTML = h3.__html), t3.__k = [];
-    else if (p3 && (u4.innerHTML = ""), L("template" == t3.type ? u4.content : u4, g(v3) ? v3 : [v3], t3, i3, r3, "foreignObject" == x2 ? "http://www.w3.org/1999/xhtml" : o3, e3, f4, e3 ? e3[0] : i3.__k && $(i3, 0), c3, a3), null != e3) for (s3 = e3.length; s3--; ) b(e3[s3]);
-    c3 && "textarea" != x2 || (s3 = "value", "progress" == x2 && null == w3 ? u4.removeAttribute("value") : null != w3 && (w3 !== u4[s3] || "progress" == x2 && !w3 || "option" == x2 && w3 != m3[s3]) && N(u4, s3, w3, m3[s3], o3), s3 = "checked", null != _3 && _3 != u4[s3] && N(u4, s3, _3, m3[s3], o3));
+    else if (p3 && (u4.innerHTML = ""), L("template" == t3.type ? u4.content : u4, g(v3) ? v3 : [v3], t3, i3, r3, "foreignObject" == x3 ? "http://www.w3.org/1999/xhtml" : o3, e3, f4, e3 ? e3[0] : i3.__k && $(i3, 0), c3, a3), null != e3) for (s3 = e3.length; s3--; ) b(e3[s3]);
+    c3 && "textarea" != x3 || (s3 = "value", "progress" == x3 && null == w3 ? u4.removeAttribute("value") : null != w3 && (w3 !== u4[s3] || "progress" == x3 && !w3 || "option" == x3 && w3 != m3[s3]) && N(u4, s3, w3, m3[s3], o3), s3 = "checked", null != _3 && _3 != u4[s3] && N(u4, s3, _3, m3[s3], o3));
   }
   return u4;
 }
@@ -448,6 +454,213 @@ function D2(n2, t3) {
   return "function" == typeof t3 ? t3(n2) : t3;
 }
 __name(D2, "D");
+
+// node_modules/preact/compat/dist/compat.module.js
+function g3(n2, t3) {
+  for (var e3 in t3) n2[e3] = t3[e3];
+  return n2;
+}
+__name(g3, "g");
+function E2(n2, t3) {
+  for (var e3 in n2) if ("__source" !== e3 && !(e3 in t3)) return true;
+  for (var r3 in t3) if ("__source" !== r3 && n2[r3] !== t3[r3]) return true;
+  return false;
+}
+__name(E2, "E");
+function M2(n2, t3) {
+  this.props = n2, this.context = t3;
+}
+__name(M2, "M");
+(M2.prototype = new C()).isPureReactComponent = true, M2.prototype.shouldComponentUpdate = function(n2, t3) {
+  return E2(this.props, n2) || E2(this.state, t3);
+};
+var T3 = l.__b;
+l.__b = function(n2) {
+  n2.type && n2.type.__f && n2.ref && (n2.props.ref = n2.ref, n2.ref = null), T3 && T3(n2);
+};
+var A3 = "undefined" != typeof Symbol && Symbol.for && Symbol.for("react.forward_ref") || 3911;
+var O2 = l.__e;
+l.__e = function(n2, t3, e3, r3) {
+  if (n2.then) {
+    for (var u4, o3 = t3; o3 = o3.__; ) if ((u4 = o3.__c) && u4.__c) return null == t3.__e && (t3.__e = e3.__e, t3.__k = e3.__k || []), u4.__c(n2, t3);
+  }
+  O2(n2, t3, e3, r3);
+};
+var U2 = l.unmount;
+function V2(n2, t3, e3) {
+  return n2 && (n2.__c && n2.__c.__H && (n2.__c.__H.__.forEach(function(n3) {
+    "function" == typeof n3.__c && n3.__c();
+  }), n2.__c.__H = null), null != (n2 = g3({}, n2)).__c && (n2.__c.__P === e3 && (n2.__c.__P = t3), n2.__c.__e = true, n2.__c = null), n2.__k = n2.__k && n2.__k.map(function(n3) {
+    return V2(n3, t3, e3);
+  })), n2;
+}
+__name(V2, "V");
+function W2(n2, t3, e3) {
+  return n2 && e3 && (n2.__v = null, n2.__k = n2.__k && n2.__k.map(function(n3) {
+    return W2(n3, t3, e3);
+  }), n2.__c && n2.__c.__P === t3 && (n2.__e && e3.appendChild(n2.__e), n2.__c.__e = true, n2.__c.__P = e3)), n2;
+}
+__name(W2, "W");
+function P3() {
+  this.__u = 0, this.o = null, this.__b = null;
+}
+__name(P3, "P");
+function j3(n2) {
+  var t3 = n2.__ && n2.__.__c;
+  return t3 && t3.__a && t3.__a(n2);
+}
+__name(j3, "j");
+function B3() {
+  this.i = null, this.l = null;
+}
+__name(B3, "B");
+l.unmount = function(n2) {
+  var t3 = n2.__c;
+  t3 && (t3.__z = true), t3 && t3.__R && t3.__R(), t3 && 32 & n2.__u && (n2.type = null), U2 && U2(n2);
+}, (P3.prototype = new C()).__c = function(n2, t3) {
+  var e3 = t3.__c, r3 = this;
+  null == r3.o && (r3.o = []), r3.o.push(e3);
+  var u4 = j3(r3.__v), o3 = false, i3 = /* @__PURE__ */ __name(function() {
+    o3 || r3.__z || (o3 = true, e3.__R = null, u4 ? u4(f4) : f4());
+  }, "i");
+  e3.__R = i3;
+  var l3 = e3.__P;
+  e3.__P = null;
+  var f4 = /* @__PURE__ */ __name(function() {
+    if (!--r3.__u) {
+      if (r3.state.__a) {
+        var n3 = r3.state.__a;
+        r3.__v.__k[0] = W2(n3, n3.__c.__P, n3.__c.__O);
+      }
+      var t4;
+      for (r3.setState({ __a: r3.__b = null }); t4 = r3.o.pop(); ) t4.__P = l3, t4.forceUpdate();
+    }
+  }, "f");
+  r3.__u++ || 32 & t3.__u || r3.setState({ __a: r3.__b = r3.__v.__k[0] }), n2.then(i3, i3);
+}, P3.prototype.componentWillUnmount = function() {
+  this.o = [];
+}, P3.prototype.render = function(n2, e3) {
+  if (this.__b) {
+    if (this.__v.__k) {
+      var r3 = document.createElement("div"), o3 = this.__v.__k[0].__c;
+      this.__v.__k[0] = V2(this.__b, r3, o3.__O = o3.__P);
+    }
+    this.__b = null;
+  }
+  var i3 = e3.__a && k(S, null, n2.fallback);
+  return i3 && (i3.__u &= -33), [k(S, null, e3.__a ? null : n2.children), i3];
+};
+var H2 = /* @__PURE__ */ __name(function(n2, t3, e3) {
+  if (++e3[1] === e3[0] && n2.l.delete(t3), n2.props.revealOrder && ("t" !== n2.props.revealOrder[0] || !n2.l.size)) for (e3 = n2.i; e3; ) {
+    for (; e3.length > 3; ) e3.pop()();
+    if (e3[1] < e3[0]) break;
+    n2.i = e3 = e3[2];
+  }
+}, "H");
+function Z(n2) {
+  return this.getChildContext = function() {
+    return n2.context;
+  }, n2.children;
+}
+__name(Z, "Z");
+function Y(n2) {
+  var e3 = this, r3 = n2.h;
+  if (e3.componentWillUnmount = function() {
+    R(null, e3.v), e3.v = null, e3.h = null;
+  }, e3.h && e3.h !== r3 && e3.componentWillUnmount(), !e3.v) {
+    for (var u4 = e3.__v; null !== u4 && !u4.__m && null !== u4.__; ) u4 = u4.__;
+    e3.h = r3, e3.v = { nodeType: 1, parentNode: r3, childNodes: [], __k: { __m: u4.__m }, contains: /* @__PURE__ */ __name(function() {
+      return true;
+    }, "contains"), namespaceURI: r3.namespaceURI, insertBefore: /* @__PURE__ */ __name(function(n3, t3) {
+      this.childNodes.push(n3), e3.h.insertBefore(n3, t3);
+    }, "insertBefore"), removeChild: /* @__PURE__ */ __name(function(n3) {
+      this.childNodes.splice(this.childNodes.indexOf(n3) >>> 1, 1), e3.h.removeChild(n3);
+    }, "removeChild") };
+  }
+  R(k(Z, { context: e3.context }, n2.__v), e3.v);
+}
+__name(Y, "Y");
+function $2(n2, e3) {
+  var r3 = k(Y, { __v: n2, h: e3 });
+  return r3.containerInfo = e3, r3;
+}
+__name($2, "$");
+(B3.prototype = new C()).__a = function(n2) {
+  var t3 = this, e3 = j3(t3.__v), r3 = t3.l.get(n2);
+  return r3[0]++, function(u4) {
+    var o3 = /* @__PURE__ */ __name(function() {
+      t3.props.revealOrder ? (r3.push(u4), H2(t3, n2, r3)) : u4();
+    }, "o");
+    e3 ? e3(o3) : o3();
+  };
+}, B3.prototype.render = function(n2) {
+  this.i = null, this.l = /* @__PURE__ */ new Map();
+  var t3 = F(n2.children);
+  n2.revealOrder && "b" === n2.revealOrder[0] && t3.reverse();
+  for (var e3 = t3.length; e3--; ) this.l.set(t3[e3], this.i = [1, 0, this.i]);
+  return n2.children;
+}, B3.prototype.componentDidUpdate = B3.prototype.componentDidMount = function() {
+  var n2 = this;
+  this.l.forEach(function(t3, e3) {
+    H2(n2, e3, t3);
+  });
+};
+var q3 = "undefined" != typeof Symbol && Symbol.for && Symbol.for("react.element") || 60103;
+var G2 = /^(?:accent|alignment|arabic|baseline|cap|clip(?!PathU)|color|dominant|fill|flood|font|glyph(?!R)|horiz|image(!S)|letter|lighting|marker(?!H|W|U)|overline|paint|pointer|shape|stop|strikethrough|stroke|text(?!L)|transform|underline|unicode|units|v|vector|vert|word|writing|x(?!C))[A-Z]/;
+var J2 = /^on(Ani|Tra|Tou|BeforeInp|Compo)/;
+var K2 = /[A-Z0-9]/g;
+var Q2 = "undefined" != typeof document;
+var X2 = /* @__PURE__ */ __name(function(n2) {
+  return ("undefined" != typeof Symbol && "symbol" == typeof Symbol() ? /fil|che|rad/ : /fil|che|ra/).test(n2);
+}, "X");
+C.prototype.isReactComponent = true, ["componentWillMount", "componentWillReceiveProps", "componentWillUpdate"].forEach(function(t3) {
+  Object.defineProperty(C.prototype, t3, { configurable: true, get: /* @__PURE__ */ __name(function() {
+    return this["UNSAFE_" + t3];
+  }, "get"), set: /* @__PURE__ */ __name(function(n2) {
+    Object.defineProperty(this, t3, { configurable: true, writable: true, value: n2 });
+  }, "set") });
+});
+var en = l.event;
+l.event = function(n2) {
+  return en && (n2 = en(n2)), n2.persist = function() {
+  }, n2.isPropagationStopped = function() {
+    return this.cancelBubble;
+  }, n2.isDefaultPrevented = function() {
+    return this.defaultPrevented;
+  }, n2.nativeEvent = n2;
+};
+var rn;
+var un = { configurable: true, get: /* @__PURE__ */ __name(function() {
+  return this.class;
+}, "get") };
+var on = l.vnode;
+l.vnode = function(n2) {
+  "string" == typeof n2.type && (function(n3) {
+    var t3 = n3.props, e3 = n3.type, u4 = {}, o3 = -1 == e3.indexOf("-");
+    for (var i3 in t3) {
+      var l3 = t3[i3];
+      if (!("value" === i3 && "defaultValue" in t3 && null == l3 || Q2 && "children" === i3 && "noscript" === e3 || "class" === i3 || "className" === i3)) {
+        var f4 = i3.toLowerCase();
+        "defaultValue" === i3 && "value" in t3 && null == t3.value ? i3 = "value" : "download" === i3 && true === l3 ? l3 = "" : "translate" === f4 && "no" === l3 ? l3 = false : "o" === f4[0] && "n" === f4[1] ? "ondoubleclick" === f4 ? i3 = "ondblclick" : "onchange" !== f4 || "input" !== e3 && "textarea" !== e3 || X2(t3.type) ? "onfocus" === f4 ? i3 = "onfocusin" : "onblur" === f4 ? i3 = "onfocusout" : J2.test(i3) && (i3 = f4) : f4 = i3 = "oninput" : o3 && G2.test(i3) ? i3 = i3.replace(K2, "-$&").toLowerCase() : null === l3 && (l3 = void 0), "oninput" === f4 && u4[i3 = f4] && (i3 = "oninputCapture"), u4[i3] = l3;
+      }
+    }
+    "select" == e3 && (u4.multiple && Array.isArray(u4.value) && (u4.value = F(t3.children).forEach(function(n4) {
+      n4.props.selected = -1 != u4.value.indexOf(n4.props.value);
+    })), null != u4.defaultValue && (u4.value = F(t3.children).forEach(function(n4) {
+      n4.props.selected = u4.multiple ? -1 != u4.defaultValue.indexOf(n4.props.value) : u4.defaultValue == n4.props.value;
+    }))), t3.class && !t3.className ? (u4.class = t3.class, Object.defineProperty(u4, "className", un)) : t3.className && (u4.class = u4.className = t3.className), n3.props = u4;
+  })(n2), n2.$$typeof = q3, on && on(n2);
+};
+var ln = l.__r;
+l.__r = function(n2) {
+  ln && ln(n2), rn = n2.__c;
+};
+var fn = l.diffed;
+l.diffed = function(n2) {
+  fn && fn(n2);
+  var t3 = n2.props, e3 = n2.__e;
+  null != e3 && "textarea" === n2.type && "value" in t3 && t3.value !== e3.value && (e3.value = null == t3.value ? "" : t3.value), rn = null;
+};
 
 // src/shared/types.ts
 var DEFAULT_TASK_TIMEOUT_SEC = 600;
@@ -738,7 +951,7 @@ var zh = {
   errAppIdFormat: "App ID \u901A\u5E38\u4EE5 cli_ \u5F00\u5934\uFF0C\u8BF7\u68C0\u67E5\u662F\u5426\u586B\u5199\u6B63\u786E",
   copied: "\u5DF2\u590D\u5236"
 };
-var en = {
+var en2 = {
   appTitle: "Feishu Agent Bridge",
   appSubtitle: "Feishu / Lark \u2192 Orca Agent",
   loadingPanel: "Loading bot settings\u2026",
@@ -1001,7 +1214,7 @@ var en = {
   copied: "Copied"
 };
 function getDictionary(locale) {
-  return locale === "zh" ? zh : en;
+  return locale === "zh" ? zh : en2;
 }
 __name(getDictionary, "getDictionary");
 
@@ -1185,6 +1398,36 @@ function CheckboxRow({ checked, onChange, label, hint }) {
   );
 }
 __name(CheckboxRow, "CheckboxRow");
+
+// src/panel/components/Modal.tsx
+function Modal({ title, onClose, children, dismissOnBackdrop, descriptionId, testId, style }) {
+  const dialogRef = A2(null);
+  _2(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return /* @__PURE__ */ u3(
+    "dialog",
+    {
+      ref: dialogRef,
+      class: "fab-modal-layer",
+      "aria-label": title,
+      "aria-describedby": descriptionId,
+      "data-testid": testId,
+      onCancel: (event) => {
+        event.preventDefault();
+        onClose();
+      },
+      onClick: (event) => {
+        if (dismissOnBackdrop && event.target === event.currentTarget) onClose();
+      },
+      children: /* @__PURE__ */ u3("div", { class: "fab-modal", style, children })
+    }
+  );
+}
+__name(Modal, "Modal");
 
 // src/panel/components/WorkspaceSelect.tsx
 function workspaceLabel(workspace) {
@@ -1402,7 +1645,7 @@ function AddBotWizard({
       setSubmitting(false);
     }
   }, "handleCreate");
-  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", "aria-label": t3.wizardTitle, children: /* @__PURE__ */ u3("div", { class: "fab-modal", children: [
+  return /* @__PURE__ */ u3(Modal, { title: t3.wizardTitle, onClose, children: [
     /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
       /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px", children: t3.wizardTitle }),
       /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, children: "\u2715" })
@@ -1807,459 +2050,9 @@ function AddBotWizard({
         )
       ] })
     ] })
-  ] }) });
-}
-__name(AddBotWizard, "AddBotWizard");
-
-// src/panel/components/ChatPicker.tsx
-var PAGE_SIZE = 10;
-function errorMessage(status, t3) {
-  if (status === "permission_denied") return t3.chatPickerErrorPermission;
-  if (status === "identity_unavailable") return t3.chatPickerErrorIdentity;
-  return t3.chatPickerErrorGeneric;
-}
-__name(errorMessage, "errorMessage");
-function totalLabel(page, t3) {
-  return `${t3.chatPickerPage} ${page.page} ${t3.chatPickerPageOf} ${page.totalPages} \xB7 ${t3.chatPickerTotal} ${page.total} ${t3.chatPickerTotalUnit}`;
-}
-__name(totalLabel, "totalLabel");
-function ChatPicker({
-  botId,
-  botName,
-  target,
-  selectedChatId,
-  t: t3,
-  onClose,
-  onSelect,
-  onVerifiedSenders
-}) {
-  const [query, setQuery] = d2("");
-  const [appliedQuery, setAppliedQuery] = d2("");
-  const [page, setPage] = d2(1);
-  const [result, setResult] = d2(null);
-  const [status, setStatus] = d2("ok");
-  const [loading, setLoading] = d2(true);
-  const [reloadKey, setReloadKey] = d2(0);
-  const requestSeq = A2(0);
-  h2(() => {
-    const timer = setTimeout(() => {
-      setAppliedQuery(query.trim());
-      setPage(1);
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [query]);
-  h2(() => {
-    const seq = ++requestSeq.current;
-    setLoading(true);
-    void requestWorker("bots.listChats", {
-      botId,
-      ...appliedQuery ? { query: appliedQuery } : {},
-      page,
-      pageSize: PAGE_SIZE
-    }).then((res) => {
-      if (seq !== requestSeq.current) return;
-      onVerifiedSenders(res.verifiedSenders ?? []);
-      setStatus(res.status);
-      if (res.status === "ok" && res.page) {
-        setResult(res.page);
-      } else {
-        setResult(null);
-      }
-    }).catch(() => {
-      if (seq !== requestSeq.current) return;
-      setStatus("error");
-      setResult(null);
-    }).finally(() => {
-      if (seq === requestSeq.current) setLoading(false);
-    });
-    return () => {
-      requestSeq.current += 1;
-    };
-  }, [botId, appliedQuery, page, reloadKey, onVerifiedSenders]);
-  const showError = !loading && status !== "ok";
-  const pageData = result;
-  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", "data-testid": "chat-picker", children: /* @__PURE__ */ u3("div", { class: "fab-modal", style: "max-width: 560px;", children: [
-    /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "align-items: flex-start;", children: [
-      /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 4px; min-width: 0;", children: [
-        /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.chatPickerTitle }),
-        /* @__PURE__ */ u3("div", { class: "fab-hint", children: [
-          botName,
-          " \xB7 ",
-          t3.chatPickerDesc
-        ] })
-      ] }),
-      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, "data-testid": "chat-picker-close", children: t3.chatPickerClose })
-    ] }),
-    /* @__PURE__ */ u3("div", { class: "fab-field", children: /* @__PURE__ */ u3(
-      "input",
-      {
-        class: "fab-input",
-        type: "search",
-        value: query,
-        placeholder: t3.chatPickerSearchPlaceholder,
-        "aria-label": t3.chatPickerSearchPlaceholder,
-        "data-testid": "chat-picker-search",
-        onInput: (e3) => setQuery(e3.currentTarget.value)
-      }
-    ) }),
-    loading ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-loading", children: t3.chatPickerLoading }) : showError ? /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 10px;", "data-testid": "chat-picker-error", children: [
-      /* @__PURE__ */ u3("div", { class: "fab-hint", role: "alert", children: errorMessage(status, t3) }),
-      /* @__PURE__ */ u3("div", { children: /* @__PURE__ */ u3(
-        "button",
-        {
-          type: "button",
-          class: "fab-btn fab-btn-sm",
-          onClick: () => setReloadKey((value) => value + 1),
-          "data-testid": "chat-picker-retry",
-          children: t3.chatPickerRetry
-        }
-      ) })
-    ] }) : !pageData || pageData.items.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-empty", children: t3.chatPickerEmpty }) : /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 8px;", "data-testid": "chat-picker-list", children: pageData.items.map((item) => {
-      const selected = selectedChatId === item.chatId;
-      return /* @__PURE__ */ u3(
-        "button",
-        {
-          type: "button",
-          class: `fab-chat-choice${selected ? " is-selected" : ""}`,
-          "data-testid": "chat-picker-item",
-          "data-chat-id": item.chatId,
-          onClick: () => onSelect(item.chatId),
-          children: [
-            /* @__PURE__ */ u3("span", { class: "fab-chat-choice-main", children: [
-              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-title", children: item.name || t3.chatPickerUnnamed }),
-              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-id", children: item.chatId }),
-              item.description && /* @__PURE__ */ u3("span", { class: "fab-chat-choice-desc", children: item.description }),
-              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-badges", children: [
-                item.duplicateName && /* @__PURE__ */ u3("span", { class: "fab-badge fab-badge-warn", children: t3.chatPickerDuplicate }),
-                item.chatMode === "topic" && /* @__PURE__ */ u3("span", { class: "fab-badge", children: t3.chatPickerTopic }),
-                item.external && /* @__PURE__ */ u3("span", { class: "fab-badge", children: t3.chatPickerExternal })
-              ] })
-            ] }),
-            /* @__PURE__ */ u3("span", { class: "fab-btn fab-btn-sm fab-btn-primary", children: t3.chatPickerChoose })
-          ]
-        },
-        item.chatId
-      );
-    }) }),
-    !showError && pageData && pageData.total > 0 && /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "gap: 8px; flex-wrap: wrap;", children: [
-      /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "chat-picker-page", children: totalLabel(pageData, t3) }),
-      /* @__PURE__ */ u3("div", { class: "fab-scroll-row", style: "gap: 6px;", children: [
-        /* @__PURE__ */ u3(
-          "button",
-          {
-            type: "button",
-            class: "fab-btn fab-btn-sm",
-            disabled: pageData.page <= 1 || loading,
-            onClick: () => setPage((value) => Math.max(1, value - 1)),
-            "data-testid": "chat-picker-prev",
-            children: t3.chatPickerPrev
-          }
-        ),
-        /* @__PURE__ */ u3(
-          "button",
-          {
-            type: "button",
-            class: "fab-btn fab-btn-sm",
-            disabled: !pageData.hasMore || loading,
-            onClick: () => setPage((value) => value + 1),
-            "data-testid": "chat-picker-next",
-            children: t3.chatPickerNext
-          }
-        )
-      ] })
-    ] }),
-    pageData?.truncated && /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-truncated", children: t3.chatPickerTruncated }),
-    target === "allowChats" && /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-scope-note", children: t3.chatPickerScopeNote })
-  ] }) });
-}
-__name(ChatPicker, "ChatPicker");
-
-// src/shared/chatDirectory.ts
-var VERIFIABLE_CHAT_ID_RE = /^oc_[A-Za-z0-9_-]{1,128}$/;
-function isVerifiableChatId(value) {
-  return typeof value === "string" && VERIFIABLE_CHAT_ID_RE.test(value.trim());
-}
-__name(isVerifiableChatId, "isVerifiableChatId");
-
-// src/panel/chatPickerState.ts
-function appendChatId(list, chatId) {
-  const existing = list.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
-  if (!existing.includes(chatId)) existing.push(chatId);
-  return existing.join("\n");
-}
-__name(appendChatId, "appendChatId");
-function parseChatIdList(list) {
-  return list.split(/[\n,]+/).map((value) => value.trim()).filter((value, index, values) => value.length > 0 && values.indexOf(value) === index);
-}
-__name(parseChatIdList, "parseChatIdList");
-function applyChatSelectionToDraft(draft, target, chatId) {
-  const id = chatId.trim();
-  if (!isVerifiableChatId(id)) return draft;
-  if (target === "allowChats") {
-    return { ...draft, allowChats: appendChatId(draft.allowChats, id) };
-  }
-  return { ...draft, denyChats: appendChatId(draft.denyChats, id) };
-}
-__name(applyChatSelectionToDraft, "applyChatSelectionToDraft");
-function resetChatPickerOnBotSwitch(session, currentBotId) {
-  if (!session) return null;
-  if (!currentBotId || session.botId !== currentBotId) return null;
-  return session;
-}
-__name(resetChatPickerOnBotSwitch, "resetChatPickerOnBotSwitch");
-function findVerifiedSenderSuggestion(suggestions, chatId) {
-  const id = chatId.trim();
-  if (!id) return null;
-  return suggestions?.find((item) => item.chatId === id && /^ou_[A-Za-z0-9_-]{1,128}$/.test(item.openId)) ?? null;
-}
-__name(findVerifiedSenderSuggestion, "findVerifiedSenderSuggestion");
-function findVerifiedSenderSuggestionForChats(suggestions, allowChats) {
-  for (const chatId of parseChatIdList(allowChats)) {
-    const suggestion = findVerifiedSenderSuggestion(suggestions, chatId);
-    if (suggestion) return suggestion;
-  }
-  return null;
-}
-__name(findVerifiedSenderSuggestionForChats, "findVerifiedSenderSuggestionForChats");
-function resolveTrustedNotificationSave(base, draft, explicitEdit, baseAllowChats) {
-  const scope = draft.scope;
-  const baseScope = base?.scope ?? "chat";
-  const baseChatId = (base?.chatId ?? "").trim();
-  const groupsChanged = baseAllowChats !== void 0 && parseChatIdList(baseAllowChats).join("\n") !== parseChatIdList(draft.allowChats).join("\n");
-  const editedHere = scope !== baseScope || groupsChanged;
-  const chatId = draft.adoptGroupList ? "" : baseChatId;
-  return {
-    enabled: base?.enabled === true || explicitEdit || editedHere,
-    scope,
-    chatId
-  };
-}
-__name(resolveTrustedNotificationSave, "resolveTrustedNotificationSave");
-function hasUsableTrustedChatScope(scope, allowChats, legacyChatId) {
-  if (scope !== "chat") return true;
-  if ((legacyChatId ?? "").trim()) return true;
-  return parseChatIdList(allowChats).length > 0;
-}
-__name(hasUsableTrustedChatScope, "hasUsableTrustedChatScope");
-function appendAllowedSender(list, openId) {
-  const values = list.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
-  const id = openId.trim();
-  if (id && !values.includes(id)) values.push(id);
-  return values.join("\n");
-}
-__name(appendAllowedSender, "appendAllowedSender");
-function isAllowedSenderInList(list, openId) {
-  const id = openId.trim();
-  if (!id) return false;
-  return list.split(/[\n,]+/).map((value) => value.trim()).includes(id);
-}
-__name(isAllowedSenderInList, "isAllowedSenderInList");
-
-// src/panel/components/ListsSection.tsx
-function ListsSection({
-  allowUsers,
-  allowChats,
-  denyUsers,
-  denyChats,
-  adminUsers,
-  onAllowUsersInput,
-  onAllowChatsInput,
-  onDenyUsersInput,
-  onDenyChatsInput,
-  onAdminUsersInput,
-  onPickAllowChats,
-  onPickDenyChats,
-  trustedScope,
-  legacyTrustedChatId,
-  onTrustedScopeChange,
-  senderSuggestion,
-  senderAlreadyAllowed,
-  onUseSenderSuggestion,
-  t: t3
-}) {
-  const chatIds = parseChatIdList(allowChats);
-  const legacyPin = (legacyTrustedChatId ?? "").trim();
-  const legacyPinOnly = Boolean(legacyPin) && !chatIds.includes(legacyPin);
-  const usableChatScope = hasUsableTrustedChatScope(trustedScope, allowChats, legacyPin);
-  return /* @__PURE__ */ u3("details", { class: "fab-details fab-details-flat", children: [
-    /* @__PURE__ */ u3("summary", { class: "fab-details-summary", children: [
-      /* @__PURE__ */ u3("span", { class: "fab-details-chevron", "aria-hidden": "true" }),
-      /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.listsSection })
-    ] }),
-    /* @__PURE__ */ u3("div", { class: "fab-details-body fab-stack", children: [
-      /* @__PURE__ */ u3("div", { class: "fab-field-row", children: /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-        /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowUsers }),
-        /* @__PURE__ */ u3(
-          "textarea",
-          {
-            class: "fab-textarea",
-            style: "min-height: 64px;",
-            value: allowUsers,
-            onInput: (e3) => onAllowUsersInput(e3.currentTarget.value),
-            "data-testid": "allow-users"
-          }
-        ),
-        /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.allowUsersHint }),
-        /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "trusted-allowed-senders-hint", children: t3.trustedAllowedSendersHint })
-      ] }) }),
-      /* @__PURE__ */ u3("div", { class: "fab-trusted-inline", "data-testid": "trusted-notification-inline", children: [
-        /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-          /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.trustedScopeLabel }),
-          /* @__PURE__ */ u3("div", { class: "fab-scope-choice", role: "radiogroup", "aria-label": t3.trustedScopeLabel, children: [
-            /* @__PURE__ */ u3(
-              "label",
-              {
-                class: `fab-scope-option ${trustedScope === "chat" ? "is-active" : ""}`,
-                "data-testid": "trusted-scope-chat",
-                children: [
-                  /* @__PURE__ */ u3(
-                    "input",
-                    {
-                      type: "radio",
-                      name: "fab-trusted-scope",
-                      checked: trustedScope === "chat",
-                      onChange: () => onTrustedScopeChange("chat")
-                    }
-                  ),
-                  /* @__PURE__ */ u3("span", { children: [
-                    /* @__PURE__ */ u3("strong", { children: t3.trustedScopeChat }),
-                    /* @__PURE__ */ u3("small", { children: t3.trustedScopeChatHint })
-                  ] })
-                ]
-              }
-            ),
-            /* @__PURE__ */ u3(
-              "label",
-              {
-                class: `fab-scope-option ${trustedScope === "anyGroup" ? "is-active" : ""}`,
-                "data-testid": "trusted-scope-any-group",
-                children: [
-                  /* @__PURE__ */ u3(
-                    "input",
-                    {
-                      type: "radio",
-                      name: "fab-trusted-scope",
-                      checked: trustedScope === "anyGroup",
-                      onChange: () => onTrustedScopeChange("anyGroup")
-                    }
-                  ),
-                  /* @__PURE__ */ u3("span", { children: [
-                    /* @__PURE__ */ u3("strong", { children: t3.trustedScopeAnyGroup }),
-                    /* @__PURE__ */ u3("small", { children: t3.trustedScopeAnyGroupHint })
-                  ] })
-                ]
-              }
-            )
-          ] })
-        ] }),
-        trustedScope === "chat" ? /* @__PURE__ */ u3("div", { class: "fab-field", "data-testid": "trusted-chat-scope", children: [
-          /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
-            /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowChats }),
-            /* @__PURE__ */ u3(
-              "button",
-              {
-                type: "button",
-                class: "fab-btn fab-btn-sm",
-                onClick: onPickAllowChats,
-                "data-testid": "pick-allow-chats",
-                children: t3.pickGroup
-              }
-            )
-          ] }),
-          /* @__PURE__ */ u3(
-            "textarea",
-            {
-              class: "fab-textarea",
-              style: "min-height: 64px;",
-              value: allowChats,
-              onInput: (e3) => onAllowChatsInput(e3.currentTarget.value),
-              "data-testid": "allow-chats"
-            }
-          ),
-          /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "trusted-group-list-hint", children: t3.trustedGroupListHint }),
-          !usableChatScope && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", role: "alert", "data-testid": "trusted-chat-scope-empty", children: t3.trustedChatScopeEmptyWarning }),
-          legacyPinOnly && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", role: "note", "data-testid": "trusted-legacy-chat-pin", children: t3.trustedLegacyChatPinned })
-        ] }) : /* @__PURE__ */ u3(S, { children: [
-          /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "trusted-any-group-note", children: t3.trustedScopeAnyGroupChatIgnored }),
-          chatIds.length > 0 && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", role: "note", "data-testid": "allow-chats-hidden-warning", children: t3.trustedAnyGroupSavedChatsStillApply })
-        ] }),
-        senderSuggestion ? /* @__PURE__ */ u3("div", { class: "fab-card", "data-testid": "trusted-sender-suggestion", children: [
-          /* @__PURE__ */ u3("div", { class: "fab-hint", children: [
-            /* @__PURE__ */ u3("strong", { children: t3.trustedSenderSuggestionTitle }),
-            /* @__PURE__ */ u3("br", {}),
-            t3.trustedSenderSuggestionDesc
-          ] }),
-          /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
-            /* @__PURE__ */ u3("code", { children: senderSuggestion.openId }),
-            /* @__PURE__ */ u3(
-              "button",
-              {
-                type: "button",
-                class: "fab-btn fab-btn-sm",
-                disabled: senderAlreadyAllowed,
-                onClick: onUseSenderSuggestion,
-                "data-testid": "trusted-sender-use",
-                children: senderAlreadyAllowed ? t3.trustedSenderAlreadyAllowed : t3.trustedSenderUse
-              }
-            )
-          ] })
-        ] }) : /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "trusted-sender-unverified", children: trustedScope === "anyGroup" ? t3.trustedSenderAnyGroupUnverified : t3.trustedSenderUnverified }),
-        /* @__PURE__ */ u3("div", { class: "fab-hint", role: "note", "data-testid": "trusted-notify-diagnostics", children: t3.trustedNotifyDiagnosticsOnly })
-      ] }),
-      /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
-        /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-          /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyUsers }),
-          /* @__PURE__ */ u3(
-            "textarea",
-            {
-              class: "fab-textarea",
-              style: "min-height: 54px;",
-              value: denyUsers,
-              onInput: (e3) => onDenyUsersInput(e3.currentTarget.value)
-            }
-          )
-        ] }),
-        /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-          /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
-            /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyChats }),
-            /* @__PURE__ */ u3(
-              "button",
-              {
-                type: "button",
-                class: "fab-btn fab-btn-sm",
-                onClick: onPickDenyChats,
-                "data-testid": "pick-deny-chats",
-                children: t3.pickGroup
-              }
-            )
-          ] }),
-          /* @__PURE__ */ u3(
-            "textarea",
-            {
-              class: "fab-textarea",
-              style: "min-height: 54px;",
-              value: denyChats,
-              onInput: (e3) => onDenyChatsInput(e3.currentTarget.value)
-            }
-          )
-        ] })
-      ] }),
-      /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-        /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.adminUsers }),
-        /* @__PURE__ */ u3(
-          "textarea",
-          {
-            class: "fab-textarea",
-            style: "min-height: 50px;",
-            value: adminUsers,
-            onInput: (e3) => onAdminUsersInput(e3.currentTarget.value)
-          }
-        )
-      ] })
-    ] })
   ] });
 }
-__name(ListsSection, "ListsSection");
+__name(AddBotWizard, "AddBotWizard");
 
 // src/panel/components/BotListScroll.tsx
 function BotListScroll({ children, label }) {
@@ -2441,7 +2234,7 @@ var PLUGIN_API_DOC_MD = `# \u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863
 
 ## \u4E00\u3001\u5B98\u65B9\u5185\u7F6E\u63D2\u4EF6
 
-\u5F53\u524D\u53EA\u4FDD\u7559 3 \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF0C\u5747\u9ED8\u8BA4\u5173\u95ED\u4E14\u4E0D\u80FD\u5378\u8F7D\uFF1A
+\u5F53\u524D\u6709 4 \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF0C\u5747\u9ED8\u8BA4\u5173\u95ED\u4E14\u4E0D\u80FD\u5378\u8F7D\uFF1A
 
 ### \u81EA\u5B9A\u4E49\u659C\u6760\u547D\u4EE4\uFF08\`slash-custom\`\uFF09
 
@@ -2461,6 +2254,13 @@ var PLUGIN_API_DOC_MD = `# \u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863
 - \u9ED8\u8BA4 \`thread\`\uFF1B\u5DF2\u6709\u8BDD\u9898\u548C\u79C1\u804A\u4FDD\u6301\u539F\u6837\u3002
 - \u53EA\u6539\u53D8\u53D1\u9001\u4F4D\u7F6E\uFF0C\u4E0D\u6539\u53D8 session key \u6216 Agent \u6267\u884C\u3002
 
+### \u53EF\u4FE1\u6765\u6E90\u901A\u77E5\uFF08\`trusted-source-notification\`\uFF09
+
+- \u5728\u666E\u901A\u7528\u6237\u6D88\u606F\u89E3\u6790\u524D\u6821\u9A8C\u5176\u4ED6\u98DE\u4E66\u673A\u5668\u4EBA\u53D1\u9001\u7684 PR \u901A\u77E5\u3002
+- \u53D1\u9001\u8005 Open ID \u548C\u7FA4\u8303\u56F4\u72EC\u7ACB\u4FDD\u5B58\u5728\u63D2\u4EF6\u914D\u7F6E\u4E2D\uFF0C\u4E0D\u8BFB\u53D6\u6216\u4FEE\u6539 Agent \u5141\u8BB8\u540D\u5355\u3002
+- \u6307\u5B9A\u7FA4\u53EF\u4F7F\u7528\u5F53\u524D Bot \u7684\u7FA4\u9009\u62E9\u5668\uFF1B\u4EFB\u610F\u7FA4\u5FC5\u987B\u663E\u5F0F\u9009\u62E9\u3002
+- \u5F53\u524D\u53EA\u8BB0\u5F55\u8131\u654F\u8BCA\u65AD\uFF0C\u4E0D\u542F\u52A8 Agent\uFF0C\u4E5F\u4E0D\u6267\u884C GitHub \u5199\u64CD\u4F5C\u3002
+
 ## \u4E8C\u3001\u8BA9 AI \u751F\u6210\u63D2\u4EF6\u65F6\u7684\u7EA6\u675F
 
 \u628A\u672C\u9875\u63D0\u4F9B\u7ED9 AI\uFF0C\u5E76\u660E\u786E\u8981\u6C42\uFF1A
@@ -2470,11 +2270,12 @@ var PLUGIN_API_DOC_MD = `# \u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863
 3. \u53EA\u5B9E\u73B0\u771F\u6B63\u9700\u8981\u7684 Hook\uFF1B\u4E0D\u8981\u5199 \`meta.hooks\`\uFF0C\u5BBF\u4E3B\u4F1A\u81EA\u52A8\u68C0\u6D4B\u3002
 4. \`commands\` \u53EA\u662F\u5C55\u793A\u5143\u6570\u636E\uFF1B\`onCommand\` \u5FC5\u987B\u5224\u65AD \`ctx.command\`\uFF0C\u4E0D\u5339\u914D\u65F6\u8FD4\u56DE \`pass\`\u3002
 5. \u5BF9\u914D\u7F6E\u3001\u53C2\u6570\u548C storage \u6570\u636E\u505A\u7C7B\u578B\u4E0E\u7A7A\u503C\u68C0\u67E5\u3002
-6. \u4E0D\u4F9D\u8D56 \`onEvent\` \u6216\u81EA\u5B9A\u4E49\u5361\u7247\u6309\u94AE\u56DE\u8C03\uFF0C\u5B83\u4EEC\u5F53\u524D\u4E0D\u53EF\u7528\u3002
-7. CLI \u5FC5\u987B\u4F7F\u7528 \`ctx.exec(command, args, options)\`\uFF0C\u7981\u6B62\u62FC\u63A5 shell \u547D\u4EE4\u3002
-8. \u4E0D\u8BB0\u5F55 token\u3001\u5BC6\u7801\u3001\u5B8C\u6574\u9690\u79C1\u6D88\u606F\u6216\u672C\u673A\u654F\u611F\u8DEF\u5F84\u3002
-9. \u8BF4\u660E\u4F7F\u7528\u7684 Hook\u3001\u62E6\u622A/\u653E\u884C\u884C\u4E3A\u3001\u5B89\u5168\u98CE\u9669\u548C\u4EBA\u5DE5\u9A8C\u8BC1\u6B65\u9AA4\u3002
-10. \u4E0D\u865A\u6784\u672C\u9875\u6CA1\u6709\u7684 API\u3002
+6. \u53EA\u6709\u5904\u7406\u539F\u59CB\u5E94\u7528/\u673A\u5668\u4EBA\u4E8B\u4EF6\u65F6\u624D\u4F7F\u7528 \`beforeMessageParse\`\uFF1B\u7528\u6237\u4E8B\u4EF6\u5FC5\u987B\u8FD4\u56DE \`pass\`\u3002
+7. \u4E0D\u4F9D\u8D56 \`onEvent\` \u6216\u81EA\u5B9A\u4E49\u5361\u7247\u6309\u94AE\u56DE\u8C03\uFF0C\u5B83\u4EEC\u5F53\u524D\u4E0D\u53EF\u7528\u3002
+8. CLI \u5FC5\u987B\u4F7F\u7528 \`ctx.exec(command, args, options)\`\uFF0C\u7981\u6B62\u62FC\u63A5 shell \u547D\u4EE4\u3002
+9. \u4E0D\u8BB0\u5F55 token\u3001\u5BC6\u7801\u3001\u5B8C\u6574\u9690\u79C1\u6D88\u606F\u6216\u672C\u673A\u654F\u611F\u8DEF\u5F84\u3002
+10. \u8BF4\u660E\u4F7F\u7528\u7684 Hook\u3001\u62E6\u622A/\u653E\u884C\u884C\u4E3A\u3001\u5B89\u5168\u98CE\u9669\u548C\u4EBA\u5DE5\u9A8C\u8BC1\u6B65\u9AA4\u3002
+11. \u4E0D\u865A\u6784\u672C\u9875\u6CA1\u6709\u7684 API\u3002
 
 ## \u4E09\u3001\u6700\u5C0F\u793A\u4F8B
 
@@ -2519,7 +2320,8 @@ export default {
 ## \u4E94\u3001\u771F\u5B9E\u6267\u884C\u987A\u5E8F
 
 \`\`\`text
-\u89C4\u5219\u4E0E\u767D\u540D\u5355\u68C0\u67E5
+beforeMessageParse\uFF08\u539F\u59CB\u4E8B\u4EF6\uFF09
+\u2192 \u7528\u6237\u6D88\u606F\u89E3\u6790\u4E0E\u89C4\u5219/\u767D\u540D\u5355\u68C0\u67E5
 \u2192 resolveReplyTarget
 \u2192 \u5185\u7F6E /new\u3001/stop\u3001/start
 \u2192 onMessage
@@ -2539,6 +2341,8 @@ export default {
 
 ## \u516D\u3001\u901A\u7528 ctx
 
+\u9664 \`beforeMessageParse\` \u5916\uFF0C\u666E\u901A\u6D88\u606F/Agent Hook \u4F7F\u7528\u4EE5\u4E0B\u901A\u7528\u4E0A\u4E0B\u6587\uFF1B\u65E9\u671F Hook \u5C1A\u65E0\u4F1A\u8BDD key \u6216\u56DE\u590D\u76EE\u6807\u3002
+
 - \`locale\`\uFF1AWorker \u7CFB\u7EDF\u8BED\u8A00\u4EA7\u751F\u7684 \`zh\` \u6216 \`en\`\uFF0C\u4E0D\u4E00\u5B9A\u7B49\u4E8E\u9762\u677F\u8BED\u8A00\u3002
 - \`bot\` / \`stats\` / \`runtime\`\uFF1A\u5F53\u524D Bot\u3001\u7EDF\u8BA1\u548C\u8FD0\u884C\u72B6\u6001\u3002
 - \`sessionKey\`\uFF1A\u5F53\u524D\u4F1A\u8BDD key\u3002
@@ -2554,6 +2358,15 @@ export default {
 - \`log(level, message)\`\uFF1A\u5199\u5165\u63D2\u4EF6\u65E5\u5FD7\u3002
 
 ## \u4E03\u3001Hook \u884C\u4E3A
+
+### \`beforeMessageParse\`
+
+\u6700\u65E9\u8FD0\u884C\uFF0C\u5728\u5BBF\u4E3B\u7528\u6237\u6D88\u606F\u89E3\u6790\u5668\u4E4B\u524D\u6536\u5230\u539F\u59CB \`im.message.receive_v1\` \u4E8B\u4EF6\u3002\u4E0A\u4E0B\u6587\u53EA\u6709 \`locale\`\u3001\`bot\`\u3001\`rawEvent\`\u3001\`config\`\u3001\`storage\`\u3001\`fetchCardContent(chatId, messageId)\` \u548C \`log\`\u3002
+
+- \`rawEvent\` \u662F \`unknown\`\uFF0C\u5FC5\u987B\u9010\u5B57\u6BB5\u6821\u9A8C\uFF0C\u4E0D\u80FD\u76F8\u4FE1\u663E\u793A\u540D\u6216\u6B63\u6587\u81EA\u79F0\u8EAB\u4EFD\u3002
+- \`fetchCardContent\` \u53EA\u5728\u5BBF\u4E3B\u6838\u5BF9\u540C\u4E00 message/chat\u3001\u672A\u5220\u9664\u4E14\u4ECD\u4E3A\u4EA4\u4E92\u5361\u7247\u540E\u8FD4\u56DE\u5185\u5BB9\u3002
+- \u8FD4\u56DE \`pass\` \u7EE7\u7EED\uFF1B\u8FD4\u56DE \`handled\` \u505C\u6B62\u6574\u4E2A\u6D88\u606F\u5165\u53E3\u3002
+- \u5904\u7406\u673A\u5668\u4EBA\u4E8B\u4EF6\u7684\u63D2\u4EF6\u5FC5\u987B\u8BA9\u7528\u6237\u4E8B\u4EF6\u8FD4\u56DE \`pass\`\uFF0C\u907F\u514D\u622A\u65AD\u6B63\u5E38\u6D88\u606F\u3002
 
 ### \`resolveReplyTarget\`
 
@@ -2602,11 +2415,13 @@ export default {
 
 ## \u516B\u3001configSchema
 
-\u652F\u6301 \`boolean\`\u3001\`string\`\u3001\`password\`\u3001\`number\`\u3001\`select\`\u3001\`radio\`\u3001\`textarea\`\u3001\`tags\`\u3001\`kv\`\u3001\`notice\`\u3001\`divider\`\u3002
+\u652F\u6301 \`boolean\`\u3001\`string\`\u3001\`password\`\u3001\`number\`\u3001\`select\`\u3001\`radio\`\u3001\`textarea\`\u3001\`tags\`\u3001\`chat-picker\`\u3001\`kv\`\u3001\`notice\`\u3001\`divider\`\u3002
 
 - \u901A\u7528\u5B57\u6BB5\uFF1A\`key\`\u3001\`label\`\u3001\`labelEn\`\u3001\`description\`\u3001\`descriptionEn\`\u3001\`placeholder\`\u3001\`defaultValue\`\u3002
 - \u6570\u5B57\u652F\u6301 \`min\` / \`max\`\uFF1B\u9009\u62E9\u9879\u4F7F\u7528 \`options: [{ value, label, labelEn? }]\`\u3002
 - \`tags\` \u4FDD\u5B58\u4E3A\u5B57\u7B26\u4E32\u6570\u7EC4\uFF1B\`kv\` \u4FDD\u5B58\u4E3A\u5B57\u7B26\u4E32\u952E\u503C\u5BF9\u8C61\u3002
+- \`chat-picker\` \u4FDD\u5B58 chat_id \u5B57\u7B26\u4E32\u6570\u7EC4\uFF0C\u53EF\u624B\u586B\u6216\u4ECE\u5F53\u524D Bot \u5DF2\u52A0\u5165\u7684\u7FA4\u4E2D\u9009\u62E9\uFF1B\u53EA\u4FEE\u6539\u63D2\u4EF6\u914D\u7F6E\uFF0C\u4E0D\u4FEE\u6539 Agent allow/deny \u5217\u8868\u3002
+- \`visibleWhen: { key, equals }\` \u53EF\u6309\u540C\u4E00\u63D2\u4EF6\u53E6\u4E00\u5B57\u6BB5\u7684\u7CBE\u786E\u503C\u63A7\u5236\u663E\u793A\u3002
 - \`notice\` / \`divider\` \u53EA\u5C55\u793A\uFF0C\u4E0D\u4FDD\u5B58\u503C\u3002
 - \`password\` \u53EA\u63A9\u7801\u663E\u793A\uFF0C\u4E0D\u52A0\u5BC6\u3002
 
@@ -2641,7 +2456,7 @@ External plugins are single-file ESM modules executed inside the Worker process.
 
 ## 1. Official built-in plugins
 
-Only three official plugins remain. All are disabled by default and cannot be uninstalled.
+Four official plugins are available. All are disabled by default and cannot be uninstalled.
 
 ### Custom Slash Commands (\`slash-custom\`)
 
@@ -2661,6 +2476,13 @@ Only three official plugins remain. All are disabled by default and cannot be un
 - Defaults to \`thread\`; existing topics and direct messages are unchanged.
 - Delivery placement only; session keys and Agent execution do not change.
 
+### Trusted Source Notifications (\`trusted-source-notification\`)
+
+- Authenticates PR notifications from another Feishu bot before normal user parsing.
+- Sender Open IDs and group scope live only in plugin configuration and never change Agent allow-lists.
+- Selected groups use the current Bot's joined-group picker; any-group scope must be explicit.
+- Accepted events currently produce redacted diagnostics only and never start an Agent or perform GitHub writes.
+
 ## 2. Instructions for AI-generated plugins
 
 Give this page to the AI and require it to:
@@ -2670,11 +2492,12 @@ Give this page to the AI and require it to:
 3. Implement only required hooks. Do not declare \`meta.hooks\`; the host detects real functions.
 4. Treat \`commands\` as display metadata. \`onCommand\` must inspect \`ctx.command\` and return \`pass\` when unmatched.
 5. Type-check config, arguments, and stored values.
-6. Never depend on \`onEvent\` or custom card button callbacks; they are not currently usable.
-7. Use \`ctx.exec(command, args, options)\`; never concatenate shell commands.
-8. Never log tokens, passwords, complete private messages, or sensitive local paths.
-9. Explain hooks, interception behavior, risks, and manual verification.
-10. Do not invent APIs not documented here.
+6. Use \`beforeMessageParse\` only for raw application/bot events; user events must return \`pass\`.
+7. Never depend on \`onEvent\` or custom card button callbacks; they are not currently usable.
+8. Use \`ctx.exec(command, args, options)\`; never concatenate shell commands.
+9. Never log tokens, passwords, complete private messages, or sensitive local paths.
+10. Explain hooks, interception behavior, risks, and manual verification.
+11. Do not invent APIs not documented here.
 
 ## 3. Minimal example
 
@@ -2719,7 +2542,8 @@ The \`id\` must be unique. A later plugin with the same ID replaces the earlier 
 ## 5. Actual execution order
 
 \`\`\`text
-trigger / allow-list checks
+beforeMessageParse (raw event)
+\u2192 user parsing and trigger / allow-list checks
 \u2192 resolveReplyTarget
 \u2192 built-in /new, /stop, /start
 \u2192 onMessage
@@ -2739,6 +2563,8 @@ Built-ins run first. External plugins then run in filename order. Hook exception
 
 ## 6. Base ctx
 
+All regular message/Agent hooks use this base context except \`beforeMessageParse\`, which runs before a session key or reply target exists.
+
 - \`locale\`: \`zh\` or \`en\` from the Worker host locale, not necessarily the panel locale.
 - \`bot\` / \`stats\` / \`runtime\`: current Bot configuration, statistics, and runtime state.
 - \`sessionKey\`: current session key.
@@ -2754,6 +2580,15 @@ Built-ins run first. External plugins then run in filename order. Hook exception
 - \`log(level, message)\`: write a scoped plugin log.
 
 ## 7. Hook behavior
+
+### \`beforeMessageParse\`
+
+Runs first, before the host user-message parser, with the raw \`im.message.receive_v1\` event. Its context contains only \`locale\`, \`bot\`, \`rawEvent\`, \`config\`, \`storage\`, \`fetchCardContent(chatId, messageId)\`, and \`log\`.
+
+- \`rawEvent\` is \`unknown\`; validate every field and never trust display names or identity claims in message text.
+- \`fetchCardContent\` returns content only after the host verifies the same message/chat, deletion state, and interactive type.
+- Return \`pass\` to continue or \`handled\` to stop the entire inbound path.
+- Plugins handling bot events must return \`pass\` for user events.
 
 ### \`resolveReplyTarget\`
 
@@ -2802,11 +2637,13 @@ Runs only for a failed Agent result. Plugin exceptions do not trigger it.
 
 ## 8. configSchema
 
-Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`radio\`, \`textarea\`, \`tags\`, \`kv\`, \`notice\`, and \`divider\`.
+Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`radio\`, \`textarea\`, \`tags\`, \`chat-picker\`, \`kv\`, \`notice\`, and \`divider\`.
 
 - Common fields: \`key\`, \`label\`, \`labelEn\`, \`description\`, \`descriptionEn\`, \`placeholder\`, and \`defaultValue\`.
 - Numbers support \`min\` / \`max\`; choices use \`options: [{ value, label, labelEn? }]\`.
 - \`tags\` stores \`string[]\`; \`kv\` stores a string map.
+- \`chat-picker\` stores a chat_id string array and can choose from groups joined by the current Bot; it never updates Agent allow/deny lists.
+- \`visibleWhen: { key, equals }\` conditionally shows a field using an exact sibling-field value.
 - \`notice\` and \`divider\` are display-only.
 - \`password\` masks the UI only; it is not encrypted.
 
@@ -2829,6 +2666,167 @@ Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, 
 
 Before importing AI-generated code, confirm that it is disabled by default, contains no obfuscation or download-and-execute logic, validates inputs, avoids sensitive logs and shell concatenation, uses suitable per-Bot storage keys, does not depend on unavailable hooks, and covers relevant DM, top-level group mention, existing-topic, and Agent-failure cases.
 `;
+
+// src/panel/components/ChatPicker.tsx
+var PAGE_SIZE = 10;
+function errorMessage(status, t3) {
+  if (status === "permission_denied") return t3.chatPickerErrorPermission;
+  if (status === "identity_unavailable") return t3.chatPickerErrorIdentity;
+  return t3.chatPickerErrorGeneric;
+}
+__name(errorMessage, "errorMessage");
+function totalLabel(page, t3) {
+  return `${t3.chatPickerPage} ${page.page} ${t3.chatPickerPageOf} ${page.totalPages} \xB7 ${t3.chatPickerTotal} ${page.total} ${t3.chatPickerTotalUnit}`;
+}
+__name(totalLabel, "totalLabel");
+function ChatPicker({
+  botId,
+  botName,
+  target,
+  selectedChatId,
+  t: t3,
+  onClose,
+  onSelect
+}) {
+  const [query, setQuery] = d2("");
+  const [appliedQuery, setAppliedQuery] = d2("");
+  const [page, setPage] = d2(1);
+  const [result, setResult] = d2(null);
+  const [status, setStatus] = d2("ok");
+  const [loading, setLoading] = d2(true);
+  const [reloadKey, setReloadKey] = d2(0);
+  const requestSeq = A2(0);
+  h2(() => {
+    const timer = setTimeout(() => {
+      setAppliedQuery(query.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  h2(() => {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    void requestWorker("bots.listChats", {
+      botId,
+      ...appliedQuery ? { query: appliedQuery } : {},
+      page,
+      pageSize: PAGE_SIZE
+    }).then((res) => {
+      if (seq !== requestSeq.current) return;
+      setStatus(res.status);
+      if (res.status === "ok" && res.page) {
+        setResult(res.page);
+      } else {
+        setResult(null);
+      }
+    }).catch(() => {
+      if (seq !== requestSeq.current) return;
+      setStatus("error");
+      setResult(null);
+    }).finally(() => {
+      if (seq === requestSeq.current) setLoading(false);
+    });
+    return () => {
+      requestSeq.current += 1;
+    };
+  }, [botId, appliedQuery, page, reloadKey]);
+  const showError = !loading && status !== "ok";
+  const pageData = result;
+  return /* @__PURE__ */ u3(Modal, { title: t3.chatPickerTitle, onClose, testId: "chat-picker", style: { maxWidth: 560 }, children: [
+    /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "align-items: flex-start;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 4px; min-width: 0;", children: [
+        /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.chatPickerTitle }),
+        /* @__PURE__ */ u3("div", { class: "fab-hint", children: [
+          botName,
+          " \xB7 ",
+          t3.chatPickerDesc
+        ] })
+      ] }),
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, "data-testid": "chat-picker-close", children: t3.chatPickerClose })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-field", children: /* @__PURE__ */ u3(
+      "input",
+      {
+        class: "fab-input",
+        type: "search",
+        value: query,
+        placeholder: t3.chatPickerSearchPlaceholder,
+        "aria-label": t3.chatPickerSearchPlaceholder,
+        "data-testid": "chat-picker-search",
+        onInput: (e3) => setQuery(e3.currentTarget.value)
+      }
+    ) }),
+    loading ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-loading", children: t3.chatPickerLoading }) : showError ? /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 10px;", "data-testid": "chat-picker-error", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-hint", role: "alert", children: errorMessage(status, t3) }),
+      /* @__PURE__ */ u3("div", { children: /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-sm",
+          onClick: () => setReloadKey((value) => value + 1),
+          "data-testid": "chat-picker-retry",
+          children: t3.chatPickerRetry
+        }
+      ) })
+    ] }) : !pageData || pageData.items.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-empty", children: t3.chatPickerEmpty }) : /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 8px;", "data-testid": "chat-picker-list", children: pageData.items.map((item) => {
+      const selected = selectedChatId === item.chatId;
+      return /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: `fab-chat-choice${selected ? " is-selected" : ""}`,
+          "data-testid": "chat-picker-item",
+          "data-chat-id": item.chatId,
+          onClick: () => onSelect(item.chatId),
+          children: [
+            /* @__PURE__ */ u3("span", { class: "fab-chat-choice-main", children: [
+              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-title", children: item.name || t3.chatPickerUnnamed }),
+              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-id", children: item.chatId }),
+              item.description && /* @__PURE__ */ u3("span", { class: "fab-chat-choice-desc", children: item.description }),
+              /* @__PURE__ */ u3("span", { class: "fab-chat-choice-badges", children: [
+                item.duplicateName && /* @__PURE__ */ u3("span", { class: "fab-badge fab-badge-warn", children: t3.chatPickerDuplicate }),
+                item.chatMode === "topic" && /* @__PURE__ */ u3("span", { class: "fab-badge", children: t3.chatPickerTopic }),
+                item.external && /* @__PURE__ */ u3("span", { class: "fab-badge", children: t3.chatPickerExternal })
+              ] })
+            ] }),
+            /* @__PURE__ */ u3("span", { class: "fab-btn fab-btn-sm fab-btn-primary", children: t3.chatPickerChoose })
+          ]
+        },
+        item.chatId
+      );
+    }) }),
+    !showError && pageData && pageData.total > 0 && /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "gap: 8px; flex-wrap: wrap;", children: [
+      /* @__PURE__ */ u3("span", { class: "fab-hint", "data-testid": "chat-picker-page", children: totalLabel(pageData, t3) }),
+      /* @__PURE__ */ u3("div", { class: "fab-scroll-row", style: "gap: 6px;", children: [
+        /* @__PURE__ */ u3(
+          "button",
+          {
+            type: "button",
+            class: "fab-btn fab-btn-sm",
+            disabled: pageData.page <= 1 || loading,
+            onClick: () => setPage((value) => Math.max(1, value - 1)),
+            "data-testid": "chat-picker-prev",
+            children: t3.chatPickerPrev
+          }
+        ),
+        /* @__PURE__ */ u3(
+          "button",
+          {
+            type: "button",
+            class: "fab-btn fab-btn-sm",
+            disabled: !pageData.hasMore || loading,
+            onClick: () => setPage((value) => value + 1),
+            "data-testid": "chat-picker-next",
+            children: t3.chatPickerNext
+          }
+        )
+      ] })
+    ] }),
+    pageData?.truncated && /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-truncated", children: t3.chatPickerTruncated }),
+    target === "allowChats" && /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-scope-note", children: t3.chatPickerScopeNote })
+  ] });
+}
+__name(ChatPicker, "ChatPicker");
 
 // src/panel/components/PluginsTab.tsx
 function categoryLabel(cat, t3) {
@@ -2871,6 +2869,8 @@ function PluginDocs({ label, text }) {
 __name(PluginDocs, "PluginDocs");
 function PluginsTab({
   plugins,
+  botId,
+  botName,
   settings,
   onChange,
   onPluginsChanged,
@@ -2883,6 +2883,8 @@ function PluginsTab({
   const isEn = locale === "en";
   const [busy, setBusy] = d2(false);
   const [removeTarget, setRemoveTarget] = d2(null);
+  const [chatPickerField, setChatPickerField] = d2(null);
+  h2(() => setChatPickerField(null), [botId]);
   const getEnabled = /* @__PURE__ */ __name((p3) => {
     const s3 = settings[p3.id];
     return s3 !== void 0 ? Boolean(s3.enabled) : p3.defaultEnabled;
@@ -2915,6 +2917,14 @@ function PluginsTab({
       }
     });
   }, "updateField");
+  const appendChatId = /* @__PURE__ */ __name((p3, field, chatId) => {
+    const current = getFieldValue(p3, field);
+    const values = Array.isArray(current) ? current.map(String) : String(current).split(/[\n,]+/);
+    const normalized = values.map((value) => value.trim()).filter(Boolean);
+    if (!normalized.includes(chatId)) normalized.push(chatId);
+    updateField(p3, field.key, normalized);
+    setChatPickerField(null);
+  }, "appendChatId");
   const handleReload = /* @__PURE__ */ __name(async () => {
     setBusy(true);
     try {
@@ -3010,6 +3020,13 @@ function PluginsTab({
             const hint = fieldPack?.description || isEn && field.descriptionEn || field.description;
             const placeholder = fieldPack?.placeholder || field.placeholder;
             const val = getFieldValue(p3, field);
+            if (field.visibleWhen) {
+              const dependency = p3.configSchema.find(
+                (candidate) => candidate.key === field.visibleWhen?.key
+              );
+              const dependencyValue = dependency ? getFieldValue(p3, dependency) : settings[p3.id]?.config?.[field.visibleWhen.key];
+              if (dependencyValue !== field.visibleWhen.equals) return null;
+            }
             if (field.type === "divider") {
               return /* @__PURE__ */ u3(
                 "div",
@@ -3109,6 +3126,35 @@ function PluginsTab({
                     }
                   }
                 ),
+                hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
+              ] }, field.key);
+            }
+            if (field.type === "chat-picker") {
+              const ids = Array.isArray(val) ? val.map(String) : String(val).split(/[\n,]+/);
+              return /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                /* @__PURE__ */ u3("label", { class: "fab-label", children: label }),
+                /* @__PURE__ */ u3(
+                  "textarea",
+                  {
+                    class: "fab-textarea",
+                    style: "min-height: 72px;",
+                    value: ids.join("\n"),
+                    placeholder: placeholder || "oc_xxx",
+                    onInput: (e3) => {
+                      const next = e3.currentTarget.value.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+                      updateField(p3, field.key, next);
+                    }
+                  }
+                ),
+                /* @__PURE__ */ u3("div", { children: /* @__PURE__ */ u3(
+                  "button",
+                  {
+                    type: "button",
+                    class: "fab-btn fab-btn-sm",
+                    onClick: () => setChatPickerField({ pluginId: p3.id, fieldKey: field.key }),
+                    children: isEn ? "Choose joined group" : "\u9009\u62E9\u5DF2\u52A0\u5165\u7684\u7FA4"
+                  }
+                ) }),
                 hint && /* @__PURE__ */ u3("span", { class: "fab-hint", children: hint })
               ] }, field.key);
             }
@@ -3253,43 +3299,51 @@ function PluginsTab({
       ] })
     ] }),
     removeTarget && /* @__PURE__ */ u3(
-      "div",
+      Modal,
       {
-        class: "fab-modal-backdrop",
-        role: "dialog",
-        "aria-modal": "true",
-        onClick: () => setRemoveTarget(null),
-        children: /* @__PURE__ */ u3(
-          "div",
-          {
-            class: "fab-modal",
-            style: "width: min(420px, calc(100vw - 32px));",
-            onClick: (e3) => e3.stopPropagation(),
-            children: [
-              /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px;", children: isEn ? "Remove external plugin?" : "\u5378\u8F7D\u5916\u90E8\u63D2\u4EF6\uFF1F" }),
-              /* @__PURE__ */ u3("div", { class: "fab-hint", style: "margin-top: 8px;", children: isEn ? `This deletes the installed file for "${removeTarget.name}". Plugin data is kept.` : `\u5C06\u5220\u9664\u5DF2\u5B89\u88C5\u7684\u300C${removeTarget.name}\u300D\u63D2\u4EF6\u6587\u4EF6\uFF0C\u63D2\u4EF6\u6570\u636E\u4FDD\u7559\u3002` }),
-              /* @__PURE__ */ u3("div", { class: "fab-row-end", style: "margin-top: 16px;", children: [
-                /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn", onClick: () => setRemoveTarget(null), children: t3.cancel }),
-                /* @__PURE__ */ u3(
-                  "button",
-                  {
-                    type: "button",
-                    class: "fab-btn fab-btn-danger",
-                    disabled: busy,
-                    onClick: () => {
-                      const target = removeTarget;
-                      setRemoveTarget(null);
-                      void handleRemove(target);
-                    },
-                    children: isEn ? "Remove" : "\u5378\u8F7D"
-                  }
-                )
-              ] })
-            ]
-          }
-        )
+        title: isEn ? "Remove external plugin?" : "\u5378\u8F7D\u5916\u90E8\u63D2\u4EF6\uFF1F",
+        onClose: () => setRemoveTarget(null),
+        dismissOnBackdrop: true,
+        style: { maxWidth: 420 },
+        children: [
+          /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px;", children: isEn ? "Remove external plugin?" : "\u5378\u8F7D\u5916\u90E8\u63D2\u4EF6\uFF1F" }),
+          /* @__PURE__ */ u3("div", { class: "fab-hint", style: "margin-top: 8px;", children: isEn ? `This deletes the installed file for "${removeTarget.name}". Plugin data is kept.` : `\u5C06\u5220\u9664\u5DF2\u5B89\u88C5\u7684\u300C${removeTarget.name}\u300D\u63D2\u4EF6\u6587\u4EF6\uFF0C\u63D2\u4EF6\u6570\u636E\u4FDD\u7559\u3002` }),
+          /* @__PURE__ */ u3("div", { class: "fab-row-end", style: "margin-top: 16px;", children: [
+            /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn", onClick: () => setRemoveTarget(null), children: t3.cancel }),
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn fab-btn-danger",
+                disabled: busy,
+                onClick: () => {
+                  const target = removeTarget;
+                  setRemoveTarget(null);
+                  void handleRemove(target);
+                },
+                children: isEn ? "Remove" : "\u5378\u8F7D"
+              }
+            )
+          ] })
+        ]
       }
-    )
+    ),
+    chatPickerField && (() => {
+      const plugin = plugins.find((item) => item.id === chatPickerField.pluginId);
+      const field = plugin?.configSchema.find((item) => item.key === chatPickerField.fieldKey);
+      if (!plugin || !field) return null;
+      return /* @__PURE__ */ u3(
+        ChatPicker,
+        {
+          botId,
+          botName,
+          target: "pluginChats",
+          t: t3,
+          onClose: () => setChatPickerField(null),
+          onSelect: (chatId) => appendChatId(plugin, field, chatId)
+        }
+      );
+    })()
   ] });
 }
 __name(PluginsTab, "PluginsTab");
@@ -3335,12 +3389,13 @@ function PluginImportModal({
       setBusy(false);
     }
   }, "handleImport");
-  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", onClick: onClose, children: /* @__PURE__ */ u3(
-    "div",
+  return /* @__PURE__ */ u3(
+    Modal,
     {
-      class: "fab-modal",
-      style: "width: min(520px, calc(100vw - 32px)); max-height: 86vh;",
-      onClick: (e3) => e3.stopPropagation(),
+      title: isEn ? "Import / Install Plugin" : "\u5BFC\u5165 / \u5B89\u88C5\u5916\u90E8\u63D2\u4EF6",
+      onClose,
+      dismissOnBackdrop: true,
+      style: { maxHeight: "min(86vh, 100%)" },
       children: [
         /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
           /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px;", children: isEn ? "Import / Install Plugin" : "\u5BFC\u5165 / \u5B89\u88C5\u5916\u90E8\u63D2\u4EF6" }),
@@ -3439,7 +3494,7 @@ function PluginImportModal({
         ] })
       ]
     }
-  ) });
+  );
 }
 __name(PluginImportModal, "PluginImportModal");
 function PluginDocsModal({
@@ -3473,12 +3528,13 @@ function PluginDocsModal({
       notify("Clipboard unavailable");
     }
   }, "copyDocs");
-  return /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", onClick: onClose, children: /* @__PURE__ */ u3(
-    "div",
+  return /* @__PURE__ */ u3(
+    Modal,
     {
-      class: "fab-modal",
-      style: "width: min(600px, calc(100vw - 32px)); max-height: 84vh; overflow: hidden; padding: 18px;",
-      onClick: (e3) => e3.stopPropagation(),
+      title: isEn ? "Plugin SDK Docs" : "\u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863",
+      onClose,
+      dismissOnBackdrop: true,
+      style: { maxWidth: 600, maxHeight: "min(84vh, 100%)", overflow: "hidden", padding: 18 },
       children: [
         /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "flex-shrink: 0;", children: [
           /* @__PURE__ */ u3("strong", { style: "font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;", children: isEn ? "Plugin SDK Docs" : "\u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863" }),
@@ -3523,7 +3579,7 @@ function PluginDocsModal({
         }) })
       ]
     }
-  ) });
+  );
 }
 __name(PluginDocsModal, "PluginDocsModal");
 
@@ -3623,6 +3679,16 @@ function sessionPrimaryTitle(sess) {
   return sess.senderOpenId || sess.chatId || sess.sessionKey;
 }
 __name(sessionPrimaryTitle, "sessionPrimaryTitle");
+function PanelToast({ message }) {
+  const [layer, setLayer] = d2(null);
+  _2(() => {
+    const dialogs = document.querySelectorAll(".fab-modal-layer[open]");
+    setLayer(dialogs.item(dialogs.length - 1));
+  });
+  const notice = /* @__PURE__ */ u3("div", { class: "fab-toast", role: "status", "aria-live": "polite", children: message });
+  return layer?.open && layer.isConnected ? $2(notice, layer) : notice;
+}
+__name(PanelToast, "PanelToast");
 function App() {
   const [locale, setLocale] = d2(detectInitialLocale);
   const t3 = T2(() => getDictionary(locale), [locale]);
@@ -3662,13 +3728,6 @@ function App() {
   const [draftDenyUsers, setDraftDenyUsers] = d2("");
   const [draftDenyChats, setDraftDenyChats] = d2("");
   const [draftAdminUsers, setDraftAdminUsers] = d2("");
-  const [draftTrustedScope, setDraftTrustedScope] = d2("chat");
-  const [trustedGroupListEdited, setTrustedGroupListEdited] = d2(false);
-  const [trustedExplicitEdit, setTrustedExplicitEdit] = d2(false);
-  const [chatPicker, setChatPicker] = d2(
-    null
-  );
-  const [verifiedSenders, setVerifiedSenders] = d2([]);
   const [draftReplyFormat, setDraftReplyFormat] = d2("card");
   const [draftReactionEnabled, setDraftReactionEnabled] = d2(true);
   const [draftReplyStyle, setDraftReplyStyle] = d2("stream");
@@ -3689,7 +3748,6 @@ function App() {
   const [botTestResult, setBotTestResult] = d2(null);
   const [saveError, setSaveError] = d2("");
   const [draftBase, setDraftBase] = d2(null);
-  const discardDialogRef = A2(null);
   const logBoxRef = A2(null);
   const showToast = /* @__PURE__ */ __name((msg) => {
     setToast(msg);
@@ -3725,9 +3783,6 @@ function App() {
     setDraftDenyUsers(formatIdList(c3.triggers.denyUsers));
     setDraftDenyChats(formatIdList(c3.triggers.denyChats));
     setDraftAdminUsers(formatIdList(c3.triggers.adminUsers));
-    setDraftTrustedScope(c3.trustedNotifications?.scope ?? "chat");
-    setTrustedGroupListEdited(false);
-    setTrustedExplicitEdit(false);
     setDraftReplyFormat(c3.replyFormat ?? "card");
     setDraftReactionEnabled(c3.reactionEnabled ?? true);
     setDraftReplyStyle(c3.replyStyle);
@@ -3747,7 +3802,7 @@ function App() {
   const isDirty = T2(() => {
     if (!draftBase) return false;
     const c3 = draftBase;
-    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftTrustedScope !== (c3.trustedNotifications?.scope ?? "chat") || trustedExplicitEdit || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
+    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
   }, [
     draftBase,
     draftName,
@@ -3772,8 +3827,6 @@ function App() {
     draftDenyUsers,
     draftDenyChats,
     draftAdminUsers,
-    draftTrustedScope,
-    trustedExplicitEdit,
     draftReplyFormat,
     draftReactionEnabled,
     draftReplyStyle,
@@ -3796,22 +3849,6 @@ function App() {
       loadDraft(selectedConfig);
     }
   }, [selectedConfig, draftBase, isDirty, saving, configChanged]);
-  _2(() => {
-    const dialog = discardDialogRef.current;
-    if (!pendingBotId || !dialog) return;
-    dialog.showModal();
-    return () => dialog.close();
-  }, [pendingBotId]);
-  h2(() => {
-    const currentBotId = selectedBot?.config.id ?? null;
-    setChatPicker((previous) => resetChatPickerOnBotSwitch(previous, currentBotId));
-    setVerifiedSenders([]);
-  }, [selectedBot?.config.id]);
-  h2(() => {
-    if (draftTrustedScope !== "chat") {
-      setChatPicker((previous) => previous?.target === "allowChats" ? null : previous);
-    }
-  }, [draftTrustedScope]);
   h2(() => {
     let mounted = true;
     const load = /* @__PURE__ */ __name(async () => {
@@ -3898,24 +3935,16 @@ function App() {
   const handleSaveBotRef = A2(async () => void 0);
   h2(() => {
     const onKeyDown = /* @__PURE__ */ __name((e3) => {
-      if (pendingBotId) return;
-      if (e3.key === "Escape") {
-        setShowWizard(false);
-        setShowPluginDocs(false);
-        setShowPluginImport(false);
-        setConfirmDeleteId(null);
-        setConfirmClearSessions(null);
-        setChatPicker(null);
-      } else if ((e3.metaKey || e3.ctrlKey) && e3.key.toLowerCase() === "s") {
+      if ((e3.metaKey || e3.ctrlKey) && e3.key.toLowerCase() === "s") {
         e3.preventDefault();
-        if (selectedBot && isDirty && !saving && !showWizard && !confirmDeleteId && !confirmClearSessions) {
+        if (selectedBot && isDirty && !saving && !document.querySelector(".fab-modal-layer[open]")) {
           void handleSaveBotRef.current();
         }
       }
     }, "onKeyDown");
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedBot, isDirty, saving, pendingBotId, showWizard, confirmDeleteId, confirmClearSessions]);
+  }, [selectedBot, isDirty, saving]);
   h2(() => {
     if (activeTab === "logs" && logBoxRef.current) {
       logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
@@ -3930,7 +3959,6 @@ function App() {
     }
   }, "handleSelectBot");
   const closeDiscardDialog = /* @__PURE__ */ __name(() => {
-    discardDialogRef.current?.close();
     setPendingBotId(null);
   }, "closeDiscardDialog");
   const handleCreateBot = /* @__PURE__ */ __name(async (input) => {
@@ -3938,64 +3966,6 @@ function App() {
     if (!isDirty) setSelectedBotId(bot.config.id);
     showToast(t3.savedToast);
   }, "handleCreateBot");
-  const openChatPicker = /* @__PURE__ */ __name((target) => {
-    if (!selectedBot) return;
-    setChatPicker({ botId: selectedBot.config.id, target });
-  }, "openChatPicker");
-  const handleChatPicked = /* @__PURE__ */ __name((chatId) => {
-    const target = chatPicker?.target;
-    if (!target) return;
-    const next = applyChatSelectionToDraft(
-      { allowChats: draftAllowChats, denyChats: draftDenyChats },
-      target,
-      chatId
-    );
-    if (target === "allowChats") {
-      setDraftAllowChats(next.allowChats);
-      setTrustedGroupListEdited(true);
-      setTrustedExplicitEdit(true);
-    } else {
-      setDraftDenyChats(next.denyChats);
-    }
-    setChatPicker(null);
-  }, "handleChatPicked");
-  const handleAllowChatsInput = /* @__PURE__ */ __name((value) => {
-    setDraftAllowChats(value);
-    setTrustedGroupListEdited(true);
-    setTrustedExplicitEdit(true);
-  }, "handleAllowChatsInput");
-  const handleTrustedScopeChange = /* @__PURE__ */ __name((scope) => {
-    setDraftTrustedScope(scope);
-    setTrustedExplicitEdit(true);
-  }, "handleTrustedScopeChange");
-  const senderSuggestion = T2(
-    () => draftTrustedScope === "chat" ? findVerifiedSenderSuggestionForChats(verifiedSenders, draftAllowChats) : null,
-    [draftTrustedScope, verifiedSenders, draftAllowChats]
-  );
-  const handleUseSenderSuggestion = /* @__PURE__ */ __name(() => {
-    if (!senderSuggestion) return;
-    setDraftAllowUsers((previous) => appendAllowedSender(previous, senderSuggestion.openId));
-    setTrustedExplicitEdit(true);
-  }, "handleUseSenderSuggestion");
-  const trustedSave = T2(
-    () => resolveTrustedNotificationSave(
-      draftBase?.trustedNotifications,
-      {
-        scope: draftTrustedScope,
-        allowChats: draftAllowChats,
-        adoptGroupList: trustedGroupListEdited
-      },
-      trustedExplicitEdit,
-      formatIdList(draftBase?.triggers.allowChats ?? [])
-    ),
-    [
-      draftBase,
-      draftTrustedScope,
-      draftAllowChats,
-      trustedGroupListEdited,
-      trustedExplicitEdit
-    ]
-  );
   const handleSaveBot = /* @__PURE__ */ __name(async () => {
     if (!selectedBot || !isDirty || saving) return;
     if (configChanged) {
@@ -4009,10 +3979,6 @@ function App() {
     const chatContextMessageLimit = draftChatContextMessageLimit === "" ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT : Number(draftChatContextMessageLimit);
     if (!Number.isInteger(chatContextMessageLimit) || chatContextMessageLimit < 1 || chatContextMessageLimit > MAX_CHAT_CONTEXT_MESSAGE_LIMIT) {
       setSaveError(t3.chatContextMessageLimitError);
-      return;
-    }
-    if (trustedExplicitEdit && !hasUsableTrustedChatScope(trustedSave.scope ?? "chat", draftAllowChats, trustedSave.chatId)) {
-      setSaveError(t3.trustedChatScopeEmptyError);
       return;
     }
     setSaveError("");
@@ -4044,7 +4010,6 @@ function App() {
           denyChats: parseIdList(draftDenyChats),
           adminUsers: parseIdList(draftAdminUsers)
         },
-        trustedNotifications: trustedSave,
         replyFormat: draftReplyFormat,
         reactionEnabled: draftReactionEnabled,
         replyStyle: draftReplyStyle,
@@ -4192,7 +4157,7 @@ function App() {
   }, [botSessions, sessionFilter]);
   const botTasks = T2(() => {
     if (!snapshot || !selectedBot) return [];
-    return snapshot.recentTasks.filter((x2) => x2.botId === selectedBot.config.id).slice(0, 10);
+    return snapshot.recentTasks.filter((x3) => x3.botId === selectedBot.config.id).slice(0, 10);
   }, [snapshot, selectedBot]);
   const filteredLogs = T2(() => {
     if (!snapshot) return [];
@@ -4426,7 +4391,7 @@ function App() {
                         (prev) => prev ? {
                           ...prev,
                           recentTasks: prev.recentTasks.filter(
-                            (x2) => x2.botId !== selectedBot.config.id
+                            (x3) => x3.botId !== selectedBot.config.id
                           )
                         } : prev
                       );
@@ -4813,30 +4778,78 @@ function App() {
                   }
                 )
               ] }),
-              /* @__PURE__ */ u3(
-                ListsSection,
-                {
-                  allowUsers: draftAllowUsers,
-                  allowChats: draftAllowChats,
-                  denyUsers: draftDenyUsers,
-                  denyChats: draftDenyChats,
-                  adminUsers: draftAdminUsers,
-                  onAllowUsersInput: setDraftAllowUsers,
-                  onAllowChatsInput: handleAllowChatsInput,
-                  onDenyUsersInput: setDraftDenyUsers,
-                  onDenyChatsInput: setDraftDenyChats,
-                  onAdminUsersInput: setDraftAdminUsers,
-                  onPickAllowChats: () => openChatPicker("allowChats"),
-                  onPickDenyChats: () => openChatPicker("denyChats"),
-                  trustedScope: draftTrustedScope,
-                  legacyTrustedChatId: trustedSave.chatId,
-                  onTrustedScopeChange: handleTrustedScopeChange,
-                  senderSuggestion,
-                  senderAlreadyAllowed: !!senderSuggestion && isAllowedSenderInList(draftAllowUsers, senderSuggestion.openId),
-                  onUseSenderSuggestion: handleUseSenderSuggestion,
-                  t: t3
-                }
-              )
+              /* @__PURE__ */ u3("details", { class: "fab-details fab-details-flat", children: [
+                /* @__PURE__ */ u3("summary", { class: "fab-details-summary", children: [
+                  /* @__PURE__ */ u3("span", { class: "fab-details-chevron", "aria-hidden": "true" }),
+                  /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.listsSection })
+                ] }),
+                /* @__PURE__ */ u3("div", { class: "fab-details-body fab-stack", children: [
+                  /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
+                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowUsers }),
+                      /* @__PURE__ */ u3(
+                        "textarea",
+                        {
+                          class: "fab-textarea",
+                          style: "min-height: 64px;",
+                          value: draftAllowUsers,
+                          onInput: (e3) => setDraftAllowUsers(e3.currentTarget.value)
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowChats }),
+                      /* @__PURE__ */ u3(
+                        "textarea",
+                        {
+                          class: "fab-textarea",
+                          style: "min-height: 64px;",
+                          value: draftAllowChats,
+                          onInput: (e3) => setDraftAllowChats(e3.currentTarget.value)
+                        }
+                      )
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
+                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyUsers }),
+                      /* @__PURE__ */ u3(
+                        "textarea",
+                        {
+                          class: "fab-textarea",
+                          style: "min-height: 54px;",
+                          value: draftDenyUsers,
+                          onInput: (e3) => setDraftDenyUsers(e3.currentTarget.value)
+                        }
+                      )
+                    ] }),
+                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyChats }),
+                      /* @__PURE__ */ u3(
+                        "textarea",
+                        {
+                          class: "fab-textarea",
+                          style: "min-height: 54px;",
+                          value: draftDenyChats,
+                          onInput: (e3) => setDraftDenyChats(e3.currentTarget.value)
+                        }
+                      )
+                    ] })
+                  ] }),
+                  /* @__PURE__ */ u3("div", { class: "fab-field", children: [
+                    /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.adminUsers }),
+                    /* @__PURE__ */ u3(
+                      "textarea",
+                      {
+                        class: "fab-textarea",
+                        style: "min-height: 50px;",
+                        value: draftAdminUsers,
+                        onInput: (e3) => setDraftAdminUsers(e3.currentTarget.value)
+                      }
+                    )
+                  ] })
+                ] })
+              ] })
             ] }),
             /* @__PURE__ */ u3("div", { class: "fab-card", children: [
               /* @__PURE__ */ u3("div", { class: "fab-card-header", children: /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: t3.replySection }) }),
@@ -4987,6 +5000,8 @@ function App() {
             PluginsTab,
             {
               plugins: snapshot.plugins ?? [],
+              botId: selectedBot.config.id,
+              botName: selectedBot.config.name,
               settings: draftPlugins,
               onChange: setDraftPlugins,
               onPluginsChanged: (plugins) => setSnapshot((prev) => prev ? { ...prev, plugins } : prev),
@@ -5183,19 +5198,6 @@ function App() {
         ] })
       ] })
     ] }),
-    chatPicker && selectedBot && selectedBot.config.id === chatPicker.botId && /* @__PURE__ */ u3(
-      ChatPicker,
-      {
-        botId: chatPicker.botId,
-        botName: selectedBot.config.name,
-        target: chatPicker.target,
-        selectedChatId: chatPicker.target === "allowChats" ? parseChatIdList(draftAllowChats)[0] : void 0,
-        t: t3,
-        onClose: () => setChatPicker(null),
-        onSelect: handleChatPicked,
-        onVerifiedSenders: setVerifiedSenders
-      }
-    ),
     showWizard && /* @__PURE__ */ u3(
       AddBotWizard,
       {
@@ -5231,18 +5233,14 @@ function App() {
       }
     ),
     pendingBotId && /* @__PURE__ */ u3(
-      "dialog",
+      Modal,
       {
-        ref: discardDialogRef,
-        class: "fab-modal fab-discard-dialog",
-        "aria-labelledby": "fab-discard-title",
-        "aria-describedby": "fab-discard-desc",
-        onCancel: (e3) => {
-          e3.preventDefault();
-          closeDiscardDialog();
-        },
+        title: t3.switchBotTitle,
+        descriptionId: "fab-discard-desc",
+        onClose: closeDiscardDialog,
+        style: { maxWidth: 380 },
         children: [
-          /* @__PURE__ */ u3("strong", { id: "fab-discard-title", children: t3.switchBotTitle }),
+          /* @__PURE__ */ u3("strong", { children: t3.switchBotTitle }),
           /* @__PURE__ */ u3("div", { class: "fab-hint", id: "fab-discard-desc", children: t3.switchBotDesc }),
           /* @__PURE__ */ u3("div", { class: "fab-row-end", children: [
             /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn", onClick: closeDiscardDialog, children: t3.cancel }),
@@ -5264,39 +5262,55 @@ function App() {
         ]
       }
     ),
-    confirmDeleteId && /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", children: /* @__PURE__ */ u3("div", { class: "fab-modal", style: "max-width: 380px;", children: [
-      /* @__PURE__ */ u3("strong", { children: t3.deleteConfirmTitle }),
-      /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.deleteConfirmDesc }),
-      /* @__PURE__ */ u3("div", { class: "fab-row-end", children: [
-        /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn", onClick: () => setConfirmDeleteId(null), children: t3.cancel }),
-        /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-danger", onClick: handleConfirmDelete, children: t3.confirmDelete })
-      ] })
-    ] }) }),
-    confirmClearSessions && /* @__PURE__ */ u3("div", { class: "fab-modal-backdrop", role: "dialog", "aria-modal": "true", children: /* @__PURE__ */ u3("div", { class: "fab-modal", style: "max-width: 380px;", children: [
-      /* @__PURE__ */ u3("strong", { children: t3.clearSessionsConfirmTitle }),
-      /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.clearSessionsConfirmDesc }),
-      /* @__PURE__ */ u3("div", { class: "fab-row-end", children: [
-        /* @__PURE__ */ u3(
-          "button",
-          {
-            type: "button",
-            class: "fab-btn",
-            onClick: () => setConfirmClearSessions(null),
-            children: t3.cancel
-          }
-        ),
-        /* @__PURE__ */ u3(
-          "button",
-          {
-            type: "button",
-            class: "fab-btn fab-btn-danger",
-            onClick: handleConfirmClearSessions,
-            children: t3.confirmClear
-          }
-        )
-      ] })
-    ] }) }),
-    toast && /* @__PURE__ */ u3("div", { class: "fab-toast", role: "status", "aria-live": "polite", children: toast })
+    confirmDeleteId && /* @__PURE__ */ u3(
+      Modal,
+      {
+        title: t3.deleteConfirmTitle,
+        onClose: () => setConfirmDeleteId(null),
+        style: { maxWidth: 380 },
+        children: [
+          /* @__PURE__ */ u3("strong", { children: t3.deleteConfirmTitle }),
+          /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.deleteConfirmDesc }),
+          /* @__PURE__ */ u3("div", { class: "fab-row-end", children: [
+            /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn", onClick: () => setConfirmDeleteId(null), children: t3.cancel }),
+            /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-danger", onClick: handleConfirmDelete, children: t3.confirmDelete })
+          ] })
+        ]
+      }
+    ),
+    confirmClearSessions && /* @__PURE__ */ u3(
+      Modal,
+      {
+        title: t3.clearSessionsConfirmTitle,
+        onClose: () => setConfirmClearSessions(null),
+        style: { maxWidth: 380 },
+        children: [
+          /* @__PURE__ */ u3("strong", { children: t3.clearSessionsConfirmTitle }),
+          /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.clearSessionsConfirmDesc }),
+          /* @__PURE__ */ u3("div", { class: "fab-row-end", children: [
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn",
+                onClick: () => setConfirmClearSessions(null),
+                children: t3.cancel
+              }
+            ),
+            /* @__PURE__ */ u3(
+              "button",
+              {
+                type: "button",
+                class: "fab-btn fab-btn-danger",
+                onClick: handleConfirmClearSessions,
+                children: t3.confirmClear
+              }
+            )
+          ] })
+        ]
+      }
+    ),
+    toast && /* @__PURE__ */ u3(PanelToast, { message: toast })
   ] });
 }
 __name(App, "App");

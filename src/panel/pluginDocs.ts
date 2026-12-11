@@ -132,7 +132,7 @@ export const PLUGIN_API_DOC_MD = `# 插件开发接口文档
 
 ## 一、官方内置插件
 
-当前只保留 3 个官方插件，均默认关闭且不能卸载：
+当前有 4 个官方插件，均默认关闭且不能卸载：
 
 ### 自定义斜杠命令（\`slash-custom\`）
 
@@ -152,6 +152,13 @@ export const PLUGIN_API_DOC_MD = `# 插件开发接口文档
 - 默认 \`thread\`；已有话题和私聊保持原样。
 - 只改变发送位置，不改变 session key 或 Agent 执行。
 
+### 可信来源通知（\`trusted-source-notification\`）
+
+- 在普通用户消息解析前校验其他飞书机器人发送的 PR 通知。
+- 发送者 Open ID 和群范围独立保存在插件配置中，不读取或修改 Agent 允许名单。
+- 指定群可使用当前 Bot 的群选择器；任意群必须显式选择。
+- 当前只记录脱敏诊断，不启动 Agent，也不执行 GitHub 写操作。
+
 ## 二、让 AI 生成插件时的约束
 
 把本页提供给 AI，并明确要求：
@@ -161,11 +168,12 @@ export const PLUGIN_API_DOC_MD = `# 插件开发接口文档
 3. 只实现真正需要的 Hook；不要写 \`meta.hooks\`，宿主会自动检测。
 4. \`commands\` 只是展示元数据；\`onCommand\` 必须判断 \`ctx.command\`，不匹配时返回 \`pass\`。
 5. 对配置、参数和 storage 数据做类型与空值检查。
-6. 不依赖 \`onEvent\` 或自定义卡片按钮回调，它们当前不可用。
-7. CLI 必须使用 \`ctx.exec(command, args, options)\`，禁止拼接 shell 命令。
-8. 不记录 token、密码、完整隐私消息或本机敏感路径。
-9. 说明使用的 Hook、拦截/放行行为、安全风险和人工验证步骤。
-10. 不虚构本页没有的 API。
+6. 只有处理原始应用/机器人事件时才使用 \`beforeMessageParse\`；用户事件必须返回 \`pass\`。
+7. 不依赖 \`onEvent\` 或自定义卡片按钮回调，它们当前不可用。
+8. CLI 必须使用 \`ctx.exec(command, args, options)\`，禁止拼接 shell 命令。
+9. 不记录 token、密码、完整隐私消息或本机敏感路径。
+10. 说明使用的 Hook、拦截/放行行为、安全风险和人工验证步骤。
+11. 不虚构本页没有的 API。
 
 ## 三、最小示例
 
@@ -210,7 +218,8 @@ export default {
 ## 五、真实执行顺序
 
 \`\`\`text
-规则与白名单检查
+beforeMessageParse（原始事件）
+→ 用户消息解析与规则/白名单检查
 → resolveReplyTarget
 → 内置 /new、/stop、/start
 → onMessage
@@ -230,6 +239,8 @@ export default {
 
 ## 六、通用 ctx
 
+除 \`beforeMessageParse\` 外，普通消息/Agent Hook 使用以下通用上下文；早期 Hook 尚无会话 key 或回复目标。
+
 - \`locale\`：Worker 系统语言产生的 \`zh\` 或 \`en\`，不一定等于面板语言。
 - \`bot\` / \`stats\` / \`runtime\`：当前 Bot、统计和运行状态。
 - \`sessionKey\`：当前会话 key。
@@ -245,6 +256,15 @@ export default {
 - \`log(level, message)\`：写入插件日志。
 
 ## 七、Hook 行为
+
+### \`beforeMessageParse\`
+
+最早运行，在宿主用户消息解析器之前收到原始 \`im.message.receive_v1\` 事件。上下文只有 \`locale\`、\`bot\`、\`rawEvent\`、\`config\`、\`storage\`、\`fetchCardContent(chatId, messageId)\` 和 \`log\`。
+
+- \`rawEvent\` 是 \`unknown\`，必须逐字段校验，不能相信显示名或正文自称身份。
+- \`fetchCardContent\` 只在宿主核对同一 message/chat、未删除且仍为交互卡片后返回内容。
+- 返回 \`pass\` 继续；返回 \`handled\` 停止整个消息入口。
+- 处理机器人事件的插件必须让用户事件返回 \`pass\`，避免截断正常消息。
 
 ### \`resolveReplyTarget\`
 
@@ -293,11 +313,13 @@ export default {
 
 ## 八、configSchema
 
-支持 \`boolean\`、\`string\`、\`password\`、\`number\`、\`select\`、\`radio\`、\`textarea\`、\`tags\`、\`kv\`、\`notice\`、\`divider\`。
+支持 \`boolean\`、\`string\`、\`password\`、\`number\`、\`select\`、\`radio\`、\`textarea\`、\`tags\`、\`chat-picker\`、\`kv\`、\`notice\`、\`divider\`。
 
 - 通用字段：\`key\`、\`label\`、\`labelEn\`、\`description\`、\`descriptionEn\`、\`placeholder\`、\`defaultValue\`。
 - 数字支持 \`min\` / \`max\`；选择项使用 \`options: [{ value, label, labelEn? }]\`。
 - \`tags\` 保存为字符串数组；\`kv\` 保存为字符串键值对象。
+- \`chat-picker\` 保存 chat_id 字符串数组，可手填或从当前 Bot 已加入的群中选择；只修改插件配置，不修改 Agent allow/deny 列表。
+- \`visibleWhen: { key, equals }\` 可按同一插件另一字段的精确值控制显示。
 - \`notice\` / \`divider\` 只展示，不保存值。
 - \`password\` 只掩码显示，不加密。
 
@@ -333,7 +355,7 @@ External plugins are single-file ESM modules executed inside the Worker process.
 
 ## 1. Official built-in plugins
 
-Only three official plugins remain. All are disabled by default and cannot be uninstalled.
+Four official plugins are available. All are disabled by default and cannot be uninstalled.
 
 ### Custom Slash Commands (\`slash-custom\`)
 
@@ -353,6 +375,13 @@ Only three official plugins remain. All are disabled by default and cannot be un
 - Defaults to \`thread\`; existing topics and direct messages are unchanged.
 - Delivery placement only; session keys and Agent execution do not change.
 
+### Trusted Source Notifications (\`trusted-source-notification\`)
+
+- Authenticates PR notifications from another Feishu bot before normal user parsing.
+- Sender Open IDs and group scope live only in plugin configuration and never change Agent allow-lists.
+- Selected groups use the current Bot's joined-group picker; any-group scope must be explicit.
+- Accepted events currently produce redacted diagnostics only and never start an Agent or perform GitHub writes.
+
 ## 2. Instructions for AI-generated plugins
 
 Give this page to the AI and require it to:
@@ -362,11 +391,12 @@ Give this page to the AI and require it to:
 3. Implement only required hooks. Do not declare \`meta.hooks\`; the host detects real functions.
 4. Treat \`commands\` as display metadata. \`onCommand\` must inspect \`ctx.command\` and return \`pass\` when unmatched.
 5. Type-check config, arguments, and stored values.
-6. Never depend on \`onEvent\` or custom card button callbacks; they are not currently usable.
-7. Use \`ctx.exec(command, args, options)\`; never concatenate shell commands.
-8. Never log tokens, passwords, complete private messages, or sensitive local paths.
-9. Explain hooks, interception behavior, risks, and manual verification.
-10. Do not invent APIs not documented here.
+6. Use \`beforeMessageParse\` only for raw application/bot events; user events must return \`pass\`.
+7. Never depend on \`onEvent\` or custom card button callbacks; they are not currently usable.
+8. Use \`ctx.exec(command, args, options)\`; never concatenate shell commands.
+9. Never log tokens, passwords, complete private messages, or sensitive local paths.
+10. Explain hooks, interception behavior, risks, and manual verification.
+11. Do not invent APIs not documented here.
 
 ## 3. Minimal example
 
@@ -411,7 +441,8 @@ The \`id\` must be unique. A later plugin with the same ID replaces the earlier 
 ## 5. Actual execution order
 
 \`\`\`text
-trigger / allow-list checks
+beforeMessageParse (raw event)
+→ user parsing and trigger / allow-list checks
 → resolveReplyTarget
 → built-in /new, /stop, /start
 → onMessage
@@ -431,6 +462,8 @@ Built-ins run first. External plugins then run in filename order. Hook exception
 
 ## 6. Base ctx
 
+All regular message/Agent hooks use this base context except \`beforeMessageParse\`, which runs before a session key or reply target exists.
+
 - \`locale\`: \`zh\` or \`en\` from the Worker host locale, not necessarily the panel locale.
 - \`bot\` / \`stats\` / \`runtime\`: current Bot configuration, statistics, and runtime state.
 - \`sessionKey\`: current session key.
@@ -446,6 +479,15 @@ Built-ins run first. External plugins then run in filename order. Hook exception
 - \`log(level, message)\`: write a scoped plugin log.
 
 ## 7. Hook behavior
+
+### \`beforeMessageParse\`
+
+Runs first, before the host user-message parser, with the raw \`im.message.receive_v1\` event. Its context contains only \`locale\`, \`bot\`, \`rawEvent\`, \`config\`, \`storage\`, \`fetchCardContent(chatId, messageId)\`, and \`log\`.
+
+- \`rawEvent\` is \`unknown\`; validate every field and never trust display names or identity claims in message text.
+- \`fetchCardContent\` returns content only after the host verifies the same message/chat, deletion state, and interactive type.
+- Return \`pass\` to continue or \`handled\` to stop the entire inbound path.
+- Plugins handling bot events must return \`pass\` for user events.
 
 ### \`resolveReplyTarget\`
 
@@ -494,11 +536,13 @@ Runs only for a failed Agent result. Plugin exceptions do not trigger it.
 
 ## 8. configSchema
 
-Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`radio\`, \`textarea\`, \`tags\`, \`kv\`, \`notice\`, and \`divider\`.
+Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`radio\`, \`textarea\`, \`tags\`, \`chat-picker\`, \`kv\`, \`notice\`, and \`divider\`.
 
 - Common fields: \`key\`, \`label\`, \`labelEn\`, \`description\`, \`descriptionEn\`, \`placeholder\`, and \`defaultValue\`.
 - Numbers support \`min\` / \`max\`; choices use \`options: [{ value, label, labelEn? }]\`.
 - \`tags\` stores \`string[]\`; \`kv\` stores a string map.
+- \`chat-picker\` stores a chat_id string array and can choose from groups joined by the current Bot; it never updates Agent allow/deny lists.
+- \`visibleWhen: { key, equals }\` conditionally shows a field using an exact sibling-field value.
 - \`notice\` and \`divider\` are display-only.
 - \`password\` masks the UI only; it is not encrypted.
 

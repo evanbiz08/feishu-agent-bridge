@@ -77,11 +77,11 @@ orca plugin validate .
 - **配置持久化**：机器人配置除写入 Orca 插件存储外，还会以 0600 权限镜像到 `~/.feishu-agent-bridge/bots.json`，避免 Orca 更新或 dev/安装切换导致插件存储命名空间变化后机器人消失。
 - **上下文分层**：角色 / System Prompt / 业务上下文只在会话首次同步时注入一次；大量业务上下文建议放进「上下文 / 规范目录」，Agent 按需读取目录内的 `AGENTS.md`、`CLAUDE.md` 或 `.feishu-rules.md`，不会每轮重复塞入上下文窗口。每轮只保留一行极简飞书协议。所有系统注入块都用 `[FEISHU_BRIDGE]`、`[BOT_ROLE_AND_RULES]`、`[BUSINESS_CONTEXT]`、`[STRICT_READ_ONLY_MODE]` 这类方括号边界包起来，用户自己的消息保持原样，模型更容易区分指令与用户内容。
 - **统一 Agent 适配层**：自动检测本机已安装的 Coding Agent，所有执行都通过 Orca 工作区会话完成。
-- **可扩展插件系统**：内置插件集中在面板顶部的折叠区、默认关闭且不可卸载；外部 `.mjs` 插件支持安装/卸载、按 Bot 配置、声明式 UI 组件、插件自带文档，以及 `beforeConfirm`、`resolveReplyTarget` 等展示/路由 hooks。开发外部插件前请阅读 [插件开发接口文档](./docs/PLUGIN_API.md)。
+- **可扩展插件系统**：内置插件集中在面板顶部的折叠区、默认关闭且不可卸载；外部 `.mjs` 插件支持安装/卸载、按 Bot 配置、声明式 UI 组件、插件自带文档，以及原始事件 `beforeMessageParse`、展示 `beforeConfirm`、路由 `resolveReplyTarget` 等 hooks。开发外部插件前请阅读 [插件开发接口文档](./docs/PLUGIN_API.md)。
 - **会话记忆与内置指令**：按私聊/群聊/群话题持久化上下文，支持 `/new`、`/stop`、`/start`。
 - **任务超时**：默认 600 秒（10 分钟），面板可调 10–3600 秒；旧版 120 秒默认值会自动迁移到 600 秒，超时回复会提示当前限制。
 - **三档安全控制**：默认开启允许名单与群聊 `@` 触发；“只读”仅向 Agent 提供提示，不强制文件系统只读；确认卡仅批准整次任务（请求者或管理员均可批准），不逐条审批命令。自动执行不等待确认。
-- **可信来源机器人通知（默认关闭，仅诊断）**：通过精确 `open_id`、结构化 @、唯一 PR、租户与去重校验后，只记录脱敏诊断并记住已核实的来源发送者；不启动 Agent、不发表评论、不批准、不合并、不推送代码，也不提供任何 GitHub 写路径。详见 [docs/trusted-bot-notifications.md](./docs/trusted-bot-notifications.md)。
+- **可信来源通知插件（默认关闭，仅诊断）**：发送者与群范围独立保存在插件配置中，不复用 Agent 允许名单；通过精确 `open_id`、结构化 @、唯一 PR、租户与去重校验后，只记录脱敏诊断并记住已核实的来源发送者，不启动 Agent，也不提供 GitHub 写路径。详见 [docs/trusted-bot-notifications.md](./docs/trusted-bot-notifications.md)。
 
 ---
 

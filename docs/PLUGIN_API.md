@@ -14,7 +14,7 @@
 
 ## 1. 官方内置插件
 
-当前只保留 3 个官方插件。它们都默认关闭，并且只能禁用，不能卸载。
+当前有 4 个官方插件。它们都默认关闭，并且只能禁用，不能卸载。
 
 ### 1.1 自定义斜杠命令（`slash-custom`）
 
@@ -49,6 +49,15 @@
 - 私聊不受影响。
 - 只改变发送位置，不改变 session key、权限判断或 Agent 执行逻辑。
 
+### 1.4 可信来源通知（`trusted-source-notification`）
+
+在普通用户消息解析前校验其他飞书机器人发送的 PR 通知。
+
+- 发送者 Open ID、群范围和已选群全部保存在该 Bot 的插件配置中，不读取或修改 Agent 的允许用户/允许群。
+- 只相信事件中的结构化应用发送者、结构化 @、租户、群 ID 和可见 PR URL；显示名、正文自称身份、隐藏卡片值都不能授权。
+- `chat` 范围可用插件内的群选择器选择当前 Bot 已加入的群；`anyGroup` 必须显式选择。
+- 当前只记录脱敏诊断和已核实发送者，不启动 Agent，也不执行 GitHub 写操作。
+
 ## 2. 交给 AI 时可直接使用的任务说明
 
 建议把本文件一并提供给 AI，并附上下面的约束：
@@ -63,12 +72,13 @@
 4. 只实现需求真正需要的 Hook；不要填写 `meta.hooks`，宿主会从实际函数自动识别。
 5. `commands` 只用于界面展示；`onCommand` 内必须再次判断 `ctx.command`，不匹配时返回 `{ action: 'pass' }`。
 6. 对 `ctx.config`、消息文本、命令参数和 storage 数据做类型检查；不要假设配置一定存在。
-7. 不要依赖 `onEvent`，当前没有运行时分发器。
-8. 不要设计依赖自定义卡片按钮回调的功能；当前任意自定义 action 不会从飞书入口转发给插件的 `onCardAction`。
-9. 不拼接 shell 命令。需要执行 CLI 时使用 `ctx.exec(command, args, options)`，命令和参数分开传入，并限制超时。
-10. 不记录 token、密码、完整消息、隐私路径等敏感数据；`password` 字段不是加密存储。
-11. 返回完整可导入源码，并在代码后说明：使用的 Hook、配置项、拦截/放行行为、安全风险和人工验证步骤。
-12. 不虚构本文未声明的 API；不确定时选择更小、更安全的实现。
+7. 只有确实需要处理原始应用/机器人事件时才使用 `beforeMessageParse`；用户事件必须返回 `{ action: 'pass' }`，且所有原始字段都要当作不可信输入。
+8. 不要依赖 `onEvent`，当前没有运行时分发器。
+9. 不要设计依赖自定义卡片按钮回调的功能；当前任意自定义 action 不会从飞书入口转发给插件的 `onCardAction`。
+10. 不拼接 shell 命令。需要执行 CLI 时使用 `ctx.exec(command, args, options)`，命令和参数分开传入，并限制超时。
+11. 不记录 token、密码、完整消息、隐私路径等敏感数据；`password` 字段不是加密存储。
+12. 返回完整可导入源码，并在代码后说明：使用的 Hook、配置项、拦截/放行行为、安全风险和人工验证步骤。
+13. 不虚构本文未声明的 API；不确定时选择更小、更安全的实现。
 ```
 
 ## 3. 最小可运行插件
@@ -149,7 +159,9 @@ i18n: {
 同一个 Hook 中，官方插件先运行，外部插件随后按文件名升序运行。插件抛出的异常会被捕获并记录，通常不会主动终止后续插件链。
 
 ```text
-触发规则 / 白名单 / @ 检查
+beforeMessageParse（原始事件；早于用户解析器）
+→ 用户消息解析
+→ 触发规则 / 白名单 / @ 检查
 → resolveReplyTarget
 → 内置 /new、/stop、/start（命中后直接结束，不进入插件命令 Hook）
 → onMessage
@@ -170,6 +182,8 @@ i18n: {
 ## 6. 通用 `ctx`
 
 除 `onCardAction` 和保留的 `onEvent` 外，Hook 都会收到以下基础字段和方法：
+
+`beforeMessageParse` 是例外：此时还没有用户消息、会话 key 或回复目标，只提供它自己章节中列出的早期上下文。
 
 | 字段 / 方法 | 说明 |
 | --- | --- |
@@ -194,7 +208,24 @@ i18n: {
 
 ## 7. Hook 参考
 
-### 7.1 `resolveReplyTarget(ctx)`
+### 7.1 `beforeMessageParse(ctx)`
+
+在 `im.message.receive_v1` 原始事件到达后、宿主用户消息解析器之前运行。适用于需要基于结构化事件字段识别应用/机器人发送者的插件，不适合普通文本增强。
+
+上下文仅包含：
+
+- `locale`、`bot`、`config`、`storage`、`log`；
+- `rawEvent: unknown`：原始飞书事件，插件必须逐字段做类型、空值和长度检查；
+- `fetchCardContent(chatId, messageId)`：只读取同一条交互卡片，并由宿主核对返回条目的 `message_id`、`chat_id`、删除状态与消息类型；不匹配或无权限返回 `undefined`。
+
+返回：`{ action: 'pass' } | { action: 'handled' } | void`。
+
+- `pass` / `void`：继续下一个早期插件，全部结束后进入宿主用户解析器。
+- `handled`：停止整个消息入口，不再进入用户解析、规则或 Agent。
+- Hook 异常会记录后继续；插件不能把异常当作授权成功。
+- 处理应用事件时，必须明确让 `sender_type: user` 返回 `pass`，否则会截断正常用户消息。
+
+### 7.2 `resolveReplyTarget(ctx)`
 
 最早运行，用于选择审批卡、过程消息和最终结果的回复位置。
 
@@ -208,7 +239,7 @@ i18n: {
 
 返回：`{ replyInThread?, replyToMessageId? } | void`。后运行的插件会看到前一个插件已更新的值。
 
-### 7.2 `onMessage(ctx)`
+### 7.3 `onMessage(ctx)`
 
 对每条通过规则检查、且未被内置命令处理的消息触发。
 
@@ -216,7 +247,7 @@ i18n: {
 
 此时图片、语音、文件和合并转发内容尚未完成解析，只有附件数量，不要在这里读取附件正文。
 
-### 7.3 `onCommand(ctx)`
+### 7.4 `onCommand(ctx)`
 
 当当前文本能解析成 `/command` 时触发。`command` 已转为小写且不含 `/`，`args` 已去除首尾空白，`rawText` 是当前插件链处理后的文本。
 
@@ -236,7 +267,7 @@ i18n: {
 - `modifiedText` 会成为后续插件看到的文本。
 - 多个 `extraContext` 按插件顺序收集，随后放到最终用户内容之前。
 
-### 7.4 `beforePrompt(ctx)`
+### 7.5 `beforePrompt(ctx)`
 
 多模态和历史上下文处理后、发给 Agent 前运行。附加字段为当前 `prompt`。
 
@@ -246,7 +277,7 @@ i18n: {
 - `extraContext` 会添加到当前提示词前面。
 - `abort: true` 结束本次请求；建议同时返回 `reply` 或 `card`，否则用户会看到静默终止。
 
-### 7.5 `beforeConfirm(ctx)`
+### 7.6 `beforeConfirm(ctx)`
 
 只在需要审批确认卡时运行。
 
@@ -259,7 +290,7 @@ i18n: {
 - `card` 必须是完整确认卡，并自行保留有效的批准/拒绝 action、`token` 和 `botId`；遗漏会导致无法审批。
 - 多个插件返回 `card` 时，后运行者覆盖前一个结果。
 
-### 7.6 `afterReply(ctx)`
+### 7.7 `afterReply(ctx)`
 
 Agent 完成后、默认结果发送前运行。附加字段：`prompt`、`replyText`、`ok`、`durationMs`。
 
@@ -269,19 +300,19 @@ Agent 完成后、默认结果发送前运行。附加字段：`prompt`、`reply
 - `extraReply` / `extraCard` 会立即额外发送。
 - 任意插件设置 `suppress: true` 后，该次默认发送保持被抑制；后续插件不能恢复。
 
-### 7.7 `afterSend(ctx)`
+### 7.8 `afterSend(ctx)`
 
 默认发送阶段结束后异步运行。附加字段：`prompt`、`replyText`、`ok`、`durationMs`、`sentMessageId?`。
 
 即使 `afterReply` 抑制了默认发送也会运行，此时 `sentMessageId` 可能是 `undefined`。适合尽力而为的归档和统计，不应承担必须完成的主流程。
 
-### 7.8 `onError(ctx)`
+### 7.9 `onError(ctx)`
 
 只在 Agent 返回失败结果后异步运行，附加字段：`prompt`、`error`、`durationMs`。
 
 插件自身抛出的异常只会被宿主记录，不会进入 `onError`。
 
-### 7.9 当前不可依赖的 Hook
+### 7.10 当前不可依赖的 Hook
 
 - `onEvent`：类型和 Hook 检测中保留，但当前没有运行时分发器，不会被调用。
 - `onCardAction`：运行时只可能把宿主已识别的非保留 action（目前主要是宿主生成的 `followup`）交给插件。任意自定义卡片 action 会在到达插件前被飞书入口拒绝；`approve`、`reject` 和 `fab_*` 由宿主直接处理。它不是通用自定义按钮 API，当前不要生成依赖自定义按钮回调的插件。
@@ -298,11 +329,14 @@ Agent 完成后、默认结果发送前运行。附加字段：`prompt`、`reply
 | `radio` | 单选按钮组 | `options: [{ value, label, labelEn? }]` |
 | `textarea` | 多行文本 | `placeholder`、`defaultValue` |
 | `tags` | 字符串数组 | `placeholder`、`defaultValue: string[]` |
+| `chat-picker` | 多个 `chat_id` + 当前 Bot 群选择器 | `placeholder`、`defaultValue: string[]` |
 | `kv` | 字符串键值表 | `defaultValue: Record<string, string>` |
 | `notice` | 只读说明 | `label`、`description` |
 | `divider` | 只读分组标题 | `label` |
 
-所有字段通用属性包括 `key`、`label`、`labelEn`、`description`、`descriptionEn`。需要读取的字段应使用稳定且唯一的 `key`。配置合并是浅合并，嵌套对象不会递归合并。
+所有字段通用属性包括 `key`、`label`、`labelEn`、`description`、`descriptionEn`。`visibleWhen: { key, equals }` 可让字段仅在同一插件的另一个字段等于指定布尔、字符串或数字时显示。需要读取的字段应使用稳定且唯一的 `key`。配置合并是浅合并，嵌套对象不会递归合并。
+
+`chat-picker` 保存字符串数组。用户既可手动填写真实 `chat_id`，也可按需调用 `bots.listChats` 从该 Bot 已加入且返回可核实 ID 的群中选择；选择只修改当前插件草稿，仍需保存 Bot 配置，不会自动申请权限、读取群消息或写入 Agent 的 allow/deny 列表。
 
 ## 9. 完整命令插件示例
 

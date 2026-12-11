@@ -14,7 +14,7 @@ import {
   type BotStats,
   type BotUpdateInput
 } from '../../shared/types'
-import { migrateTrustedNotificationSettings } from '../../shared/trustedSenders'
+import { migrateTrustedNotificationToPlugin } from '../../shared/trustedSenders'
 import { callHostWithRetry } from './hostCall'
 import type { LogStore } from './logStore'
 
@@ -87,7 +87,11 @@ export class BotStore {
       storedTimeout === 120 || !Number.isFinite(storedTimeout)
         ? DEFAULT_TASK_TIMEOUT_SEC
         : Math.min(MAX_TASK_TIMEOUT_SEC, Math.max(MIN_TASK_TIMEOUT_SEC, Math.round(storedTimeout)))
-    const migrated = migrateTrustedNotificationSettings(cfg.triggers, cfg.trustedNotifications)
+    const migrated = migrateTrustedNotificationToPlugin(
+      cfg.triggers,
+      cfg.trustedNotifications,
+      cfg.plugins
+    )
     return {
       ...cfg,
       model: cfg.model ?? '',
@@ -102,7 +106,8 @@ export class BotStore {
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
       timeoutSec,
       triggers: migrated.triggers,
-      trustedNotifications: migrated.trustedNotifications
+      plugins: migrated.plugins,
+      trustedNotifications: undefined
     }
   }
 
@@ -380,7 +385,11 @@ export class BotStore {
   async create(input: BotCreateInput): Promise<BotConfig> {
     const now = Date.now()
     const id = randomUUID()
-    const migrated = migrateTrustedNotificationSettings(input.triggers, input.trustedNotifications)
+    const migrated = migrateTrustedNotificationToPlugin(
+      input.triggers,
+      input.trustedNotifications,
+      input.plugins
+    )
     const config: BotConfig = {
       id,
       name: input.name,
@@ -404,8 +413,7 @@ export class BotStore {
       autoFetchThreadContext: input.autoFetchThreadContext ?? true,
       chatContextMessageLimit: input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
-      ...(input.plugins ? { plugins: input.plugins } : {}),
-      trustedNotifications: migrated.trustedNotifications,
+      ...(migrated.plugins ? { plugins: migrated.plugins } : {}),
       replyStyle: input.replyStyle ?? 'stream',
       safetyMode: input.safetyMode ?? 'confirm',
       timeoutSec: input.timeoutSec ?? DEFAULT_TASK_TIMEOUT_SEC,
@@ -438,11 +446,9 @@ export class BotStore {
     const nextTriggers = input.triggers
       ? { ...existing.triggers, ...input.triggers }
       : existing.triggers
-    const nextTrusted =
-      input.trustedNotifications !== undefined
-        ? input.trustedNotifications
-        : existing.trustedNotifications
-    const migrated = migrateTrustedNotificationSettings(nextTriggers, nextTrusted)
+    const nextTrusted = input.trustedNotifications
+    const nextPlugins = input.plugins !== undefined ? input.plugins : existing.plugins
+    const migrated = migrateTrustedNotificationToPlugin(nextTriggers, nextTrusted, nextPlugins)
 
     const updated: BotConfig = {
       ...existing,
@@ -476,8 +482,8 @@ export class BotStore {
         input.autoArtifactOnLongReply !== undefined
           ? input.autoArtifactOnLongReply
           : (existing.autoArtifactOnLongReply ?? true),
-      plugins: input.plugins !== undefined ? input.plugins : existing.plugins,
-      trustedNotifications: migrated.trustedNotifications,
+      plugins: migrated.plugins,
+      trustedNotifications: undefined,
       replyStyle: input.replyStyle ?? existing.replyStyle,
       safetyMode: input.safetyMode ?? existing.safetyMode,
       timeoutSec: input.timeoutSec ?? existing.timeoutSec,

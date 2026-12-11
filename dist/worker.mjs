@@ -133140,11 +133140,6 @@ var require_lib4 = __commonJS({
 var Lark4 = __toESM(require_lib2(), 1);
 
 // src/shared/types.ts
-var DEFAULT_TRUSTED_NOTIFICATION_CONFIG = {
-  enabled: false,
-  scope: "chat",
-  chatId: ""
-};
 var DEFAULT_TASK_TIMEOUT_SEC = 600;
 var MIN_TASK_TIMEOUT_SEC = 10;
 var MAX_TASK_TIMEOUT_SEC = 3600;
@@ -136040,472 +136035,6 @@ async function fetchQuotedCardContext(params) {
 }
 __name(fetchQuotedCardContext, "fetchQuotedCardContext");
 
-// src/shared/trustedSenders.ts
-function normalizeAllowedSenders(values) {
-  const out = [];
-  for (const value of values ?? []) {
-    if (typeof value !== "string") continue;
-    const trimmed = value.trim();
-    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
-  }
-  return out;
-}
-__name(normalizeAllowedSenders, "normalizeAllowedSenders");
-function mergeLegacyTrustedSenders(existing, legacySenderBotOpenId) {
-  const merged = normalizeAllowedSenders(existing);
-  const legacy = typeof legacySenderBotOpenId === "string" ? legacySenderBotOpenId.trim() : "";
-  if (legacy && !merged.includes(legacy)) merged.push(legacy);
-  return merged;
-}
-__name(mergeLegacyTrustedSenders, "mergeLegacyTrustedSenders");
-function isAllowedSender(allowed, openId) {
-  const candidate = typeof openId === "string" ? openId.trim() : "";
-  if (!candidate) return false;
-  return normalizeAllowedSenders(allowed).includes(candidate);
-}
-__name(isAllowedSender, "isAllowedSender");
-function normalizeChatIds(values) {
-  return normalizeAllowedSenders(values);
-}
-__name(normalizeChatIds, "normalizeChatIds");
-function resolveTrustedChatIds(config, allowChats) {
-  const legacyChatId = typeof config?.chatId === "string" ? config.chatId.trim() : "";
-  if (legacyChatId) return [legacyChatId];
-  return normalizeChatIds(allowChats);
-}
-__name(resolveTrustedChatIds, "resolveTrustedChatIds");
-function migrateTrustedNotificationSettings(triggers, trusted) {
-  const mergedTriggers = { ...DEFAULT_TRIGGER_RULES, ...triggers ?? {} };
-  const allowUsers = mergeLegacyTrustedSenders(
-    mergedTriggers.allowUsers,
-    trusted?.senderBotOpenId
-  );
-  return {
-    triggers: {
-      ...mergedTriggers,
-      allowUsers,
-      allowChats: normalizeChatIds(mergedTriggers.allowChats)
-    },
-    trustedNotifications: {
-      enabled: trusted ? trusted.enabled === true : DEFAULT_TRUSTED_NOTIFICATION_CONFIG.enabled,
-      scope: trusted?.scope === "anyGroup" ? "anyGroup" : "chat",
-      chatId: typeof trusted?.chatId === "string" ? trusted.chatId.trim() : ""
-    }
-  };
-}
-__name(migrateTrustedNotificationSettings, "migrateTrustedNotificationSettings");
-
-// src/worker/feishu/trustedNotification.ts
-var TRUSTED_APP_SENDER_TYPES = /* @__PURE__ */ new Set(["app", "bot"]);
-var CANDIDATE_URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
-var PR_URL_RE = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)(?:\.(?:diff|patch))?(?:[/?#].*)?$/;
-function trimUrlToken(token) {
-  return token.replace(/[),.;!?\]}:'"]+$/g, "");
-}
-__name(trimUrlToken, "trimUrlToken");
-function normalizePrUrl(value) {
-  const match = value.match(PR_URL_RE);
-  if (!match) return null;
-  const owner = match[1];
-  const repo = match[2];
-  const number = match[3];
-  if (!owner || !repo || !number || owner === "." || owner === ".." || repo === "." || repo === "..") {
-    return null;
-  }
-  return `https://github.com/${owner}/${repo}/pull/${number}`;
-}
-__name(normalizePrUrl, "normalizePrUrl");
-function collectCandidateUrls(messageType, contentJson) {
-  const content = contentJson?.trim();
-  if (!content) return [];
-  const candidates = [];
-  const urlRe = /* @__PURE__ */ __name(() => new RegExp(CANDIDATE_URL_RE.source, CANDIDATE_URL_RE.flags), "urlRe");
-  if (messageType === "interactive") {
-    const card = extractInteractiveCardText(content, { maxChars: MAX_DIRECT_CARD_TEXT_CHARS });
-    for (const button of card.buttons) {
-      if (button.url) candidates.push(button.url);
-    }
-    for (const match of card.text.matchAll(urlRe())) candidates.push(match[0]);
-    return candidates;
-  }
-  if (messageType !== "text" && messageType !== "post") return [];
-  const { text } = parseContentPayload(messageType, content);
-  for (const match of text.matchAll(urlRe())) candidates.push(match[0]);
-  return candidates;
-}
-__name(collectCandidateUrls, "collectCandidateUrls");
-function extractExplicitPrUrl(messageType, contentJson) {
-  const found = /* @__PURE__ */ new Set();
-  for (const candidate of collectCandidateUrls(messageType, contentJson)) {
-    const normalized = normalizePrUrl(trimUrlToken(candidate));
-    if (normalized) found.add(normalized);
-  }
-  if (found.size === 0) return { reason: "pr_missing" };
-  if (found.size > 1) return { reason: "pr_ambiguous" };
-  return { prUrl: Array.from(found)[0] };
-}
-__name(extractExplicitPrUrl, "extractExplicitPrUrl");
-function resolveTrustedNotificationScope(config) {
-  if (!config) return "chat";
-  if (config.scope === void 0 || config.scope === null) return "chat";
-  if (config.scope === "chat" || config.scope === "anyGroup") return config.scope;
-  return "invalid";
-}
-__name(resolveTrustedNotificationScope, "resolveTrustedNotificationScope");
-var SENDER_TYPE_TOKEN_RE = /^[a-z0-9_-]{1,16}$/;
-var MESSAGE_TYPE_TOKEN_RE = /^[a-z0-9_-]{1,32}$/;
-function redactSenderTypeToken(raw) {
-  const token = (raw ?? "").trim().toLowerCase();
-  if (!token) return "none";
-  return SENDER_TYPE_TOKEN_RE.test(token) ? token : "invalid";
-}
-__name(redactSenderTypeToken, "redactSenderTypeToken");
-function redactMessageTypeToken(raw) {
-  const token = (raw ?? "").trim().toLowerCase();
-  if (!token) return "none";
-  return MESSAGE_TYPE_TOKEN_RE.test(token) ? token : "invalid";
-}
-__name(redactMessageTypeToken, "redactMessageTypeToken");
-function normalizeTrustedSenderType(raw) {
-  const value = (raw ?? "").trim().toLowerCase();
-  if (value === "user") return "user";
-  if (TRUSTED_APP_SENDER_TYPES.has(value)) return "app";
-  return "other";
-}
-__name(normalizeTrustedSenderType, "normalizeTrustedSenderType");
-function emptyDiagnostic(senderType, senderTypeToken, msgType, chatType, scope, chatMatch, senderMatch, mentionMatch, reason) {
-  return {
-    arrival: true,
-    senderType,
-    senderTypeToken,
-    msgType,
-    chatType: chatType || "unknown",
-    scope,
-    chatMatch,
-    senderMatch,
-    mentionMatch,
-    prFound: false,
-    reason
-  };
-}
-__name(emptyDiagnostic, "emptyDiagnostic");
-function evaluateTrustedNotification(config, event, ownBotOpenId, allowedSenderOpenIds = [], allowChats = []) {
-  const senderTypeRaw = event?.sender?.sender_type ?? "";
-  const senderType = normalizeTrustedSenderType(senderTypeRaw);
-  const senderTypeToken = redactSenderTypeToken(senderTypeRaw);
-  const messageTypeRaw = event?.message?.message_type ?? "";
-  const msgType = redactMessageTypeToken(messageTypeRaw);
-  const chatTypeRaw = event?.message?.chat_type?.trim() ?? "";
-  const chatId = event?.message?.chat_id?.trim() ?? "";
-  const messageId = event?.message?.message_id?.trim() ?? "";
-  const senderOpenId = event?.sender?.sender_id?.open_id?.trim() ?? "";
-  const ownId = ownBotOpenId?.trim() ?? "";
-  const allowedSenders = normalizeAllowedSenders(allowedSenderOpenIds);
-  const resolvedScope = resolveTrustedNotificationScope(config);
-  const scope = !config || resolvedScope === "invalid" ? "unconfigured" : resolvedScope === "anyGroup" ? "any_group" : "chat";
-  const trustedChatIds = resolveTrustedChatIds(config, allowChats);
-  const mentions = event?.message?.mentions ?? [];
-  const mentionMatch = Boolean(ownId) && mentions.some((mention) => mention?.id?.open_id?.trim() === ownId);
-  const chatMatch = resolvedScope === "anyGroup" ? true : Boolean(chatId) && trustedChatIds.includes(chatId);
-  const senderMatch = isAllowedSender(allowedSenders, senderOpenId);
-  const diagnostic = /* @__PURE__ */ __name((reason) => emptyDiagnostic(
-    senderType,
-    senderTypeToken,
-    msgType,
-    chatTypeRaw,
-    scope,
-    chatMatch,
-    senderMatch,
-    mentionMatch,
-    reason
-  ), "diagnostic");
-  if (senderType === "user") {
-    return { kind: "not-applicable", diagnostic: diagnostic("not_applicable") };
-  }
-  if (senderType !== "app") {
-    return {
-      kind: "rejected",
-      reason: "unsupported_sender_type",
-      diagnostic: diagnostic("unsupported_sender_type")
-    };
-  }
-  if (!config?.enabled) {
-    return { kind: "rejected", reason: "trusted_disabled", diagnostic: diagnostic("trusted_disabled") };
-  }
-  if (resolvedScope === "invalid") {
-    return { kind: "rejected", reason: "scope_invalid", diagnostic: diagnostic("scope_invalid") };
-  }
-  if (allowedSenders.length === 0) {
-    return { kind: "rejected", reason: "not_configured", diagnostic: diagnostic("not_configured") };
-  }
-  if (resolvedScope === "chat" && trustedChatIds.length === 0) {
-    return { kind: "rejected", reason: "chat_unset", diagnostic: diagnostic("chat_unset") };
-  }
-  if (!ownId) {
-    return {
-      kind: "rejected",
-      reason: "bot_identity_unavailable",
-      diagnostic: diagnostic("bot_identity_unavailable")
-    };
-  }
-  if (!messageId || !chatId || !chatTypeRaw) {
-    return { kind: "rejected", reason: "malformed_event", diagnostic: diagnostic("malformed_event") };
-  }
-  if (chatTypeRaw !== "group" && chatTypeRaw !== "topic" && chatTypeRaw !== "topic_group") {
-    return { kind: "rejected", reason: "untrusted_chat", diagnostic: diagnostic("untrusted_chat") };
-  }
-  if (resolvedScope === "chat" && !chatMatch) {
-    return { kind: "rejected", reason: "chat_mismatch", diagnostic: diagnostic("chat_mismatch") };
-  }
-  if (!senderOpenId) {
-    return {
-      kind: "rejected",
-      reason: "sender_identity_missing",
-      diagnostic: diagnostic("sender_identity_missing")
-    };
-  }
-  if (senderOpenId === ownId) {
-    return { kind: "rejected", reason: "self_message", diagnostic: diagnostic("self_message") };
-  }
-  if (!senderMatch) {
-    return {
-      kind: "rejected",
-      reason: "untrusted_sender_bot",
-      diagnostic: diagnostic("untrusted_sender_bot")
-    };
-  }
-  const eventTenant = event?.tenant_key?.trim() ?? "";
-  const senderTenant = event?.sender?.tenant_key?.trim() ?? "";
-  if (eventTenant && senderTenant && eventTenant !== senderTenant) {
-    return { kind: "rejected", reason: "tenant_mismatch", diagnostic: diagnostic("tenant_mismatch") };
-  }
-  if (!mentionMatch) {
-    return { kind: "rejected", reason: "mention_missing", diagnostic: diagnostic("mention_missing") };
-  }
-  const pr = extractExplicitPrUrl(
-    event?.message?.message_type ?? "text",
-    event?.message?.content ?? ""
-  );
-  if (!pr.prUrl) {
-    const reason = pr.reason ?? "pr_missing";
-    return { kind: "rejected", reason, diagnostic: diagnostic(reason) };
-  }
-  const rootMessageId = event?.message?.root_id?.trim() ?? "";
-  const rawThreadId = event?.message?.thread_id?.trim() || (chatTypeRaw === "topic" || chatTypeRaw === "topic_group" ? rootMessageId || messageId : "");
-  const threadId = rawThreadId || void 0;
-  const chatType = threadId ? "topic" : "group";
-  return {
-    kind: "accepted",
-    diagnostic: { ...diagnostic("accepted"), prFound: true },
-    request: {
-      messageId,
-      chatId,
-      chatType,
-      ...threadId ? { threadId } : {},
-      senderBotOpenId: senderOpenId,
-      scope: resolvedScope,
-      ...eventTenant || senderTenant ? { tenantKey: eventTenant || senderTenant } : {},
-      prUrl: pr.prUrl
-    }
-  };
-}
-__name(evaluateTrustedNotification, "evaluateTrustedNotification");
-async function evaluateTrustedNotificationWithCardContent(config, event, ownBotOpenId, allowedSenderOpenIds = [], allowChats = [], deps = {}) {
-  const decision = evaluateTrustedNotification(
-    config,
-    event,
-    ownBotOpenId,
-    allowedSenderOpenIds,
-    allowChats
-  );
-  if (decision.kind !== "rejected" || decision.reason !== "pr_missing") return decision;
-  if ((event?.message?.message_type ?? "").trim() !== "interactive") return decision;
-  const chatId = event?.message?.chat_id?.trim() ?? "";
-  const messageId = event?.message?.message_id?.trim() ?? "";
-  if (!chatId || !messageId || !deps.fetchCardContent) return decision;
-  let content;
-  try {
-    content = await deps.fetchCardContent(chatId, messageId);
-  } catch {
-    return decision;
-  }
-  if (!content || !content.trim()) return decision;
-  if (content === event?.message?.content) return decision;
-  return evaluateTrustedNotification(
-    config,
-    { ...event, message: { ...event?.message, content } },
-    ownBotOpenId,
-    allowedSenderOpenIds,
-    allowChats
-  );
-}
-__name(evaluateTrustedNotificationWithCardContent, "evaluateTrustedNotificationWithCardContent");
-function formatTrustedDiagnostic(diagnostic) {
-  return [
-    `arrival=${diagnostic.arrival ? "yes" : "no"}`,
-    `senderType=${diagnostic.senderType}`,
-    `senderTypeToken=${diagnostic.senderTypeToken}`,
-    `msgType=${diagnostic.msgType}`,
-    `chatType=${diagnostic.chatType}`,
-    `scope=${diagnostic.scope}`,
-    `chatMatch=${diagnostic.chatMatch ? "yes" : "no"}`,
-    `senderMatch=${diagnostic.senderMatch ? "yes" : "no"}`,
-    `mentionMatch=${diagnostic.mentionMatch ? "yes" : "no"}`,
-    `prFound=${diagnostic.prFound ? "yes" : "no"}`,
-    `reason=${diagnostic.reason}`
-  ].join(" ");
-}
-__name(formatTrustedDiagnostic, "formatTrustedDiagnostic");
-var VerifiedTrustedSenderRegistry = class {
-  static {
-    __name(this, "VerifiedTrustedSenderRegistry");
-  }
-  records = /* @__PURE__ */ new Map();
-  ttlMs;
-  maxEntries;
-  constructor(ttlMs = 24 * 60 * 60 * 1e3, maxEntries = 100) {
-    this.ttlMs = ttlMs;
-    this.maxEntries = maxEntries;
-  }
-  /**
-   * Records a sender only when the accepted request proves the same bot, the
-   * exact chat and a tenant, and the request stayed in `chat` scope. Anything
-   * else is ignored; callers cannot promote an unverified sender.
-   */
-  record(botId, request, now = Date.now()) {
-    const normalizedBotId = botId?.trim() ?? "";
-    const chatId = request.chatId?.trim() ?? "";
-    const openId = request.senderBotOpenId?.trim() ?? "";
-    const tenantKey = request.tenantKey?.trim() ?? "";
-    const scope = request.scope ?? "chat";
-    if (!normalizedBotId || !chatId || !openId || !tenantKey || scope !== "chat") return false;
-    if (!/^ou_[A-Za-z0-9_-]{1,128}$/.test(openId)) return false;
-    this.prune(now);
-    this.records.set(`${normalizedBotId}\0${chatId}`, {
-      chatId,
-      openId,
-      verifiedAt: now
-    });
-    while (this.records.size > this.maxEntries) {
-      const oldest = this.records.keys().next().value;
-      if (oldest === void 0) break;
-      this.records.delete(oldest);
-    }
-    return true;
-  }
-  /** Lists unexpired suggestions for exactly this bot. */
-  list(botId, now = Date.now()) {
-    const prefix = `${botId?.trim() ?? ""}\0`;
-    if (!botId?.trim()) return [];
-    this.prune(now);
-    const out = [];
-    for (const [key, record] of this.records) {
-      if (!key.startsWith(prefix)) continue;
-      out.push({ chatId: record.chatId, openId: record.openId, verifiedAt: record.verifiedAt });
-    }
-    return out;
-  }
-  clear(botId) {
-    if (!botId) {
-      this.records.clear();
-      return;
-    }
-    const prefix = `${botId.trim()}\0`;
-    for (const key of this.records.keys()) {
-      if (key.startsWith(prefix)) this.records.delete(key);
-    }
-  }
-  prune(now) {
-    for (const [key, record] of this.records) {
-      if (now - record.verifiedAt >= this.ttlMs) this.records.delete(key);
-    }
-  }
-};
-var TrustedNotificationGate = class _TrustedNotificationGate {
-  static {
-    __name(this, "TrustedNotificationGate");
-  }
-  seenMessages;
-  recentReviews = /* @__PURE__ */ new Map();
-  /** Per-PR heads seen so far, to tell a first review from a re-review. */
-  reviewedHeads = /* @__PURE__ */ new Map();
-  /** Per-PR window for the "cannot confirm the commit" reply, to avoid spam. */
-  skipNotices = /* @__PURE__ */ new Map();
-  prCooldownMs;
-  maxEntries;
-  maxHeadsPerPr = 20;
-  constructor(prCooldownMs = 10 * 60 * 1e3, maxEntries = 200) {
-    this.prCooldownMs = prCooldownMs;
-    this.maxEntries = maxEntries;
-    this.seenMessages = new MessageDeduper(prCooldownMs, maxEntries);
-  }
-  /** True when this message id is new; records it for the cooldown window. */
-  admitMessage(messageId, now = Date.now()) {
-    return this.seenMessages.markIfNew(messageId, now);
-  }
-  static prKey(chatId, senderBotOpenId, prUrl) {
-    return `${chatId}\0${senderBotOpenId}\0${prUrl}`;
-  }
-  pruneReviews(now) {
-    for (const [existingKey, timestamp] of this.recentReviews) {
-      if (now - timestamp >= this.prCooldownMs) this.recentReviews.delete(existingKey);
-    }
-  }
-  /**
-   * Admits a review of one specific commit. The key includes the head SHA, so a
-   * second notification for a pushed commit is admitted even inside the
-   * cooldown, while a repeat of the same commit is suppressed.
-   */
-  admitReview(chatId, senderBotOpenId, prUrl, headSha, now = Date.now()) {
-    const prKey = _TrustedNotificationGate.prKey(chatId, senderBotOpenId, prUrl);
-    const head = headSha.trim();
-    const priorHeads = (this.reviewedHeads.get(prKey) ?? []).filter((known) => known !== head);
-    const isRevision = priorHeads.length > 0;
-    if (!head) return { admitted: false, priorHeads, isRevision };
-    const key = `${prKey}\0${head}`;
-    this.pruneReviews(now);
-    const last = this.recentReviews.get(key);
-    if (last !== void 0 && now - last < this.prCooldownMs) {
-      return { admitted: false, priorHeads, isRevision };
-    }
-    this.recentReviews.set(key, now);
-    if (this.recentReviews.size > this.maxEntries) {
-      const oldest = this.recentReviews.keys().next().value;
-      if (oldest !== void 0) this.recentReviews.delete(oldest);
-    }
-    const previous = this.reviewedHeads.get(prKey) ?? [];
-    const next = previous.includes(head) ? previous : [...previous, head].slice(-this.maxHeadsPerPr);
-    this.reviewedHeads.delete(prKey);
-    this.reviewedHeads.set(prKey, next);
-    while (this.reviewedHeads.size > this.maxEntries) {
-      const oldest = this.reviewedHeads.keys().next().value;
-      if (oldest === void 0) break;
-      this.reviewedHeads.delete(oldest);
-    }
-    return { admitted: true, priorHeads, isRevision };
-  }
-  /**
-   * True at most once per PR per window. Used when the head cannot be verified:
-   * the review is skipped, and the group gets one explanation instead of one
-   * per repeated notification.
-   */
-  admitSkipNotice(chatId, senderBotOpenId, prUrl, now = Date.now()) {
-    const key = _TrustedNotificationGate.prKey(chatId, senderBotOpenId, prUrl);
-    for (const [existingKey, timestamp] of this.skipNotices) {
-      if (now - timestamp >= this.prCooldownMs) this.skipNotices.delete(existingKey);
-    }
-    const last = this.skipNotices.get(key);
-    if (last !== void 0 && now - last < this.prCooldownMs) return false;
-    this.skipNotices.set(key, now);
-    while (this.skipNotices.size > this.maxEntries) {
-      const oldest = this.skipNotices.keys().next().value;
-      if (oldest === void 0) break;
-      this.skipNotices.delete(oldest);
-    }
-    return true;
-  }
-};
-
 // src/worker/feishu/botManager.ts
 function normalizeEndpointReply(reply) {
   if (reply && typeof reply === "object" && "code" in reply && typeof reply.code === "number" && reply.code !== 0 && (!("data" in reply) || reply.data == null)) {
@@ -136534,16 +136063,16 @@ var FeishuBotManager = class {
   connections = /* @__PURE__ */ new Map();
   runtimes = /* @__PURE__ */ new Map();
   deduper = new MessageDeduper();
-  trustedGate = new TrustedNotificationGate();
-  verifiedSenders = new VerifiedTrustedSenderRegistry();
   orca;
   botStore;
   logs;
+  plugins;
   handlers;
-  constructor(orca, botStore, logs, handlers) {
+  constructor(orca, botStore, logs, plugins, handlers) {
     this.orca = orca;
     this.botStore = botStore;
     this.logs = logs;
+    this.plugins = plugins;
     this.handlers = handlers;
   }
   getRuntime(botId) {
@@ -136556,13 +136085,6 @@ var FeishuBotManager = class {
   }
   getClient(botId) {
     return this.connections.get(botId)?.client;
-  }
-  /** Suggestions are scoped to this exact bot; no cross-bot reuse. */
-  listVerifiedSenders(botId) {
-    return this.verifiedSenders.list(botId);
-  }
-  clearVerifiedSenders(botId) {
-    this.verifiedSenders.clear(botId);
   }
   adjustActiveTasks(botId, delta) {
     const rt = this.getRuntime(botId);
@@ -136647,45 +136169,12 @@ var FeishuBotManager = class {
         const latestCfg = this.botStore.getConfig(botId);
         if (!latestCfg || !latestCfg.enabled) return;
         const raw = rawData;
-        const trusted = await evaluateTrustedNotificationWithCardContent(
-          latestCfg.trustedNotifications,
-          raw,
-          latestCfg.botOpenId,
-          latestCfg.triggers.allowUsers,
-          latestCfg.triggers.allowChats,
-          {
-            // Only reached for an `interactive` event with no PR in its own
-            // content. The helper re-reads the same message and rejects any
-            // response whose message_id / chat_id differ, is deleted, or is
-            // not a card; that leaves the original pr_missing decision.
-            fetchCardContent: /* @__PURE__ */ __name((chatId, messageId) => fetchVerifiedCardContent({ client, chatId, messageId }), "fetchCardContent")
-          }
-        );
-        if (trusted.kind === "rejected") {
-          if (trusted.diagnostic.senderType !== "user") {
-            this.logs.info("trusted-notify", formatTrustedDiagnostic(trusted.diagnostic), botId);
-          }
-          return;
-        }
-        if (trusted.kind === "accepted") {
-          const request = trusted.request;
-          if (!this.trustedGate.admitMessage(request.messageId)) {
-            this.logs.info(
-              "trusted-notify",
-              `${formatTrustedDiagnostic(trusted.diagnostic)} gate=duplicate_message`,
-              botId
-            );
-            return;
-          }
-          this.logs.info("trusted-notify", formatTrustedDiagnostic(trusted.diagnostic), botId);
-          this.verifiedSenders.record(botId, request);
-          this.logs.info(
-            "trusted-notify",
-            "verified dispatch=disabled reason=feature_not_enabled github=none",
-            botId
-          );
-          return;
-        }
+        const early = await this.plugins.runBeforeMessageParseHooks({
+          bot: latestCfg,
+          rawEvent: raw,
+          fetchCardContent: /* @__PURE__ */ __name((chatId, messageId) => fetchVerifiedCardContent({ client, chatId, messageId }), "fetchCardContent")
+        });
+        if (early.handled) return;
         const parsed = parseFeishuMessageEvent(raw, latestCfg.botOpenId, latestCfg.name);
         if (!parsed) return;
         if (!this.deduper.markIfNew(parsed.messageId)) {
@@ -140175,6 +139664,7 @@ var EXTERNAL_PLUGINS_DIR = path8.join(os5.homedir(), ".feishu-agent-bridge", "pl
 var PLUGIN_DATA_DIR = path8.join(os5.homedir(), ".feishu-agent-bridge", "plugin-data");
 function detectHooks(plugin) {
   const hooks = [];
+  if (typeof plugin.beforeMessageParse === "function") hooks.push("beforeMessageParse");
   if (typeof plugin.onMessage === "function") hooks.push("onMessage");
   if (typeof plugin.onCommand === "function") hooks.push("onCommand");
   if (typeof plugin.beforePrompt === "function") hooks.push("beforePrompt");
@@ -140426,6 +139916,32 @@ var PluginManager = class {
       exec: execPluginCommand,
       log: this.makeLog(plugin.meta.id, params.bot.id)
     };
+  }
+  async runBeforeMessageParseHooks(params) {
+    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || "en";
+    const locale = sysLocale.toLowerCase().startsWith("zh") ? "zh" : "en";
+    for (const plugin of this.plugins) {
+      if (!plugin.beforeMessageParse || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const log = this.makeLog(plugin.meta.id, params.bot.id);
+      try {
+        const res = await plugin.beforeMessageParse({
+          locale,
+          bot: params.bot,
+          rawEvent: params.rawEvent,
+          config: this.resolveConfig(params.bot, plugin),
+          storage: createPluginStorage(plugin.meta.id),
+          fetchCardContent: params.fetchCardContent,
+          log
+        });
+        if (res?.action === "handled") {
+          log("info", "Handled raw incoming message before host parsing");
+          return { handled: true };
+        }
+      } catch (err) {
+        log("warn", `beforeMessageParse failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return { handled: false };
   }
   async runMessageHooks(params) {
     let currentText = params.text;
@@ -140871,12 +140387,644 @@ var slashCustomPlugin = {
   }
 };
 
+// src/shared/trustedSenders.ts
+var TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID = "trusted-source-notification";
+function normalizeAllowedSenders(values) {
+  const out = [];
+  for (const value of values ?? []) {
+    if (typeof value !== "string") continue;
+    const trimmed = value.trim();
+    if (trimmed && !out.includes(trimmed)) out.push(trimmed);
+  }
+  return out;
+}
+__name(normalizeAllowedSenders, "normalizeAllowedSenders");
+function isAllowedSender(allowed, openId) {
+  const candidate = typeof openId === "string" ? openId.trim() : "";
+  if (!candidate) return false;
+  return normalizeAllowedSenders(allowed).includes(candidate);
+}
+__name(isAllowedSender, "isAllowedSender");
+function normalizeChatIds(values) {
+  return normalizeAllowedSenders(values);
+}
+__name(normalizeChatIds, "normalizeChatIds");
+function resolveTrustedChatIds(config, allowChats) {
+  const legacyChatId = typeof config?.chatId === "string" ? config.chatId.trim() : "";
+  if (legacyChatId) return [legacyChatId];
+  return normalizeChatIds(allowChats);
+}
+__name(resolveTrustedChatIds, "resolveTrustedChatIds");
+function migrateTrustedNotificationToPlugin(triggers, trusted, plugins) {
+  const normalizedTriggers = {
+    ...DEFAULT_TRIGGER_RULES,
+    ...triggers ?? {},
+    allowUsers: normalizeAllowedSenders(triggers?.allowUsers),
+    allowChats: normalizeChatIds(triggers?.allowChats),
+    denyUsers: normalizeAllowedSenders(triggers?.denyUsers),
+    denyChats: normalizeChatIds(triggers?.denyChats),
+    adminUsers: normalizeAllowedSenders(triggers?.adminUsers)
+  };
+  if (plugins?.[TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID]) {
+    return { triggers: normalizedTriggers, plugins };
+  }
+  const legacySender = trusted?.senderBotOpenId?.trim() ?? "";
+  const legacyChatId = trusted?.chatId?.trim() ?? "";
+  const shouldMigrate = Boolean(
+    trusted && (trusted.enabled || trusted.scope === "anyGroup" || legacySender || legacyChatId)
+  );
+  if (!shouldMigrate) {
+    return {
+      triggers: normalizedTriggers,
+      ...plugins ? { plugins } : {}
+    };
+  }
+  const senderOpenIds = legacySender ? [legacySender] : normalizeAllowedSenders(normalizedTriggers.allowUsers);
+  const chatIds = legacyChatId ? [legacyChatId] : normalizeChatIds(normalizedTriggers.allowChats);
+  return {
+    triggers: normalizedTriggers,
+    plugins: {
+      ...plugins ?? {},
+      [TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID]: {
+        enabled: trusted?.enabled === true,
+        config: {
+          senderOpenIds,
+          scope: trusted?.scope === "anyGroup" ? "anyGroup" : "chat",
+          chatIds
+        }
+      }
+    }
+  };
+}
+__name(migrateTrustedNotificationToPlugin, "migrateTrustedNotificationToPlugin");
+
+// src/worker/feishu/trustedNotification.ts
+var TRUSTED_APP_SENDER_TYPES = /* @__PURE__ */ new Set(["app", "bot"]);
+var CANDIDATE_URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
+var PR_URL_RE = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/([1-9][0-9]*)(?:\.(?:diff|patch))?(?:[/?#].*)?$/;
+function trimUrlToken(token) {
+  return token.replace(/[),.;!?\]}:'"]+$/g, "");
+}
+__name(trimUrlToken, "trimUrlToken");
+function normalizePrUrl(value) {
+  const match = value.match(PR_URL_RE);
+  if (!match) return null;
+  const owner = match[1];
+  const repo = match[2];
+  const number = match[3];
+  if (!owner || !repo || !number || owner === "." || owner === ".." || repo === "." || repo === "..") {
+    return null;
+  }
+  return `https://github.com/${owner}/${repo}/pull/${number}`;
+}
+__name(normalizePrUrl, "normalizePrUrl");
+function collectCandidateUrls(messageType, contentJson) {
+  const content = contentJson?.trim();
+  if (!content) return [];
+  const candidates = [];
+  const urlRe = /* @__PURE__ */ __name(() => new RegExp(CANDIDATE_URL_RE.source, CANDIDATE_URL_RE.flags), "urlRe");
+  if (messageType === "interactive") {
+    const card = extractInteractiveCardText(content, { maxChars: MAX_DIRECT_CARD_TEXT_CHARS });
+    for (const button of card.buttons) {
+      if (button.url) candidates.push(button.url);
+    }
+    for (const match of card.text.matchAll(urlRe())) candidates.push(match[0]);
+    return candidates;
+  }
+  if (messageType !== "text" && messageType !== "post") return [];
+  const { text } = parseContentPayload(messageType, content);
+  for (const match of text.matchAll(urlRe())) candidates.push(match[0]);
+  return candidates;
+}
+__name(collectCandidateUrls, "collectCandidateUrls");
+function extractExplicitPrUrl(messageType, contentJson) {
+  const found = /* @__PURE__ */ new Set();
+  for (const candidate of collectCandidateUrls(messageType, contentJson)) {
+    const normalized = normalizePrUrl(trimUrlToken(candidate));
+    if (normalized) found.add(normalized);
+  }
+  if (found.size === 0) return { reason: "pr_missing" };
+  if (found.size > 1) return { reason: "pr_ambiguous" };
+  return { prUrl: Array.from(found)[0] };
+}
+__name(extractExplicitPrUrl, "extractExplicitPrUrl");
+function resolveTrustedNotificationScope(config) {
+  if (!config) return "chat";
+  if (config.scope === void 0 || config.scope === null) return "chat";
+  if (config.scope === "chat" || config.scope === "anyGroup") return config.scope;
+  return "invalid";
+}
+__name(resolveTrustedNotificationScope, "resolveTrustedNotificationScope");
+var SENDER_TYPE_TOKEN_RE = /^[a-z0-9_-]{1,16}$/;
+var MESSAGE_TYPE_TOKEN_RE = /^[a-z0-9_-]{1,32}$/;
+function redactSenderTypeToken(raw) {
+  const token = (raw ?? "").trim().toLowerCase();
+  if (!token) return "none";
+  return SENDER_TYPE_TOKEN_RE.test(token) ? token : "invalid";
+}
+__name(redactSenderTypeToken, "redactSenderTypeToken");
+function redactMessageTypeToken(raw) {
+  const token = (raw ?? "").trim().toLowerCase();
+  if (!token) return "none";
+  return MESSAGE_TYPE_TOKEN_RE.test(token) ? token : "invalid";
+}
+__name(redactMessageTypeToken, "redactMessageTypeToken");
+function normalizeTrustedSenderType(raw) {
+  const value = (raw ?? "").trim().toLowerCase();
+  if (value === "user") return "user";
+  if (TRUSTED_APP_SENDER_TYPES.has(value)) return "app";
+  return "other";
+}
+__name(normalizeTrustedSenderType, "normalizeTrustedSenderType");
+function emptyDiagnostic(senderType, senderTypeToken, msgType, chatType, scope, chatMatch, senderMatch, mentionMatch, reason) {
+  return {
+    arrival: true,
+    senderType,
+    senderTypeToken,
+    msgType,
+    chatType: chatType || "unknown",
+    scope,
+    chatMatch,
+    senderMatch,
+    mentionMatch,
+    prFound: false,
+    reason
+  };
+}
+__name(emptyDiagnostic, "emptyDiagnostic");
+function evaluateTrustedNotification(config, event, ownBotOpenId, allowedSenderOpenIds = [], allowChats = []) {
+  const senderTypeRaw = event?.sender?.sender_type ?? "";
+  const senderType = normalizeTrustedSenderType(senderTypeRaw);
+  const senderTypeToken = redactSenderTypeToken(senderTypeRaw);
+  const messageTypeRaw = event?.message?.message_type ?? "";
+  const msgType = redactMessageTypeToken(messageTypeRaw);
+  const chatTypeRaw = event?.message?.chat_type?.trim() ?? "";
+  const chatId = event?.message?.chat_id?.trim() ?? "";
+  const messageId = event?.message?.message_id?.trim() ?? "";
+  const senderOpenId = event?.sender?.sender_id?.open_id?.trim() ?? "";
+  const ownId = ownBotOpenId?.trim() ?? "";
+  const allowedSenders = normalizeAllowedSenders(allowedSenderOpenIds);
+  const resolvedScope = resolveTrustedNotificationScope(config);
+  const scope = !config || resolvedScope === "invalid" ? "unconfigured" : resolvedScope === "anyGroup" ? "any_group" : "chat";
+  const trustedChatIds = resolveTrustedChatIds(config, allowChats);
+  const mentions = event?.message?.mentions ?? [];
+  const mentionMatch = Boolean(ownId) && mentions.some((mention) => mention?.id?.open_id?.trim() === ownId);
+  const chatMatch = resolvedScope === "anyGroup" ? true : Boolean(chatId) && trustedChatIds.includes(chatId);
+  const senderMatch = isAllowedSender(allowedSenders, senderOpenId);
+  const diagnostic = /* @__PURE__ */ __name((reason) => emptyDiagnostic(
+    senderType,
+    senderTypeToken,
+    msgType,
+    chatTypeRaw,
+    scope,
+    chatMatch,
+    senderMatch,
+    mentionMatch,
+    reason
+  ), "diagnostic");
+  if (senderType === "user") {
+    return { kind: "not-applicable", diagnostic: diagnostic("not_applicable") };
+  }
+  if (senderType !== "app") {
+    return {
+      kind: "rejected",
+      reason: "unsupported_sender_type",
+      diagnostic: diagnostic("unsupported_sender_type")
+    };
+  }
+  if (!config?.enabled) {
+    return { kind: "rejected", reason: "trusted_disabled", diagnostic: diagnostic("trusted_disabled") };
+  }
+  if (resolvedScope === "invalid") {
+    return { kind: "rejected", reason: "scope_invalid", diagnostic: diagnostic("scope_invalid") };
+  }
+  if (allowedSenders.length === 0) {
+    return { kind: "rejected", reason: "not_configured", diagnostic: diagnostic("not_configured") };
+  }
+  if (resolvedScope === "chat" && trustedChatIds.length === 0) {
+    return { kind: "rejected", reason: "chat_unset", diagnostic: diagnostic("chat_unset") };
+  }
+  if (!ownId) {
+    return {
+      kind: "rejected",
+      reason: "bot_identity_unavailable",
+      diagnostic: diagnostic("bot_identity_unavailable")
+    };
+  }
+  if (!messageId || !chatId || !chatTypeRaw) {
+    return { kind: "rejected", reason: "malformed_event", diagnostic: diagnostic("malformed_event") };
+  }
+  if (chatTypeRaw !== "group" && chatTypeRaw !== "topic" && chatTypeRaw !== "topic_group") {
+    return { kind: "rejected", reason: "untrusted_chat", diagnostic: diagnostic("untrusted_chat") };
+  }
+  if (resolvedScope === "chat" && !chatMatch) {
+    return { kind: "rejected", reason: "chat_mismatch", diagnostic: diagnostic("chat_mismatch") };
+  }
+  if (!senderOpenId) {
+    return {
+      kind: "rejected",
+      reason: "sender_identity_missing",
+      diagnostic: diagnostic("sender_identity_missing")
+    };
+  }
+  if (senderOpenId === ownId) {
+    return { kind: "rejected", reason: "self_message", diagnostic: diagnostic("self_message") };
+  }
+  if (!senderMatch) {
+    return {
+      kind: "rejected",
+      reason: "untrusted_sender_bot",
+      diagnostic: diagnostic("untrusted_sender_bot")
+    };
+  }
+  const eventTenant = event?.tenant_key?.trim() ?? "";
+  const senderTenant = event?.sender?.tenant_key?.trim() ?? "";
+  if (eventTenant && senderTenant && eventTenant !== senderTenant) {
+    return { kind: "rejected", reason: "tenant_mismatch", diagnostic: diagnostic("tenant_mismatch") };
+  }
+  if (!mentionMatch) {
+    return { kind: "rejected", reason: "mention_missing", diagnostic: diagnostic("mention_missing") };
+  }
+  const pr = extractExplicitPrUrl(
+    event?.message?.message_type ?? "text",
+    event?.message?.content ?? ""
+  );
+  if (!pr.prUrl) {
+    const reason = pr.reason ?? "pr_missing";
+    return { kind: "rejected", reason, diagnostic: diagnostic(reason) };
+  }
+  const rootMessageId = event?.message?.root_id?.trim() ?? "";
+  const rawThreadId = event?.message?.thread_id?.trim() || (chatTypeRaw === "topic" || chatTypeRaw === "topic_group" ? rootMessageId || messageId : "");
+  const threadId = rawThreadId || void 0;
+  const chatType = threadId ? "topic" : "group";
+  return {
+    kind: "accepted",
+    diagnostic: { ...diagnostic("accepted"), prFound: true },
+    request: {
+      messageId,
+      chatId,
+      chatType,
+      ...threadId ? { threadId } : {},
+      senderBotOpenId: senderOpenId,
+      scope: resolvedScope,
+      ...eventTenant || senderTenant ? { tenantKey: eventTenant || senderTenant } : {},
+      prUrl: pr.prUrl
+    }
+  };
+}
+__name(evaluateTrustedNotification, "evaluateTrustedNotification");
+async function evaluateTrustedNotificationWithCardContent(config, event, ownBotOpenId, allowedSenderOpenIds = [], allowChats = [], deps = {}) {
+  const decision = evaluateTrustedNotification(
+    config,
+    event,
+    ownBotOpenId,
+    allowedSenderOpenIds,
+    allowChats
+  );
+  if (decision.kind !== "rejected" || decision.reason !== "pr_missing") return decision;
+  if ((event?.message?.message_type ?? "").trim() !== "interactive") return decision;
+  const chatId = event?.message?.chat_id?.trim() ?? "";
+  const messageId = event?.message?.message_id?.trim() ?? "";
+  if (!chatId || !messageId || !deps.fetchCardContent) return decision;
+  let content;
+  try {
+    content = await deps.fetchCardContent(chatId, messageId);
+  } catch {
+    return decision;
+  }
+  if (!content || !content.trim()) return decision;
+  if (content === event?.message?.content) return decision;
+  return evaluateTrustedNotification(
+    config,
+    { ...event, message: { ...event?.message, content } },
+    ownBotOpenId,
+    allowedSenderOpenIds,
+    allowChats
+  );
+}
+__name(evaluateTrustedNotificationWithCardContent, "evaluateTrustedNotificationWithCardContent");
+function formatTrustedDiagnostic(diagnostic) {
+  return [
+    `arrival=${diagnostic.arrival ? "yes" : "no"}`,
+    `senderType=${diagnostic.senderType}`,
+    `senderTypeToken=${diagnostic.senderTypeToken}`,
+    `msgType=${diagnostic.msgType}`,
+    `chatType=${diagnostic.chatType}`,
+    `scope=${diagnostic.scope}`,
+    `chatMatch=${diagnostic.chatMatch ? "yes" : "no"}`,
+    `senderMatch=${diagnostic.senderMatch ? "yes" : "no"}`,
+    `mentionMatch=${diagnostic.mentionMatch ? "yes" : "no"}`,
+    `prFound=${diagnostic.prFound ? "yes" : "no"}`,
+    `reason=${diagnostic.reason}`
+  ].join(" ");
+}
+__name(formatTrustedDiagnostic, "formatTrustedDiagnostic");
+var VerifiedTrustedSenderRegistry = class {
+  static {
+    __name(this, "VerifiedTrustedSenderRegistry");
+  }
+  records = /* @__PURE__ */ new Map();
+  ttlMs;
+  maxEntries;
+  constructor(ttlMs = 24 * 60 * 60 * 1e3, maxEntries = 100) {
+    this.ttlMs = ttlMs;
+    this.maxEntries = maxEntries;
+  }
+  /**
+   * Records a sender only when the accepted request proves the same bot, the
+   * exact chat and a tenant, and the request stayed in `chat` scope. Anything
+   * else is ignored; callers cannot promote an unverified sender.
+   */
+  record(botId, request, now = Date.now()) {
+    const normalizedBotId = botId?.trim() ?? "";
+    const chatId = request.chatId?.trim() ?? "";
+    const openId = request.senderBotOpenId?.trim() ?? "";
+    const tenantKey = request.tenantKey?.trim() ?? "";
+    const scope = request.scope ?? "chat";
+    if (!normalizedBotId || !chatId || !openId || !tenantKey || scope !== "chat") return false;
+    if (!/^ou_[A-Za-z0-9_-]{1,128}$/.test(openId)) return false;
+    this.prune(now);
+    this.records.set(`${normalizedBotId}\0${chatId}`, {
+      chatId,
+      openId,
+      verifiedAt: now
+    });
+    while (this.records.size > this.maxEntries) {
+      const oldest = this.records.keys().next().value;
+      if (oldest === void 0) break;
+      this.records.delete(oldest);
+    }
+    return true;
+  }
+  /** Lists unexpired suggestions for exactly this bot. */
+  list(botId, now = Date.now()) {
+    const prefix = `${botId?.trim() ?? ""}\0`;
+    if (!botId?.trim()) return [];
+    this.prune(now);
+    const out = [];
+    for (const [key, record] of this.records) {
+      if (!key.startsWith(prefix)) continue;
+      out.push({ chatId: record.chatId, openId: record.openId, verifiedAt: record.verifiedAt });
+    }
+    return out;
+  }
+  clear(botId) {
+    if (!botId) {
+      this.records.clear();
+      return;
+    }
+    const prefix = `${botId.trim()}\0`;
+    for (const key of this.records.keys()) {
+      if (key.startsWith(prefix)) this.records.delete(key);
+    }
+  }
+  prune(now) {
+    for (const [key, record] of this.records) {
+      if (now - record.verifiedAt >= this.ttlMs) this.records.delete(key);
+    }
+  }
+};
+var TrustedNotificationGate = class _TrustedNotificationGate {
+  static {
+    __name(this, "TrustedNotificationGate");
+  }
+  seenMessages;
+  recentReviews = /* @__PURE__ */ new Map();
+  /** Per-PR heads seen so far, to tell a first review from a re-review. */
+  reviewedHeads = /* @__PURE__ */ new Map();
+  /** Per-PR window for the "cannot confirm the commit" reply, to avoid spam. */
+  skipNotices = /* @__PURE__ */ new Map();
+  prCooldownMs;
+  maxEntries;
+  maxHeadsPerPr = 20;
+  constructor(prCooldownMs = 10 * 60 * 1e3, maxEntries = 200) {
+    this.prCooldownMs = prCooldownMs;
+    this.maxEntries = maxEntries;
+    this.seenMessages = new MessageDeduper(prCooldownMs, maxEntries);
+  }
+  /** True when this message id is new; records it for the cooldown window. */
+  admitMessage(messageId, now = Date.now()) {
+    return this.seenMessages.markIfNew(messageId, now);
+  }
+  static prKey(chatId, senderBotOpenId, prUrl) {
+    return `${chatId}\0${senderBotOpenId}\0${prUrl}`;
+  }
+  pruneReviews(now) {
+    for (const [existingKey, timestamp] of this.recentReviews) {
+      if (now - timestamp >= this.prCooldownMs) this.recentReviews.delete(existingKey);
+    }
+  }
+  /**
+   * Admits a review of one specific commit. The key includes the head SHA, so a
+   * second notification for a pushed commit is admitted even inside the
+   * cooldown, while a repeat of the same commit is suppressed.
+   */
+  admitReview(chatId, senderBotOpenId, prUrl, headSha, now = Date.now()) {
+    const prKey = _TrustedNotificationGate.prKey(chatId, senderBotOpenId, prUrl);
+    const head = headSha.trim();
+    const priorHeads = (this.reviewedHeads.get(prKey) ?? []).filter((known) => known !== head);
+    const isRevision = priorHeads.length > 0;
+    if (!head) return { admitted: false, priorHeads, isRevision };
+    const key = `${prKey}\0${head}`;
+    this.pruneReviews(now);
+    const last = this.recentReviews.get(key);
+    if (last !== void 0 && now - last < this.prCooldownMs) {
+      return { admitted: false, priorHeads, isRevision };
+    }
+    this.recentReviews.set(key, now);
+    if (this.recentReviews.size > this.maxEntries) {
+      const oldest = this.recentReviews.keys().next().value;
+      if (oldest !== void 0) this.recentReviews.delete(oldest);
+    }
+    const previous = this.reviewedHeads.get(prKey) ?? [];
+    const next = previous.includes(head) ? previous : [...previous, head].slice(-this.maxHeadsPerPr);
+    this.reviewedHeads.delete(prKey);
+    this.reviewedHeads.set(prKey, next);
+    while (this.reviewedHeads.size > this.maxEntries) {
+      const oldest = this.reviewedHeads.keys().next().value;
+      if (oldest === void 0) break;
+      this.reviewedHeads.delete(oldest);
+    }
+    return { admitted: true, priorHeads, isRevision };
+  }
+  /**
+   * True at most once per PR per window. Used when the head cannot be verified:
+   * the review is skipped, and the group gets one explanation instead of one
+   * per repeated notification.
+   */
+  admitSkipNotice(chatId, senderBotOpenId, prUrl, now = Date.now()) {
+    const key = _TrustedNotificationGate.prKey(chatId, senderBotOpenId, prUrl);
+    for (const [existingKey, timestamp] of this.skipNotices) {
+      if (now - timestamp >= this.prCooldownMs) this.skipNotices.delete(existingKey);
+    }
+    const last = this.skipNotices.get(key);
+    if (last !== void 0 && now - last < this.prCooldownMs) return false;
+    this.skipNotices.set(key, now);
+    while (this.skipNotices.size > this.maxEntries) {
+      const oldest = this.skipNotices.keys().next().value;
+      if (oldest === void 0) break;
+      this.skipNotices.delete(oldest);
+    }
+    return true;
+  }
+};
+
+// src/worker/plugins/builtins/trustedSourceNotification.ts
+var gates = /* @__PURE__ */ new Map();
+var verifiedSenders = new VerifiedTrustedSenderRegistry();
+function gateForBot(botId) {
+  let gate = gates.get(botId);
+  if (!gate) {
+    gate = new TrustedNotificationGate();
+    gates.set(botId, gate);
+  }
+  return gate;
+}
+__name(gateForBot, "gateForBot");
+function readStringList(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const normalized = item.trim();
+    if (normalized && !out.includes(normalized)) out.push(normalized);
+  }
+  return out;
+}
+__name(readStringList, "readStringList");
+function readScope(value) {
+  if (value === "chat" || value === "anyGroup") return value;
+  return "invalid";
+}
+__name(readScope, "readScope");
+function listTrustedSourceVerifiedSenders(botId) {
+  return verifiedSenders.list(botId);
+}
+__name(listTrustedSourceVerifiedSenders, "listTrustedSourceVerifiedSenders");
+function clearTrustedSourceVerifiedSenders(botId) {
+  verifiedSenders.clear(botId);
+  if (botId) gates.delete(botId);
+  else gates.clear();
+}
+__name(clearTrustedSourceVerifiedSenders, "clearTrustedSourceVerifiedSenders");
+var DOC3 = `### \u53EF\u4FE1\u6765\u6E90\u901A\u77E5
+
+\u63A5\u6536\u53E6\u4E00\u4E2A\u98DE\u4E66\u673A\u5668\u4EBA\u53D1\u9001\u7684 PR \u901A\u77E5\uFF0C\u5E76\u5728\u666E\u901A\u7528\u6237\u6D88\u606F\u89E3\u6790\u524D\u5B8C\u6210\u72EC\u7ACB\u6821\u9A8C\u3002
+
+- **\u53EF\u4FE1\u53D1\u9001\u8005 Open ID**\uFF1A\u53EA\u5339\u914D\u4E8B\u4EF6\u7ED3\u6784\u5316\u5B57\u6BB5\u91CC\u7684\u5E94\u7528\u673A\u5668\u4EBA open_id\uFF0C\u4E0D\u8BFB\u53D6\u663E\u793A\u540D\u6216\u6B63\u6587\u4E2D\u7684\u8EAB\u4EFD\u58F0\u660E\u3002
+- **\u6307\u5B9A\u7FA4**\uFF1A\u53EA\u63A5\u53D7\u4E0B\u65B9\u7FA4\u5217\u8868\u4E2D\u7684\u901A\u77E5\uFF1B\u7FA4\u9009\u62E9\u5668\u53EA\u5199\u5165\u672C\u63D2\u4EF6\u914D\u7F6E\uFF0C\u4E0D\u4F1A\u653E\u5BBD Agent \u7684\u5141\u8BB8\u7FA4\u3002
+- **\u4EFB\u610F\u7FA4**\uFF1A\u5FC5\u987B\u663E\u5F0F\u9009\u62E9\uFF1B\u4E0D\u4F1A\u4ECE\u7A7A\u7FA4\u5217\u8868\u81EA\u52A8\u63A8\u65AD\u3002
+- \u5FC5\u987B\u7ED3\u6784\u5316 @ \u5F53\u524D\u673A\u5668\u4EBA\u3001\u79DF\u6237\u4E00\u81F4\uFF0C\u5E76\u4E14\u53EF\u89C1\u5185\u5BB9\u4E2D\u6070\u597D\u5305\u542B\u4E00\u4E2A GitHub PR URL\u3002
+- \u9ED8\u8BA4\u5173\u95ED\uFF1B\u5F53\u524D\u53EA\u8BB0\u5F55\u8131\u654F\u8BCA\u65AD\u548C\u5DF2\u6838\u5B9E\u53D1\u9001\u8005\uFF0C\u4E0D\u542F\u52A8 Agent\uFF0C\u4E5F\u4E0D\u6267\u884C GitHub \u5199\u64CD\u4F5C\u3002
+
+\u666E\u901A\u7528\u6237\u6D88\u606F\u7EE7\u7EED\u8D70\u539F\u6709 Agent \u89C4\u5219\uFF0C\u672C\u63D2\u4EF6\u914D\u7F6E\u4E0E Agent \u7684\u5141\u8BB8/\u62D2\u7EDD\u540D\u5355\u5B8C\u5168\u72EC\u7ACB\u3002`;
+var DOC_EN3 = `### Trusted Source Notifications
+
+Accept PR notifications posted by another Feishu bot and authenticate them before the normal user-message parser.
+
+- **Trusted sender Open IDs** match only the structured application sender open_id from the event.
+- **Selected groups** are stored only in this plugin and never widen the Agent allow-list.
+- **Any group** must be selected explicitly; an empty group list never enables it.
+- The event must structurally mention this bot, stay in the same tenant, and expose exactly one GitHub PR URL.
+- Disabled by default. Accepted events currently produce redacted diagnostics only; they do not start an Agent or perform GitHub writes.
+
+Normal user messages keep using the existing Agent rules. Plugin authorization is fully separate from Agent allow/deny lists.`;
+var trustedSourceNotificationPlugin = {
+  meta: {
+    id: TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID,
+    name: "\u53EF\u4FE1\u6765\u6E90\u901A\u77E5",
+    nameEn: "Trusted Source Notifications",
+    version: "1.0.0",
+    author: "Feishu Agent Bridge",
+    description: "\u72EC\u7ACB\u6821\u9A8C\u53EF\u4FE1\u673A\u5668\u4EBA\u53D1\u9001\u7684 PR \u901A\u77E5\uFF0C\u5E76\u63D0\u4F9B\u6309 Bot \u9694\u79BB\u7684\u7FA4\u9009\u62E9\u914D\u7F6E\u3002",
+    descriptionEn: "Authenticate trusted bot PR notifications with per-bot sender and group configuration.",
+    category: "event",
+    builtin: true,
+    defaultEnabled: false,
+    hooks: ["beforeMessageParse"],
+    docs: DOC3,
+    docsEn: DOC_EN3,
+    configSchema: [
+      {
+        key: "securityNotice",
+        label: "\u63D2\u4EF6\u6388\u6743\u4E0E Agent \u89C4\u5219\u76F8\u4E92\u72EC\u7ACB",
+        labelEn: "Plugin authorization is separate from Agent rules",
+        type: "notice",
+        description: "\u8FD9\u91CC\u7684\u53D1\u9001\u8005\u548C\u7FA4\u53EA\u7528\u4E8E\u53EF\u4FE1\u901A\u77E5\uFF0C\u4E0D\u4F1A\u52A0\u5165 Agent \u7684\u5141\u8BB8\u7528\u6237\u6216\u5141\u8BB8\u7FA4\u3002",
+        descriptionEn: "Senders and groups configured here are used only for trusted notifications and are never added to Agent allow-lists."
+      },
+      {
+        key: "senderOpenIds",
+        label: "\u53EF\u4FE1\u53D1\u9001\u8005 Open ID",
+        labelEn: "Trusted sender Open IDs",
+        type: "tags",
+        defaultValue: [],
+        placeholder: "ou_xxx, ou_yyy",
+        description: "\u7CBE\u786E\u5339\u914D\u5E94\u7528\u673A\u5668\u4EBA sender open_id\uFF1B\u591A\u4E2A\u503C\u7528\u9017\u53F7\u6216\u6362\u884C\u5206\u9694\u3002",
+        descriptionEn: "Exact application sender open_id values; separate multiple entries with commas or new lines."
+      },
+      {
+        key: "scope",
+        label: "\u901A\u77E5\u7FA4\u8303\u56F4",
+        labelEn: "Notification group scope",
+        type: "radio",
+        defaultValue: "chat",
+        options: [
+          { value: "chat", label: "\u6307\u5B9A\u7FA4", labelEn: "Selected groups" },
+          { value: "anyGroup", label: "\u4EFB\u610F\u7FA4", labelEn: "Any group" }
+        ],
+        description: "\u4EFB\u610F\u7FA4\u5FC5\u987B\u663E\u5F0F\u9009\u62E9\uFF1B\u7A7A\u7FA4\u5217\u8868\u4E0D\u4F1A\u81EA\u52A8\u653E\u5BBD\u8303\u56F4\u3002",
+        descriptionEn: "Any group must be selected explicitly; an empty list never broadens the scope."
+      },
+      {
+        key: "chatIds",
+        label: "\u53EF\u4FE1\u901A\u77E5\u7FA4",
+        labelEn: "Trusted notification groups",
+        type: "chat-picker",
+        defaultValue: [],
+        placeholder: "oc_xxx",
+        description: "\u6307\u5B9A\u7FA4\u6A21\u5F0F\u4E0B\u751F\u6548\u3002\u53EF\u624B\u52A8\u8F93\u5165 chat_id\uFF0C\u6216\u4ECE\u5F53\u524D Bot \u5DF2\u52A0\u5165\u7684\u7FA4\u4E2D\u9009\u62E9\u3002",
+        descriptionEn: "Used in selected-groups mode. Enter chat_id values or choose from groups joined by this Bot.",
+        visibleWhen: { key: "scope", equals: "chat" }
+      }
+    ]
+  },
+  async beforeMessageParse(ctx) {
+    const raw = ctx.rawEvent;
+    const scope = readScope(ctx.config.scope);
+    const config = {
+      enabled: true,
+      scope,
+      chatId: ""
+    };
+    const decision = await evaluateTrustedNotificationWithCardContent(
+      config,
+      raw,
+      ctx.bot.botOpenId,
+      readStringList(ctx.config.senderOpenIds),
+      readStringList(ctx.config.chatIds),
+      { fetchCardContent: ctx.fetchCardContent }
+    );
+    if (decision.kind === "not-applicable") return { action: "pass" };
+    ctx.log("info", formatTrustedDiagnostic(decision.diagnostic));
+    if (decision.kind === "rejected") return { action: "handled" };
+    if (!gateForBot(ctx.bot.id).admitMessage(decision.request.messageId)) {
+      ctx.log("info", `${formatTrustedDiagnostic(decision.diagnostic)} gate=duplicate_message`);
+      return { action: "handled" };
+    }
+    verifiedSenders.record(ctx.bot.id, decision.request);
+    ctx.log("info", "verified dispatch=disabled reason=feature_not_enabled github=none");
+    return { action: "handled" };
+  }
+};
+
 // src/worker/plugins/index.ts
 function createPluginManager(logs) {
   const manager = new PluginManager(logs);
   manager.register(slashCustomPlugin);
   manager.register(approvalCardPrivacyPlugin);
   manager.register(groupReplyPositionPlugin);
+  manager.register(trustedSourceNotificationPlugin);
   return manager;
 }
 __name(createPluginManager, "createPluginManager");
@@ -140938,7 +141086,11 @@ var BotStore = class {
     if (typeof cfg.id !== "string" || cfg.id.length === 0) return null;
     const storedTimeout = Number(cfg.timeoutSec);
     const timeoutSec = storedTimeout === 120 || !Number.isFinite(storedTimeout) ? DEFAULT_TASK_TIMEOUT_SEC : Math.min(MAX_TASK_TIMEOUT_SEC, Math.max(MIN_TASK_TIMEOUT_SEC, Math.round(storedTimeout)));
-    const migrated = migrateTrustedNotificationSettings(cfg.triggers, cfg.trustedNotifications);
+    const migrated = migrateTrustedNotificationToPlugin(
+      cfg.triggers,
+      cfg.trustedNotifications,
+      cfg.plugins
+    );
     return {
       ...cfg,
       model: cfg.model ?? "",
@@ -140953,7 +141105,8 @@ var BotStore = class {
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
       timeoutSec,
       triggers: migrated.triggers,
-      trustedNotifications: migrated.trustedNotifications
+      plugins: migrated.plugins,
+      trustedNotifications: void 0
     };
   }
   async load() {
@@ -141193,7 +141346,11 @@ var BotStore = class {
   async create(input) {
     const now = Date.now();
     const id = randomUUID6();
-    const migrated = migrateTrustedNotificationSettings(input.triggers, input.trustedNotifications);
+    const migrated = migrateTrustedNotificationToPlugin(
+      input.triggers,
+      input.trustedNotifications,
+      input.plugins
+    );
     const config = {
       id,
       name: input.name,
@@ -141217,8 +141374,7 @@ var BotStore = class {
       autoFetchThreadContext: input.autoFetchThreadContext ?? true,
       chatContextMessageLimit: input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
-      ...input.plugins ? { plugins: input.plugins } : {},
-      trustedNotifications: migrated.trustedNotifications,
+      ...migrated.plugins ? { plugins: migrated.plugins } : {},
       replyStyle: input.replyStyle ?? "stream",
       safetyMode: input.safetyMode ?? "confirm",
       timeoutSec: input.timeoutSec ?? DEFAULT_TASK_TIMEOUT_SEC,
@@ -141245,8 +141401,9 @@ var BotStore = class {
       throw Object.assign(new Error(`Bot not found: ${input.id}`), { code: "invalid_params" });
     }
     const nextTriggers = input.triggers ? { ...existing.triggers, ...input.triggers } : existing.triggers;
-    const nextTrusted = input.trustedNotifications !== void 0 ? input.trustedNotifications : existing.trustedNotifications;
-    const migrated = migrateTrustedNotificationSettings(nextTriggers, nextTrusted);
+    const nextTrusted = input.trustedNotifications;
+    const nextPlugins = input.plugins !== void 0 ? input.plugins : existing.plugins;
+    const migrated = migrateTrustedNotificationToPlugin(nextTriggers, nextTrusted, nextPlugins);
     const updated = {
       ...existing,
       name: input.name ?? existing.name,
@@ -141270,8 +141427,8 @@ var BotStore = class {
       autoFetchThreadContext: input.autoFetchThreadContext !== void 0 ? input.autoFetchThreadContext : existing.autoFetchThreadContext ?? true,
       chatContextMessageLimit: input.chatContextMessageLimit ?? existing.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply !== void 0 ? input.autoArtifactOnLongReply : existing.autoArtifactOnLongReply ?? true,
-      plugins: input.plugins !== void 0 ? input.plugins : existing.plugins,
-      trustedNotifications: migrated.trustedNotifications,
+      plugins: migrated.plugins,
+      trustedNotifications: void 0,
       replyStyle: input.replyStyle ?? existing.replyStyle,
       safetyMode: input.safetyMode ?? existing.safetyMode,
       timeoutSec: input.timeoutSec ?? existing.timeoutSec,
@@ -141457,7 +141614,7 @@ async function activate(orca) {
       tooltip: `Feishu Agent Bridge \u2014 ${online} connected, ${all.length} total`
     });
   }, "syncStatusBar");
-  const botManager = new FeishuBotManager(orca, botStore, logs, {
+  const botManager = new FeishuBotManager(orca, botStore, logs, pluginManager, {
     onMessage: /* @__PURE__ */ __name((bot, client, msg) => pipeline.handleIncomingMessage(bot, client, msg), "onMessage"),
     onCardAction: /* @__PURE__ */ __name((bot, client, payload) => pipeline.handleCardAction(bot, client, payload), "onCardAction"),
     onRuntimeChange: /* @__PURE__ */ __name((botId, runtime) => {
@@ -141551,7 +141708,7 @@ async function activate(orca) {
       botManager.stopBot(updated.id);
     }
     if (before && (before.appId !== updated.appId || before.domain !== updated.domain)) {
-      botManager.clearVerifiedSenders(updated.id);
+      clearTrustedSourceVerifiedSenders(updated.id);
     }
     if (before && (before.environment !== updated.environment || before.workspaceId !== updated.workspaceId || before.agentId !== updated.agentId)) {
       await sessionStore.clearAllOrcaBindingsForBot(updated.id);
@@ -141577,7 +141734,7 @@ async function activate(orca) {
     const { id } = validateIdInput(raw);
     const existing = botStore.getConfig(id);
     botManager.stopBot(id);
-    botManager.clearVerifiedSenders(id);
+    clearTrustedSourceVerifiedSenders(id);
     await sessionStore.clear(id);
     pipeline.clearHistory(id);
     await botStore.delete(id);
@@ -141655,11 +141812,11 @@ async function activate(orca) {
     if (!cfg) {
       throw Object.assign(new Error(`Bot not found: ${input.botId}`), { code: "invalid_params" });
     }
-    const verifiedSenders = botManager.listVerifiedSenders(input.botId);
+    const verifiedSenders2 = listTrustedSourceVerifiedSenders(input.botId);
     const secrets = await botStore.getSecrets(input.botId);
     if (!secrets?.appSecret) {
       logs.warn("chats", "Group list unavailable: identity_unavailable", input.botId);
-      return jsonClean2({ status: "identity_unavailable", verifiedSenders });
+      return jsonClean2({ status: "identity_unavailable", verifiedSenders: verifiedSenders2 });
     }
     logs.registerSecret(secrets.appSecret);
     try {
@@ -141687,14 +141844,14 @@ async function activate(orca) {
           input.botId
         );
       }
-      return jsonClean2({ ...result, verifiedSenders });
+      return jsonClean2({ ...result, verifiedSenders: verifiedSenders2 });
     } catch (err) {
       logs.warn(
         "chats",
         `Group list failed: ${err instanceof Error ? err.name : "unknown_error"}`,
         input.botId
       );
-      return jsonClean2({ status: "error", verifiedSenders });
+      return jsonClean2({ status: "error", verifiedSenders: verifiedSenders2 });
     }
   });
   orca.panels.handle("bots.startQrAuth", async (raw) => {

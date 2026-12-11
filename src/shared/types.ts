@@ -126,7 +126,7 @@ export interface BotConfig {
   autoArtifactOnLongReply: boolean
   /** Per-bot plugin enablement and configuration, keyed by plugin id. */
   plugins?: Record<string, BotPluginSetting>
-  /** Narrow opt-in for a pinned trusted-notification bot. Disabled when absent. */
+  /** @deprecated Legacy input only; migrated into the trusted-source-notification plugin. */
   trustedNotifications?: TrustedNotificationConfig
   replyStyle: ReplyStyle
   safetyMode: SafetyMode
@@ -491,6 +491,7 @@ export type BridgePluginCategory =
   | 'presentation'
 
 export type BridgePluginHookName =
+  | 'beforeMessageParse'
   | 'onMessage'
   | 'onCommand'
   | 'beforePrompt'
@@ -518,6 +519,7 @@ export interface BridgePluginConfigField {
     | 'kv'
     | 'notice'
     | 'divider'
+    | 'chat-picker'
   description?: string
   descriptionEn?: string
   placeholder?: string
@@ -525,6 +527,8 @@ export interface BridgePluginConfigField {
   min?: number
   max?: number
   options?: Array<{ value: string; label: string; labelEn?: string }>
+  /** Show this field only when another field has the exact configured value. */
+  visibleWhen?: { key: string; equals: boolean | string | number }
 }
 
 export interface BridgePluginLocalePack {

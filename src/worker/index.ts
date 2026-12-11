@@ -22,7 +22,11 @@ import { listBotChats, type ChatListClient } from './feishu/chatDirectory'
 import { QrOnboardingManager } from './feishu/qrOnboarding'
 import { resolveLarkDomain, testFeishuConnection } from './feishu/testConnection'
 import { MessagePipeline } from './pipeline'
-import { createPluginManager } from './plugins'
+import {
+  clearTrustedSourceVerifiedSenders,
+  createPluginManager,
+  listTrustedSourceVerifiedSenders
+} from './plugins'
 import { SessionStore } from './session/sessionStore'
 import { BotStore } from './store/botStore'
 import {
@@ -95,7 +99,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     })
   }
 
-  const botManager = new FeishuBotManager(orca, botStore, logs, {
+  const botManager = new FeishuBotManager(orca, botStore, logs, pluginManager, {
     onMessage: (bot, client, msg) => pipeline.handleIncomingMessage(bot, client, msg),
     onCardAction: (bot, client, payload) => pipeline.handleCardAction(bot, client, payload),
     onRuntimeChange: (botId, runtime) => {
@@ -213,7 +217,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     ) {
       // Verified sender hints belong to one bot identity; never carry them to
       // a different app/tenant.
-      botManager.clearVerifiedSenders(updated.id)
+      clearTrustedSourceVerifiedSenders(updated.id)
     }
     if (
       before &&
@@ -248,7 +252,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const { id } = validateIdInput(raw)
     const existing = botStore.getConfig(id)
     botManager.stopBot(id)
-    botManager.clearVerifiedSenders(id)
+    clearTrustedSourceVerifiedSenders(id)
     await sessionStore.clear(id)
     pipeline.clearHistory(id)
     await botStore.delete(id)
@@ -330,7 +334,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (!cfg) {
       throw Object.assign(new Error(`Bot not found: ${input.botId}`), { code: 'invalid_params' })
     }
-    const verifiedSenders = botManager.listVerifiedSenders(input.botId)
+    const verifiedSenders = listTrustedSourceVerifiedSenders(input.botId)
     const secrets = await botStore.getSecrets(input.botId)
     if (!secrets?.appSecret) {
       logs.warn('chats', 'Group list unavailable: identity_unavailable', input.botId)

@@ -1,9 +1,12 @@
 import {
   DEFAULT_TRIGGER_RULES,
   DEFAULT_TRUSTED_NOTIFICATION_CONFIG,
+  type BotPluginSetting,
   type BotTriggerRules,
   type TrustedNotificationConfig
 } from './types'
+
+export const TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID = 'trusted-source-notification'
 
 /**
  * There is exactly one allowed-sender list per bot (`triggers.allowUsers`).
@@ -115,6 +118,69 @@ export function migrateTrustedNotificationSettings(
       enabled: trusted ? trusted.enabled === true : DEFAULT_TRUSTED_NOTIFICATION_CONFIG.enabled,
       scope: trusted?.scope === 'anyGroup' ? 'anyGroup' : 'chat',
       chatId: typeof trusted?.chatId === 'string' ? trusted.chatId.trim() : ''
+    }
+  }
+}
+
+/**
+ * Moves the legacy Bot-level trusted-notification settings into the official
+ * plugin without broadening either the plugin scope or the Agent allow-lists.
+ * Existing plugin configuration always wins and is never rewritten.
+ */
+export function migrateTrustedNotificationToPlugin(
+  triggers: Partial<BotTriggerRules> | undefined,
+  trusted: TrustedNotificationConfig | undefined,
+  plugins: Record<string, BotPluginSetting> | undefined
+): { triggers: BotTriggerRules; plugins?: Record<string, BotPluginSetting> } {
+  const normalizedTriggers: BotTriggerRules = {
+    ...DEFAULT_TRIGGER_RULES,
+    ...(triggers ?? {}),
+    allowUsers: normalizeAllowedSenders(triggers?.allowUsers),
+    allowChats: normalizeChatIds(triggers?.allowChats),
+    denyUsers: normalizeAllowedSenders(triggers?.denyUsers),
+    denyChats: normalizeChatIds(triggers?.denyChats),
+    adminUsers: normalizeAllowedSenders(triggers?.adminUsers)
+  }
+
+  if (plugins?.[TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID]) {
+    return { triggers: normalizedTriggers, plugins }
+  }
+
+  const legacySender = trusted?.senderBotOpenId?.trim() ?? ''
+  const legacyChatId = trusted?.chatId?.trim() ?? ''
+  const shouldMigrate = Boolean(
+    trusted && (trusted.enabled || trusted.scope === 'anyGroup' || legacySender || legacyChatId)
+  )
+  if (!shouldMigrate) {
+    return {
+      triggers: normalizedTriggers,
+      ...(plugins ? { plugins } : {})
+    }
+  }
+
+  // Older 0.6-era normalization moved the source bot into allowUsers and
+  // removed senderBotOpenId. When that happened, copying the existing list is
+  // the only fail-closed way to preserve the exact set previously consulted;
+  // the plugin still accepts only structured application senders.
+  const senderOpenIds = legacySender
+    ? [legacySender]
+    : normalizeAllowedSenders(normalizedTriggers.allowUsers)
+  const chatIds = legacyChatId
+    ? [legacyChatId]
+    : normalizeChatIds(normalizedTriggers.allowChats)
+
+  return {
+    triggers: normalizedTriggers,
+    plugins: {
+      ...(plugins ?? {}),
+      [TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID]: {
+        enabled: trusted?.enabled === true,
+        config: {
+          senderOpenIds,
+          scope: trusted?.scope === 'anyGroup' ? 'anyGroup' : 'chat',
+          chatIds
+        }
+      }
     }
   }
 }

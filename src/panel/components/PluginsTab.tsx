@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import type {
   BotPluginSetting,
   BridgePluginCategory,
@@ -14,9 +14,13 @@ import {
 } from '../pluginDocs'
 import { requestWorker } from '../rpc'
 import { CheckboxRow } from './CheckboxRow'
+import { ChatPicker } from './ChatPicker'
+import { Modal } from './Modal'
 
 interface PluginsTabProps {
   plugins: BridgePluginMeta[]
+  botId: string
+  botName: string
   settings: Record<string, BotPluginSetting>
   onChange: (next: Record<string, BotPluginSetting>) => void
   onPluginsChanged: (plugins: BridgePluginMeta[]) => void
@@ -71,6 +75,8 @@ function PluginDocs({ label, text }: { label: string; text: string }) {
 
 export function PluginsTab({
   plugins,
+  botId,
+  botName,
   settings,
   onChange,
   onPluginsChanged,
@@ -83,6 +89,12 @@ export function PluginsTab({
   const isEn = locale === 'en'
   const [busy, setBusy] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<BridgePluginMeta | null>(null)
+  const [chatPickerField, setChatPickerField] = useState<{
+    pluginId: string
+    fieldKey: string
+  } | null>(null)
+
+  useEffect(() => setChatPickerField(null), [botId])
 
   const getEnabled = (p: BridgePluginMeta): boolean => {
     const s = settings[p.id]
@@ -121,6 +133,17 @@ export function PluginsTab({
         }
       }
     })
+  }
+
+  const appendChatId = (p: BridgePluginMeta, field: BridgePluginConfigField, chatId: string) => {
+    const current = getFieldValue(p, field)
+    const values = Array.isArray(current)
+      ? current.map(String)
+      : String(current).split(/[\n,]+/)
+    const normalized = values.map((value) => value.trim()).filter(Boolean)
+    if (!normalized.includes(chatId)) normalized.push(chatId)
+    updateField(p, field.key, normalized)
+    setChatPickerField(null)
   }
 
   const handleReload = async () => {
@@ -231,6 +254,15 @@ export function PluginsTab({
                       fieldPack?.description || (isEn && field.descriptionEn) || field.description
                     const placeholder = fieldPack?.placeholder || field.placeholder
                     const val = getFieldValue(p, field)
+                    if (field.visibleWhen) {
+                      const dependency = p.configSchema.find(
+                        (candidate) => candidate.key === field.visibleWhen?.key
+                      )
+                      const dependencyValue = dependency
+                        ? getFieldValue(p, dependency)
+                        : settings[p.id]?.config?.[field.visibleWhen.key]
+                      if (dependencyValue !== field.visibleWhen.equals) return null
+                    }
 
                     if (field.type === 'divider') {
                       return (
@@ -350,6 +382,42 @@ export function PluginsTab({
                               updateField(p, field.key, arr)
                             }}
                           />
+                          {hint && <span class="fab-hint">{hint}</span>}
+                        </div>
+                      )
+                    }
+
+                    if (field.type === 'chat-picker') {
+                      const ids = Array.isArray(val)
+                        ? val.map(String)
+                        : String(val).split(/[\n,]+/)
+                      return (
+                        <div key={field.key} class="fab-field">
+                          <label class="fab-label">{label}</label>
+                          <textarea
+                            class="fab-textarea"
+                            style="min-height: 72px;"
+                            value={ids.join('\n')}
+                            placeholder={placeholder || 'oc_xxx'}
+                            onInput={(e) => {
+                              const next = e.currentTarget.value
+                                .split(/[\n,]+/)
+                                .map((value) => value.trim())
+                                .filter(Boolean)
+                              updateField(p, field.key, next)
+                            }}
+                          />
+                          <div>
+                            <button
+                              type="button"
+                              class="fab-btn fab-btn-sm"
+                              onClick={() =>
+                                setChatPickerField({ pluginId: p.id, fieldKey: field.key })
+                              }
+                            >
+                              {isEn ? 'Choose joined group' : '选择已加入的群'}
+                            </button>
+                          </div>
                           {hint && <span class="fab-hint">{hint}</span>}
                         </div>
                       )
@@ -524,45 +592,55 @@ export function PluginsTab({
       )}
 
       {removeTarget && (
-        <div
-          class="fab-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setRemoveTarget(null)}
+        <Modal
+          title={isEn ? 'Remove external plugin?' : '卸载外部插件？'}
+          onClose={() => setRemoveTarget(null)}
+          dismissOnBackdrop
+          style={{ maxWidth: 420 }}
         >
-          <div
-            class="fab-modal"
-            style="width: min(420px, calc(100vw - 32px));"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <strong style="font-size: 14.5px;">
-              {isEn ? 'Remove external plugin?' : '卸载外部插件？'}
-            </strong>
-            <div class="fab-hint" style="margin-top: 8px;">
-              {isEn
-                ? `This deletes the installed file for "${removeTarget.name}". Plugin data is kept.`
-                : `将删除已安装的「${removeTarget.name}」插件文件，插件数据保留。`}
-            </div>
-            <div class="fab-row-end" style="margin-top: 16px;">
-              <button type="button" class="fab-btn" onClick={() => setRemoveTarget(null)}>
-                {t.cancel}
-              </button>
-              <button
-                type="button"
-                class="fab-btn fab-btn-danger"
-                disabled={busy}
-                onClick={() => {
-                  const target = removeTarget
-                  setRemoveTarget(null)
-                  void handleRemove(target)
-                }}
-              >
-                {isEn ? 'Remove' : '卸载'}
-              </button>
-            </div>
+          <strong style="font-size: 14.5px;">
+            {isEn ? 'Remove external plugin?' : '卸载外部插件？'}
+          </strong>
+          <div class="fab-hint" style="margin-top: 8px;">
+            {isEn
+              ? `This deletes the installed file for "${removeTarget.name}". Plugin data is kept.`
+              : `将删除已安装的「${removeTarget.name}」插件文件，插件数据保留。`}
           </div>
-        </div>
+          <div class="fab-row-end" style="margin-top: 16px;">
+            <button type="button" class="fab-btn" onClick={() => setRemoveTarget(null)}>
+              {t.cancel}
+            </button>
+            <button
+              type="button"
+              class="fab-btn fab-btn-danger"
+              disabled={busy}
+              onClick={() => {
+                const target = removeTarget
+                setRemoveTarget(null)
+                void handleRemove(target)
+              }}
+            >
+              {isEn ? 'Remove' : '卸载'}
+            </button>
+          </div>
+        </Modal>
       )}
+
+      {chatPickerField && (() => {
+        const plugin = plugins.find((item) => item.id === chatPickerField.pluginId)
+        const field = plugin?.configSchema.find((item) => item.key === chatPickerField.fieldKey)
+        if (!plugin || !field) return null
+        return (
+          <ChatPicker
+            botId={botId}
+            botName={botName}
+            target="pluginChats"
+            t={t}
+            onClose={() => setChatPickerField(null)}
+            onSelect={(chatId) => appendChatId(plugin, field, chatId)}
+          />
+        )
+      })()}
     </>
   )
 }
@@ -621,108 +699,107 @@ export function PluginImportModal({
   }
 
   return (
-    <div class="fab-modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
-      <div
-        class="fab-modal"
-        style="width: min(520px, calc(100vw - 32px)); max-height: 86vh;"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div class="fab-row-between">
-          <strong style="font-size: 14.5px;">
-            {isEn ? 'Import / Install Plugin' : '导入 / 安装外部插件'}
-          </strong>
-          <button type="button" class="fab-btn fab-btn-sm" onClick={onClose}>
-            ✕
-          </button>
-        </div>
+    <Modal
+      title={isEn ? 'Import / Install Plugin' : '导入 / 安装外部插件'}
+      onClose={onClose}
+      dismissOnBackdrop
+      style={{ maxHeight: 'min(86vh, 100%)' }}
+    >
+      <div class="fab-row-between">
+        <strong style="font-size: 14.5px;">
+          {isEn ? 'Import / Install Plugin' : '导入 / 安装外部插件'}
+        </strong>
+        <button type="button" class="fab-btn fab-btn-sm" onClick={onClose}>
+          ✕
+        </button>
+      </div>
 
-        <div class="fab-choice-grid">
-          <button
-            type="button"
-            class={`fab-choice-card ${importMode === 'code' ? 'is-selected' : ''}`}
-            onClick={() => setImportMode('code')}
-          >
-            <span class="fab-choice-title">{isEn ? 'Paste ESM Code' : '粘贴代码安装'}</span>
-            <span class="fab-choice-desc">
-              {isEn
-                ? 'Save directly into ~/.feishu-agent-bridge/plugins/'
-                : '直接写入 ~/.feishu-agent-bridge/plugins/ 并加载'}
-            </span>
-          </button>
-          <button
-            type="button"
-            class={`fab-choice-card ${importMode === 'file' ? 'is-selected' : ''}`}
-            onClick={() => setImportMode('file')}
-          >
-            <span class="fab-choice-title">{isEn ? 'Local File Path' : '本地文件导入'}</span>
-            <span class="fab-choice-desc">
-              {isEn ? 'Import a .mjs / .js plugin file' : '复制本机 .mjs / .js 插件文件并安装'}
-            </span>
-          </button>
-        </div>
+      <div class="fab-choice-grid">
+        <button
+          type="button"
+          class={`fab-choice-card ${importMode === 'code' ? 'is-selected' : ''}`}
+          onClick={() => setImportMode('code')}
+        >
+          <span class="fab-choice-title">{isEn ? 'Paste ESM Code' : '粘贴代码安装'}</span>
+          <span class="fab-choice-desc">
+            {isEn
+              ? 'Save directly into ~/.feishu-agent-bridge/plugins/'
+              : '直接写入 ~/.feishu-agent-bridge/plugins/ 并加载'}
+          </span>
+        </button>
+        <button
+          type="button"
+          class={`fab-choice-card ${importMode === 'file' ? 'is-selected' : ''}`}
+          onClick={() => setImportMode('file')}
+        >
+          <span class="fab-choice-title">{isEn ? 'Local File Path' : '本地文件导入'}</span>
+          <span class="fab-choice-desc">
+            {isEn ? 'Import a .mjs / .js plugin file' : '复制本机 .mjs / .js 插件文件并安装'}
+          </span>
+        </button>
+      </div>
 
-        {importMode === 'file' ? (
+      {importMode === 'file' ? (
+        <div class="fab-field">
+          <label class="fab-label">{isEn ? 'Plugin File Path' : '插件文件路径'}</label>
+          <input
+            class="fab-input"
+            value={importPath}
+            placeholder="/path/to/my-plugin.mjs"
+            onInput={(e) => setImportPath(e.currentTarget.value)}
+          />
+        </div>
+      ) : (
+        <>
           <div class="fab-field">
-            <label class="fab-label">{isEn ? 'Plugin File Path' : '插件文件路径'}</label>
+            <div class="fab-row-between">
+              <label class="fab-label">{isEn ? 'File Name' : '文件名 (.mjs)'}</label>
+              <button
+                type="button"
+                class="fab-btn fab-btn-ghost fab-btn-sm"
+                onClick={() => {
+                  setImportFileName('my-custom-plugin.mjs')
+                  setImportCode(isEn ? PLUGIN_STARTER_TEMPLATE_EN : PLUGIN_STARTER_TEMPLATE)
+                }}
+              >
+                {isEn ? 'Fill Starter Template' : '填入最小示例'}
+              </button>
+            </div>
             <input
               class="fab-input"
-              value={importPath}
-              placeholder="/path/to/my-plugin.mjs"
-              onInput={(e) => setImportPath(e.currentTarget.value)}
+              value={importFileName}
+              onInput={(e) => setImportFileName(e.currentTarget.value)}
             />
           </div>
-        ) : (
-          <>
-            <div class="fab-field">
-              <div class="fab-row-between">
-                <label class="fab-label">{isEn ? 'File Name' : '文件名 (.mjs)'}</label>
-                <button
-                  type="button"
-                  class="fab-btn fab-btn-ghost fab-btn-sm"
-                  onClick={() => {
-                    setImportFileName('my-custom-plugin.mjs')
-                    setImportCode(isEn ? PLUGIN_STARTER_TEMPLATE_EN : PLUGIN_STARTER_TEMPLATE)
-                  }}
-                >
-                  {isEn ? 'Fill Starter Template' : '填入最小示例'}
-                </button>
-              </div>
-              <input
-                class="fab-input"
-                value={importFileName}
-                onInput={(e) => setImportFileName(e.currentTarget.value)}
-              />
-            </div>
-            <div class="fab-field">
-              <label class="fab-label">{isEn ? 'Plugin Code (ESM)' : '插件源码 (ESM)'}</label>
-              <textarea
-                class="fab-textarea"
-                style="min-height: 180px;"
-                value={importCode}
-                placeholder="export default { meta: { id: '...', name: '...', ... }, onCommand(ctx) { ... } }"
-                onInput={(e) => setImportCode(e.currentTarget.value)}
-              />
-            </div>
-          </>
-        )}
+          <div class="fab-field">
+            <label class="fab-label">{isEn ? 'Plugin Code (ESM)' : '插件源码 (ESM)'}</label>
+            <textarea
+              class="fab-textarea"
+              style="min-height: 180px;"
+              value={importCode}
+              placeholder="export default { meta: { id: '...', name: '...', ... }, onCommand(ctx) { ... } }"
+              onInput={(e) => setImportCode(e.currentTarget.value)}
+            />
+          </div>
+        </>
+      )}
 
-        {importError && <div class="fab-alert fab-alert-danger">{importError}</div>}
+      {importError && <div class="fab-alert fab-alert-danger">{importError}</div>}
 
-        <div class="fab-row-end">
-          <button type="button" class="fab-btn" onClick={onClose}>
-            {t.cancel}
-          </button>
-          <button
-            type="button"
-            class="fab-btn fab-btn-primary"
-            disabled={busy || (importMode === 'file' ? !importPath.trim() : !importCode.trim())}
-            onClick={() => void handleImport()}
-          >
-            {isEn ? 'Install' : '安装并启用'}
-          </button>
-        </div>
+      <div class="fab-row-end">
+        <button type="button" class="fab-btn" onClick={onClose}>
+          {t.cancel}
+        </button>
+        <button
+          type="button"
+          class="fab-btn fab-btn-primary"
+          disabled={busy || (importMode === 'file' ? !importPath.trim() : !importCode.trim())}
+          onClick={() => void handleImport()}
+        >
+          {isEn ? 'Install' : '安装并启用'}
+        </button>
       </div>
-    </div>
+    </Modal>
   )
 }
 
@@ -766,74 +843,73 @@ export function PluginDocsModal({
   }
 
   return (
-    <div class="fab-modal-backdrop" role="dialog" aria-modal="true" onClick={onClose}>
-      <div
-        class="fab-modal"
-        style="width: min(600px, calc(100vw - 32px)); max-height: 84vh; overflow: hidden; padding: 18px;"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div class="fab-row-between" style="flex-shrink: 0;">
-          <strong style="font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-            {isEn ? 'Plugin SDK Docs' : '插件开发接口文档'}
-          </strong>
-          <div style="display: flex; gap: 6px; flex-shrink: 0;">
-            <button type="button" class="fab-btn fab-btn-sm" onClick={() => void copyDocs()}>
-              {isEn ? 'Copy MD' : '复制 MD'}
-            </button>
-            <button type="button" class="fab-btn fab-btn-sm" onClick={onClose}>
-              ✕
-            </button>
-          </div>
-        </div>
-        <div style="flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px; border-radius: 10px; border: 1px solid var(--fab-line); background: var(--fab-surface-subtle); font-size: 12.5px; line-height: 1.65;">
-          {docMd.split(/(```[\s\S]*?```)/g).map((part, idx) => {
-            if (part.startsWith('```') && part.endsWith('```')) {
-              const code = part.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '')
-              return (
-                <pre
-                  key={idx}
-                  style="margin: 8px 0; padding: 10px; border-radius: 8px; background: var(--orca-background); border: 1px solid var(--fab-line); font-family: var(--fab-mono); font-size: 11.5px; overflow-x: auto; white-space: pre;"
-                >
-                  {code}
-                </pre>
-              )
-            }
-            return part.split('\n').map((line, li) => {
-              const trimmed = line.trim()
-              if (!trimmed) return <div key={`${idx}-${li}`} style="height: 6px;" />
-              if (trimmed.startsWith('# ')) {
-                return (
-                  <h3 key={`${idx}-${li}`} style="margin: 0 0 8px; font-size: 15px; font-weight: 700;">
-                    {trimmed.slice(2)}
-                  </h3>
-                )
-              }
-              if (trimmed.startsWith('## ')) {
-                return (
-                  <h4 key={`${idx}-${li}`} style="margin: 12px 0 4px; font-size: 13.2px; font-weight: 650;">
-                    {trimmed.slice(3)}
-                  </h4>
-                )
-              }
-              if (trimmed.startsWith('### ')) {
-                return (
-                  <h5 key={`${idx}-${li}`} style="margin: 9px 0 3px; font-size: 12.5px; font-weight: 650;">
-                    {renderInlineMarkdown(trimmed.slice(4))}
-                  </h5>
-                )
-              }
-              return (
-                <div
-                  key={`${idx}-${li}`}
-                  style={`margin: 3px 0; word-break: break-word; ${trimmed.startsWith('- ') ? 'padding-left: 10px;' : ''}`}
-                >
-                  {renderInlineMarkdown(trimmed)}
-                </div>
-              )
-            })
-          })}
+    <Modal
+      title={isEn ? 'Plugin SDK Docs' : '插件开发接口文档'}
+      onClose={onClose}
+      dismissOnBackdrop
+      style={{ maxWidth: 600, maxHeight: 'min(84vh, 100%)', overflow: 'hidden', padding: 18 }}
+    >
+      <div class="fab-row-between" style="flex-shrink: 0;">
+        <strong style="font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
+          {isEn ? 'Plugin SDK Docs' : '插件开发接口文档'}
+        </strong>
+        <div style="display: flex; gap: 6px; flex-shrink: 0;">
+          <button type="button" class="fab-btn fab-btn-sm" onClick={() => void copyDocs()}>
+            {isEn ? 'Copy MD' : '复制 MD'}
+          </button>
+          <button type="button" class="fab-btn fab-btn-sm" onClick={onClose}>
+            ✕
+          </button>
         </div>
       </div>
-    </div>
+      <div style="flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 14px; border-radius: 10px; border: 1px solid var(--fab-line); background: var(--fab-surface-subtle); font-size: 12.5px; line-height: 1.65;">
+        {docMd.split(/(```[\s\S]*?```)/g).map((part, idx) => {
+          if (part.startsWith('```') && part.endsWith('```')) {
+            const code = part.replace(/^```[a-zA-Z]*\n?/, '').replace(/\n?```$/, '')
+            return (
+              <pre
+                key={idx}
+                style="margin: 8px 0; padding: 10px; border-radius: 8px; background: var(--orca-background); border: 1px solid var(--fab-line); font-family: var(--fab-mono); font-size: 11.5px; overflow-x: auto; white-space: pre;"
+              >
+                {code}
+              </pre>
+            )
+          }
+          return part.split('\n').map((line, li) => {
+            const trimmed = line.trim()
+            if (!trimmed) return <div key={`${idx}-${li}`} style="height: 6px;" />
+            if (trimmed.startsWith('# ')) {
+              return (
+                <h3 key={`${idx}-${li}`} style="margin: 0 0 8px; font-size: 15px; font-weight: 700;">
+                  {trimmed.slice(2)}
+                </h3>
+              )
+            }
+            if (trimmed.startsWith('## ')) {
+              return (
+                <h4 key={`${idx}-${li}`} style="margin: 12px 0 4px; font-size: 13.2px; font-weight: 650;">
+                  {trimmed.slice(3)}
+                </h4>
+              )
+            }
+            if (trimmed.startsWith('### ')) {
+              return (
+                <h5 key={`${idx}-${li}`} style="margin: 9px 0 3px; font-size: 12.5px; font-weight: 650;">
+                  {renderInlineMarkdown(trimmed.slice(4))}
+                </h5>
+              )
+            }
+            return (
+              <div
+                key={`${idx}-${li}`}
+                style={`margin: 3px 0; word-break: break-word; ${trimmed.startsWith('- ') ? 'padding-left: 10px;' : ''}`}
+              >
+                {renderInlineMarkdown(trimmed)}
+              </div>
+            )
+          })
+        })}
+      </div>
+    </Modal>
   )
 }

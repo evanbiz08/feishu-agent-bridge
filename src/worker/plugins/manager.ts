@@ -16,6 +16,7 @@ import type { LogStore } from '../store/logStore'
 import {
   parseSlashCommand,
   type BridgePlugin,
+  type BeforeMessageParseContext,
   type PluginBaseContext,
   type PluginExecResult,
   type PluginStorageApi
@@ -72,6 +73,7 @@ export interface ReplyTargetOutcome {
 
 function detectHooks(plugin: BridgePlugin): BridgePluginHookName[] {
   const hooks: BridgePluginHookName[] = []
+  if (typeof plugin.beforeMessageParse === 'function') hooks.push('beforeMessageParse')
   if (typeof plugin.onMessage === 'function') hooks.push('onMessage')
   if (typeof plugin.onCommand === 'function') hooks.push('onCommand')
   if (typeof plugin.beforePrompt === 'function') hooks.push('beforePrompt')
@@ -349,6 +351,38 @@ export class PluginManager {
       exec: execPluginCommand,
       log: this.makeLog(plugin.meta.id, params.bot.id)
     }
+  }
+
+  async runBeforeMessageParseHooks(params: {
+    bot: BotConfig
+    rawEvent: unknown
+    fetchCardContent: BeforeMessageParseContext['fetchCardContent']
+  }): Promise<{ handled: boolean }> {
+    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || 'en'
+    const locale: 'zh' | 'en' = sysLocale.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+
+    for (const plugin of this.plugins) {
+      if (!plugin.beforeMessageParse || !this.isEnabledForBot(params.bot, plugin)) continue
+      const log = this.makeLog(plugin.meta.id, params.bot.id)
+      try {
+        const res = await plugin.beforeMessageParse({
+          locale,
+          bot: params.bot,
+          rawEvent: params.rawEvent,
+          config: this.resolveConfig(params.bot, plugin),
+          storage: createPluginStorage(plugin.meta.id),
+          fetchCardContent: params.fetchCardContent,
+          log
+        })
+        if (res?.action === 'handled') {
+          log('info', 'Handled raw incoming message before host parsing')
+          return { handled: true }
+        }
+      } catch (err) {
+        log('warn', `beforeMessageParse failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    return { handled: false }
   }
 
   async runMessageHooks(

@@ -5,8 +5,8 @@
 ## 1. 现有过滤与本次改动位置
 
 - 原有入口在 `src/worker/feishu/messageParser.ts` 的 `parseFeishuMessageEvent`：`sender.sender_type !== 'user'` 直接丢弃，因此机器人/应用消息（`sender_type` 为 `app` 或 `bot`）在用户路径上永远不触发。
-- 本次新增独立入口 `src/worker/feishu/trustedNotification.ts`，在 `src/worker/feishu/botManager.ts` 的 `im.message.receive_v1` 处理器里先于用户解析器执行。
-- 用户消息返回 `not-applicable`，仍走原解析器与 `evaluateTriggerRules`；白名单、管理员、私聊与 @ 规则完全不变。可信入口不会把来源机器人加入 `allowUsers` / `adminUsers`。
+- 宿主在 `src/worker/feishu/botManager.ts` 收到 `im.message.receive_v1` 后，先调用通用插件 Hook `beforeMessageParse`；官方 `trusted-source-notification` 插件在该 Hook 中复用 `src/worker/feishu/trustedNotification.ts` 的安全校验。
+- 用户消息返回 `pass`，仍走原解析器与 `evaluateTriggerRules`；白名单、管理员、私聊与 @ 规则完全不变。插件自己的发送者与群配置不会写入 `allowUsers` / `allowChats` / `adminUsers`。
 
 ## 2. 事件与身份字段（已核对的公开资料）
 
@@ -37,12 +37,12 @@
 同时满足以下全部条件才视为“已验证通知”（也仅到此为止，见第 4 节）：
 
 1. `sender_type` 归一化后属于精确白名单 `app` / `bot`（用户消息交给原路径，应用发送者永不进入用户解析器、管理员或 GitHub 写入路径；`anonymous` / `unknown` / `system` 等一律拒绝）。
-2. 配置 `trustedNotifications.enabled === true`。
+2. 当前 Bot 已启用官方插件 `bot.plugins['trusted-source-notification'].enabled === true`。
 3. 群范围可解析：缺失按旧的 `chat` 处理，`anyGroup` 必须显式保存；其他值一律拒绝（`scope_invalid`），不猜测、不隐式放宽。
-4. 统一的允许发送者名单 `triggers.allowUsers` 非空；用户与多个受信通知机器人可混填，不再有第二份来源机器人名单。
-5. `chat` 范围需要至少一个群：优先使用旧配置的非空 `chatId`（保持旧范围，不在加载时扩大）；否则使用合并后的 `triggers.allowChats` 列表，事件 `message.chat_id` 必须与其中一项精确相等。两者都为空时报 `chat_unset`，绝不自动变成 `anyGroup`；群不匹配报 `chat_mismatch`。`anyGroup` 不要求群绑定，但事件仍必须是本机器人收到、可见的群消息。
+4. 插件配置 `senderOpenIds` 非空；它只包含可信应用发送者，不与 Agent 的允许用户混用。
+5. `chat` 范围需要至少一个插件 `chatIds`；事件 `message.chat_id` 必须与其中一项精确相等。为空时报 `chat_unset`，绝不自动变成 `anyGroup`；群不匹配报 `chat_mismatch`。`anyGroup` 不要求群绑定，但事件仍必须是本机器人收到、可见的群消息。
 6. 本机器人 `botOpenId` 非空。
-7. `sender.sender_id.open_id` 存在，且精确出现在 `triggers.allowUsers` 中（不按显示名、正文 @ 或 ID 外观猜身份）。
+7. `sender.sender_id.open_id` 存在，且精确出现在插件 `senderOpenIds` 中（不按显示名、正文 @ 或 ID 外观猜身份）。
 8. 发送者不等于本机器人 `botOpenId`（拒绝自身，防回环）。
 9. 若顶层与 `sender.tenant_key` 同时存在，则必须相等。
 10. 群类型属于 `group` / `topic` / `topic_group`。
@@ -55,12 +55,12 @@
 
 ## 4. 执行通道：仅诊断，不派发
 
-通过全部证明的通知**不会**启动 Agent，也**不会**写 GitHub。`src/worker/feishu/botManager.ts` 在接收后只做两件事：
+通过全部证明的通知**不会**启动 Agent，也**不会**写 GitHub。`trusted-source-notification` 插件在接收后只做两件事：
 
 1. 写一条脱敏诊断：`verified dispatch=disabled reason=feature_not_enabled github=none`；
 2. 调用 `VerifiedTrustedSenderRegistry.record()` 记住“同一机器人、同一群、同一租户、同一 app 发送者 open_id”这一事实，供面板复用。
 
-随后立即 `return`。普通用户消息路径（`parseFeishuMessageEvent` → `evaluateTriggerRules` → `handlers.onMessage`）完全不受影响。
+随后返回 `{ action: 'handled' }`。普通用户消息返回 `pass`，继续走 `parseFeishuMessageEvent` → `evaluateTriggerRules` → `handlers.onMessage`，完全不受影响。
 
 本工作树中不存在以下内容：
 
@@ -81,7 +81,7 @@
 
 ## 5. 诊断（最小隐私）
 
-日志 scope 为 `trusted-notify`，拒绝行只含枚举与布尔，以及一个脱敏的发送者类型 token：
+日志 scope 为 `plugins`，并带 `[plugin:trusted-source-notification]` 前缀；拒绝行只含枚举与布尔，以及一个脱敏的发送者类型 token：
 
 ```
 arrival=yes senderType=app senderTypeToken=bot msgType=text chatType=group scope=chat chatMatch=no senderMatch=yes mentionMatch=no prFound=no reason=chat_mismatch
@@ -105,43 +105,42 @@ arrival=yes ... reason=accepted gate=duplicate_message
 - `msgType` 是事件 `message_type` 的枚举化脱敏值：只保留 `[a-z0-9_-]`、最多 32 个字符的小写原值；缺失为 `none`，超长或含其他字符一律为 `invalid`。用于区分“这次到底是文本还是卡片（`interactive`）”，不含正文、消息 ID、群 ID 或其他标识。
 - 不记录正文、消息 ID、群 ID、open_id、tenant_key、PR URL、命令输出、密钥或原始事件。
 - 拒绝原因包括：`trusted_disabled`、`not_configured`、`scope_invalid`、`bot_identity_unavailable`、`unsupported_sender_type`、`malformed_event`、`untrusted_chat`、`chat_unset`（`chat` 范围没有任何群）、`chat_mismatch`（配置了别的群）、`sender_identity_missing`、`self_message`、`untrusted_sender_bot`、`tenant_mismatch`、`mention_missing`、`pr_missing`、`pr_ambiguous`、`non_canonical_pr`；去重时额外标记 `gate=duplicate_message`。
-- 面板在「允许的发送者（Open ID）」附近固定显示一行“仅诊断”说明：通过校验的通知只记录诊断并记住来源发送者，不启动 Agent、不评论、不批准、不合并、不推送；没有独立的「可信来源机器人通知」卡片或专用勾选框。
+- 面板在「插件」页提供独立的「可信来源通知」卡片、启用开关、发送者列表、范围和群选择器，并固定说明该功能仅诊断：通过校验后不启动 Agent、不评论、不批准、不合并、不推送。
 
 ## 6. 所需配置
 
 ```json
 {
-  "triggers": {
-    "allowUsers": ["ou_某个用户", "ou_通知机器人A", "ou_通知机器人B"],
-    "allowChats": ["oc_指定群的真实 chat_id"]
-  },
-  "trustedNotifications": {
-    "enabled": true,
-    "scope": "chat",
-    "chatId": ""
+  "plugins": {
+    "trusted-source-notification": {
+      "enabled": true,
+      "config": {
+        "senderOpenIds": ["ou_通知机器人A", "ou_通知机器人B"],
+        "scope": "chat",
+        "chatIds": ["oc_指定群的真实_chat_id"]
+      }
+    }
   }
 }
 ```
 
-- 只有一份「允许的发送者（Open ID）」名单（`triggers.allowUsers`），用户与多个受信通知机器人混填；每行一个或逗号分隔，空白清理并去重。`adminUsers` 与拒绝名单保持独立。
-- 面板只有一处群列表输入，位于「可选群范围」内，且只在「指定群」时渲染；它写入 `triggers.allowChats`。这个列表同时用于普通用户消息的群放行，因此合并界面不会静默丢失已保存的群；切到「不限群」时会明确提示这些群仍放行普通用户消息、但不再约束可信通知。
-- `scope: "chat"` 为默认：优先使用旧配置的非空 `chatId`（保持旧范围），否则使用 `allowChats`；两者都为空时报 `chat_unset`。`scope: "anyGroup"` 是显式选择，不要求群，但空列表、字段缺失或旧配置迁移**都不会**自动变成这一范围。
-- 旧配置的 `trustedNotifications.chatId` 在加载时原样保留，**不会**被复制进 `triggers.allowChats`（那会顺带放宽普通用户消息的群访问）。面板显示“旧配置的指定群仍只对可信通知生效”；操作者显式编辑群列表并保存后，`chatId` 清空，改由 `allowChats` 统一决定两个用途。
-- 旧配置的 `trustedNotifications.senderBotOpenId` 在加载时合并进上述同一名单，不丢 ID、不新增第二份名单；旧配置默认保持 `chat` 与原有 `chatId`，普通编辑不会放宽。
-- 未提供或 `enabled: false` 时完全关闭（默认）。启用后也只记录诊断，不需要 `gh`，不会产生任何 GitHub 写操作。
-- 面板没有独立的启用开关：在统一名单区域选择可选群范围（或编辑「允许的群」/ 使用已核实发送者）并保存，才写入 `enabled: true`；仅打开页面、保存无关设置或删除旧控件都不会改变原有的 `enabled` 值，也不会把旧配置放宽到 `anyGroup`。若「指定群」下群列表为空且没有旧 pin，保存会被拒绝并提示明确选择「不限群」，不会静默放宽。
-- 群列表按钮只读取当前机器人已加入的群，按需分页/按名称搜索；无法读取时提示并保留手动输入，不自动申请权限、不读取群消息。
+- `senderOpenIds` 与 Agent 的 `triggers.allowUsers` 完全独立；只对结构化应用发送者生效，不给普通用户、管理员或 Agent 命令授权。
+- `chatIds` 与 Agent 的 `triggers.allowChats` 完全独立；插件群选择器只修改插件草稿，不会顺带允许群成员发起 Agent 任务。
+- `scope: "chat"` 为默认，要求至少一个 `chatIds`；`scope: "anyGroup"` 必须显式选择，空列表、字段缺失或旧配置迁移都不会自动放宽。
+- 未提供插件设置或 `enabled: false` 时完全关闭（默认）。启用后也只记录诊断，不需要 `gh`，不会产生任何 GitHub 写操作。
+- 群列表按钮只读取当前 Bot 已加入的群，按需分页/按名称搜索；无法读取时保留手动输入，不自动申请权限、不读取群消息。
+- 兼容迁移按收窄原则执行：旧 `chatId` 只迁入插件 `chatIds`，绝不复制到 Agent `allowChats`；旧 `senderBotOpenId` 只迁入插件 `senderOpenIds`。若 0.6 时代已把来源 ID 合并进 `allowUsers`，迁移会复制当时实际校验过的候选集合到插件配置以保持原行为，但不会新增或扩大任何 Agent 列表。旧字段迁移后不再作为运行时配置读取。
 
 ## 7. 可以安全上线的部分与仍需真群验证的点
 
 ### 可以安全上线（纯本地、失败即关闭、无副作用）
 
-1. 默认关闭、按统一允许发送者名单中的精确 `open_id` 判定；`chat` 范围再叠加合并后的群列表（或旧 pin），`anyGroup` 必须显式选择，缺任一证明即拒绝。
+1. 默认关闭、按插件 `senderOpenIds` 中的精确 `open_id` 判定；`chat` 范围再叠加插件 `chatIds`，`anyGroup` 必须显式选择，缺任一证明即拒绝。
 2. 自身拒绝与消息级去重（防回环、防重投）；运行期不读取 GitHub、不调用 `gh`。
 3. `.diff` / `.patch` / `/files` 等同一 PR 子资源归一化，避免把一个 PR 误判为两个，同时不让不同编号的 `.diff` 逃过歧义检测。
 4. 卡片正文回退范围极窄：仅 `interactive` 且事件自带内容无 PR 时，才按事件自身的 `chat_id` + `message_id` 读取同一条消息的原始卡片；严格校验返回条目的 `message_id`/`chat_id` 一致、未删除、仍为卡片，不一致或读取失败一律维持 `pr_missing`。绝不跨群、不按标题/正文猜 PR、不用 GitHub 搜索兜底。
-5. 最小隐私日志（枚举、布尔、脱敏 `senderTypeToken` 与 `msgType`、固定的 `dispatch=disabled github=none`）与面板“仅诊断”说明。
-6. 普通用户流程完全不变（白名单、管理员、私聊、@ 规则原样保留）；合并群列表不会把旧通知 pin 复制进用户放行范围。
+5. 最小隐私日志（枚举、布尔、脱敏 `senderTypeToken` 与 `msgType`、固定的 `dispatch=disabled github=none`）与插件卡片“仅诊断”说明。
+6. 普通用户流程完全不变（白名单、管理员、私聊、@ 规则原样保留）；插件发送者与群列表不会写入用户放行范围。
 7. **不派发**：合法通知的终点是一条诊断日志和一条已核实发送者记录；工作树中没有 Agent 派发、评论、批准、合并或推送代码。
 
 ### 仍需真群 / 真租户验证（未实测）
@@ -152,12 +151,9 @@ arrival=yes ... reason=accepted gate=duplicate_message
 4. **未做真实群消息、真实卡片、真实凭据测试**；PR 提取只支持 `https://github.com/<owner>/<repo>/pull/<n>`（含 `.diff`/`.patch` 子资源），不含 GitLab/企业域名。
 5. **卡片正文回退的租户权限与返回格式未实测**：需要机器人能以自身身份读取该条群消息（`im:message` / 群历史读取类权限）。`im.v1.message.get` 的 `card_msg_content_type=user_card_content` 是否对“其他机器人发出的卡片”返回带按钮 URL 的原始 JSON、旧租户是否支持该参数（失败会回退普通格式），都只能在真群确认。若返回的 `body.content` 仍只是已渲染内容（不含按钮目标），结果会维持 `pr_missing`，这是预期内的 fail closed，不会猜测。
 
-## 8. 已运行的校验
+## 8. 当前改造校验边界
 
-- `npm test`：99 个用例全部通过（20 个 suite）。覆盖：`app` 与 `bot` 两个精确应用发送者类型、`anonymous`/`unknown`/`system` 仍拒绝、历史上下文把 `bot`/`app` 都标为 Bot 而不是用户、脱敏 `senderTypeToken`、`msgType` 枚举化脱敏、`chat` 范围跟随合并 `allowChats`、`chat_unset` 与 `chat_mismatch` 的区分、`anyGroup` 忽略群列表、旧 `chatId` pin 优先且不复制进 `allowChats`、迁移保留群值且不扩大用户访问、跳过通知每 PR 每窗口一次、消息级去重、按 head 的冷却单元（gate 单元测试）、面板群输入仅在「指定群」渲染、不限群无群输入、隐藏列表提示、旧 pin 提示、空列表启用前警告、无开关启用规则。
-- 卡片正文回退覆盖：事件为 `interactive` 但内容无 URL、原始卡片有唯一 PR 时接受（且只取按钮可见 `open_url`，隐藏 `value` 中的另一 PR 不参与）；原始卡片含两个不同 PR 仍 `pr_ambiguous`；`chat_id`/`message_id` 不匹配、`chat_id` 缺失、已删除、`msg_type` 非 `interactive`、权限错误、读取抛错等情况均维持 `pr_missing`。
-- 合成事件实测（esbuild 打包源码后运行）：`sender_type=bot` 被接受；`app` 同样接受；`anonymous`/`unknown`/`system` 均为 `unsupported_sender_type`；`chat` 范围分别得到 `chat_mismatch` 与 `chat_unset`；`anyGroup` 在别的群仍接受；旧 pin 迁移后仍优先，`allowChats` 未被注入。
-- `npx tsc --noEmit`：通过。
-- `npm run build`：通过（`dist/worker.mjs`、`dist/panel.js`、`dist/panel.css`）。
-- `npm run validate`：`orca-plugin.json: ok`。
-- 未安装、未修改真实配置、未推送；未实际打开 Orca 面板、未对真实 PR 运行 `gh`。组件渲染断言由测试内的 Preact + 最小 DOM 完成。
+- 已完成 TypeScript 静态检查，确认早期 Hook、官方插件、配置迁移与插件群选择器类型闭合。
+- 按本次任务约束未新增、修改或运行单元测试；旧测试文件中的本地未提交改动保持原样。
+- 未连接真实飞书租户，未验证群列表权限、机器人事件实际 `sender_type`、卡片回退格式或真实通知到达。
+- 未安装、未修改真实 Bot 配置、未启动 Agent、未调用 `gh`、未提交或推送代码。

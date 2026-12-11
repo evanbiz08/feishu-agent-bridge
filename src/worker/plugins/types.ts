@@ -96,6 +96,32 @@ export type MessageHookResult =
     }
   | void
 
+/**
+ * Earliest inbound hook: runs on the raw Feishu event before the host's
+ * user-message parser and permission pipeline. It is intended for plugins
+ * that must authenticate application/bot senders using structured event data.
+ */
+export interface BeforeMessageParseContext {
+  locale: 'zh' | 'en'
+  bot: BotConfig
+  /** Raw `im.message.receive_v1` event. Treat every field as untrusted input. */
+  rawEvent: unknown
+  /** Merged per-bot plugin configuration (schema defaults + user overrides). */
+  config: Record<string, unknown>
+  storage: PluginStorageApi
+  /**
+   * Safely reads the same interactive card after verifying message_id,
+   * chat_id, deletion state and message type. Returns undefined on mismatch.
+   */
+  fetchCardContent: (chatId: string, messageId: string) => Promise<string | undefined>
+  log: (level: LogLevel, message: string) => void
+}
+
+export type BeforeMessageParseResult =
+  | { action: 'handled' }
+  | { action: 'pass' }
+  | void
+
 /** Inbound hook 2: fires on `/command` messages. */
 export interface CommandHookContext extends PluginBaseContext {
   command: string
@@ -231,6 +257,9 @@ export interface PluginEventContext {
  */
 export interface BridgePlugin {
   meta: BridgePluginMeta
+  beforeMessageParse?: (
+    ctx: BeforeMessageParseContext
+  ) => Promise<BeforeMessageParseResult> | BeforeMessageParseResult
   onMessage?: (ctx: MessageHookContext) => Promise<MessageHookResult> | MessageHookResult
   onCommand?: (ctx: CommandHookContext) => Promise<CommandHookResult> | CommandHookResult
   beforePrompt?: (ctx: BeforePromptContext) => Promise<BeforePromptResult> | BeforePromptResult
