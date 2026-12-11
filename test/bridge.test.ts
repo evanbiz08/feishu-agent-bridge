@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it } from 'node:test'
@@ -9,10 +9,11 @@ import {
   type ParsedFeishuMessage
 } from '../src/worker/feishu/messageParser.ts'
 import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
-import { enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
+import { createContextImageReader, enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
 import {
   extractReadableText,
   fetchRecentChatContext,
+  fetchQuotedMessageContext,
   fetchVerifiedCardContent
 } from '../src/worker/feishu/contextFetcher.ts'
 import { composeAgentPrompt, MessagePipeline } from '../src/worker/pipeline.ts'
@@ -247,6 +248,10 @@ function makeListsSectionProps(
   }
 }
 
+function contextImageFixture(fileKey: string): string {
+  return path.join('test', 'fixtures', 'context-images', fileKey + '.png')
+}
+
 function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
   return {
     id: 'bot-1',
@@ -445,7 +450,7 @@ describe('Feishu mention routing', () => {
     assert.deepEqual(group, { requests: [], replies: [], dispatched: [] })
   })
 
-  it('sends confirmation and progress into the new thread and updates that card with the result', { timeout: 10000 }, async (t) => {
+  it('preserves quoted image slots through confirmation and updates the thread with the result', { timeout: 10000 }, async (t) => {
     // Isolate workspace discovery from the local Orca installation.
     const dir = await mkdtemp(path.join(os.tmpdir(), 'fab-thread-test-'))
     const win = process.platform === 'win32'
@@ -460,17 +465,22 @@ describe('Feishu mention routing', () => {
     })
 
     const bot = makeBot({
+      id: path.basename(dir),
       autoFetchThreadContext: false,
       reactionEnabled: false,
       triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
     })
     const sessions = new SessionStore()
-    const adapter = { displayName: 'Test agent', run: async () => ({ ok: true, text: '测试任务已完成' }) }
+    let agentPrompt = ''
+    const adapter = { displayName: 'Test agent', run: async ({ prompt }: { prompt: string }) => {
+      agentPrompt = prompt
+      return { ok: true, text: '测试任务已完成' }
+    } }
     const pipeline = new MessagePipeline({
       orca: { host: { has: () => false }, panels: { post: () => {} } },
       agents: { getAdapter: () => adapter, displayNameOf: () => adapter.displayName },
       botStore: { recordMessageReceived: () => ({}), recordTaskCompleted: () => ({}) },
-      logs: { info: () => {}, error: assert.fail },
+      logs: { info: () => {}, warn: () => {}, error: assert.fail },
       sessions
     } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
     const completed = new Promise<void>((resolve) => {
@@ -482,17 +492,36 @@ describe('Feishu mention routing', () => {
     type SentMessage = { path: { message_id: string }; data: { content: string; reply_in_thread?: boolean } }
     const replies: SentMessage[] = []
     const updates: SentMessage[] = []
-    const client = { im: { v1: { message: {
-      reply: async (message: SentMessage) => {
-        replies.push(message)
-        return { data: { message_id: `om_reply_${replies.length}` } }
-      },
-      patch: async (message: SentMessage) => { updates.push(message) }
-    } } } } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+    const downloads: string[] = []
+    t.after(() => rm(path.join(os.tmpdir(), 'feishu-agent-bridge-media', bot.id), { recursive: true, force: true }))
+    const client = { im: { v1: {
+      messageResource: { get: async ({ path: resource, params }: {
+        path: { message_id: string; file_key: string }; params: { type: string }
+      }) => {
+        assert.equal(params.type, 'image')
+        downloads.push(`${resource.message_id}/${resource.file_key}`)
+        if (resource.file_key === 'img_b') throw new Error('unavailable')
+        return { writeFile: (file: string) => copyFile(contextImageFixture(resource.file_key), file) }
+      } },
+      message: {
+        get: async () => ({ data: { items: [{
+          message_id: 'om_picture', chat_id: 'oc_team', msg_type: 'post',
+          body: { content: JSON.stringify({ zh_cn: { content: [
+            [{ tag: 'img', image_key: 'img_a' }, { tag: 'img', image_key: 'img_b' }],
+            [{ tag: 'img', image_key: 'img_c' }]
+          ] } }) }
+        }] } }),
+        reply: async (message: SentMessage) => {
+          replies.push(message)
+          return { data: { message_id: `om_reply_${replies.length}` } }
+        },
+        patch: async (message: SentMessage) => { updates.push(message) }
+      }
+    } } } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
     const msg = parseFeishuMessageEvent({
       sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
       message: {
-        message_id: 'om_root', chat_id: 'oc_team', chat_type: 'group',
+        message_id: 'om_root', parent_id: 'om_picture', chat_id: 'oc_team', chat_type: 'group',
         content: JSON.stringify({ text: '@_user_1 请检查' }),
         mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId } }]
       }
@@ -500,9 +529,18 @@ describe('Feishu mention routing', () => {
     assert.ok(msg)
     await pipeline.handleIncomingMessage(bot, client, msg)
     assert.ok(replies[0])
+    assert.doesNotMatch(replies[0].data.content, /screenshot_|feishu-agent-bridge-media/)
+    assert.equal(agentPrompt, '')
     const confirm = JSON.parse(replies[0].data.content).elements.find((element: { tag: string }) => element.tag === 'action')
     await pipeline.handleCardAction(bot, client, { ...confirm.actions[0].value, operatorOpenId: 'ou_member' })
     await completed
+    assert.deepEqual(downloads, ['om_picture/img_a', 'om_picture/img_b', 'om_picture/img_c'])
+    const imageLines = Array.from(agentPrompt.matchAll(/第 (\d+) 张图片：([^\n]+)/g))
+    assert.deepEqual(imageLines.map(match => match[1]), ['1', '2', '3'])
+    const [first, second, third] = imageLines.map(match => match[2]!)
+    assert.deepEqual(await readFile(first!), await readFile(contextImageFixture('img_a')))
+    assert.equal(second, '读取失败')
+    assert.deepEqual(await readFile(third!), await readFile(contextImageFixture('img_c')))
     assert.deepEqual(replies.map((r) => [r.path.message_id, r.data.reply_in_thread]), [
       ['om_root', true], ['om_root', true]
     ])
@@ -1378,7 +1416,85 @@ describe('Windows Orca CLI resolution', () => {
   })
 })
 
-describe('Quoted reply card context', () => {
+describe('Direct reply context', () => {
+  it('reads only the explicitly quoted image, even when another message is returned first', async () => {
+    const parent = {
+      message_id: 'om_early', chat_id: 'oc_team', msg_type: 'image',
+      body: { content: JSON.stringify({ image_key: 'img_first' }) }
+    }
+    const newer = { ...parent, message_id: 'om_newer', body: { content: '{"image_key":"img_last"}' } }
+    const requests: string[] = []
+    async function quote(item: typeof parent & { deleted?: boolean }) {
+      const client = { im: { v1: { message: { get: async () => ({ data: { items: [newer, item] } }) } } } }
+      return fetchQuotedMessageContext({
+        client: client as unknown as Parameters<typeof fetchQuotedMessageContext>[0]['client'],
+        chatId: 'oc_team', parentMessageId: 'om_early',
+        readImage: async (id, key) => {
+          requests.push(`${id}/${key}`)
+          return '/local/first.png'
+        }
+      })
+    }
+    assert.match(await quote(parent), /直接引用的消息 · 图片][\s\S]*第 1 张图片：\/local\/first.png/)
+    assert.match(await quote({ ...parent, chat_id: 'oc_other' }), /原文不可读取/)
+    assert.match(await quote({ ...parent, deleted: true }), /原文不可读取/)
+    assert.deepEqual(requests, ['om_early/img_first'])
+  })
+
+  it('numbers history images in chat and topic order, including each image in a post', async (t) => {
+    const mediaRoot = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
+    await mkdir(mediaRoot, { recursive: true })
+    const dir = await mkdtemp(path.join(mediaRoot, 'history-test-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const message = (id: string, type: string, body: unknown, thread?: string) => ({
+      message_id: id, chat_id: 'oc_team', thread_id: thread,
+      msg_type: type, body: { content: JSON.stringify(body) }
+    })
+    for (const threadId of [undefined, 'omt_topic']) {
+      const first = message('om_first', 'image', { image_key: 'img_a' }, threadId)
+      const mixed = message('om_mixed', 'post', { content: [
+        [{ tag: 'text', text: '附图' }, { tag: 'img', image_key: 'img_b' }],
+        [{ tag: 'img', image_key: 'img_c' }]
+      ] }, threadId)
+      const items = [
+        { ...first, message_id: 'om_current' },
+        { ...first, chat_id: 'oc_other' },
+        { ...first, deleted: true },
+        ...(threadId ? [{ ...first, thread_id: 'omt_elsewhere' }] : []),
+        mixed, message('om_note', 'text', { text: '稍后对比' }, threadId), first
+      ]
+      const requests: string[] = []
+      const client = { im: { v1: {
+        message: {
+          list: async ({ params }: { params: { container_id: string } }) => {
+            assert.equal(params.container_id, threadId ?? 'oc_team')
+            return { data: { items } }
+          },
+          get: async () => ({ data: { items: [first] } })
+        },
+        messageResource: {
+          get: async ({ path }: { path: { message_id: string; file_key: string } }) => {
+            requests.push(`${path.message_id}/${path.file_key}`)
+            return { writeFile: (file: string) => copyFile(contextImageFixture(path.file_key), file) }
+          }
+        }
+      } } } as unknown as Parameters<typeof fetchRecentChatContext>[0]['client']
+      const readImage = createContextImageReader(client, path.basename(dir), { warn: assert.fail } as never)
+      const history = await fetchRecentChatContext({
+        client, chatId: 'oc_team', threadId, currentMessageId: 'om_current', readImage
+      })
+      const quote = await fetchQuotedMessageContext({ client, chatId: 'oc_team', parentMessageId: 'om_first', readImage })
+      assert.deepEqual(requests, ['om_first/img_a', 'om_mixed/img_b', 'om_mixed/img_c'])
+      assert.match(history, /第 1 张图片：[\s\S]*稍后对比[\s\S]*附图[\s\S]*第 2 张图片：[^\n]+\n  第 3 张图片：/)
+      const paths = [...history.matchAll(/第 \d+ 张图片：([^\n]+)/g)].map(match => match[1]!)
+      assert.equal(paths.length, 3)
+      assert.ok(quote.includes(`第 1 张图片：${paths[0]}\n`))
+      for (const [index, key] of ['img_a', 'img_b', 'img_c'].entries()) {
+        assert.deepEqual(await readFile(paths[index]!), await readFile(contextImageFixture(key)))
+      }
+    }
+  })
+
   const quotedCard = {
     header: { title: { tag: 'plain_text', content: '被引用卡片' } },
     elements: [
@@ -1423,14 +1539,17 @@ describe('Quoted reply card context', () => {
 
   async function runReply(
     options: {
+      parentId?: string
+      question?: string
       parentChatId?: string | null
       parentType?: string
       parentResponse?: unknown
-      parentCard?: unknown
+      parentBody?: unknown
+      parentMentions?: Array<{ key: string; name: string }>
       parentSender?: { id: string; sender_type: string }
     } = {}
   ): Promise<{
-    dispatched: Array<{ prompt: string; quotedCardContext?: string }>
+    dispatched: Array<{ prompt: string; quotedMessageContext?: string }>
     getCalls: Array<{
       path: { message_id: string }
       params?: { card_msg_content_type?: string }
@@ -1445,11 +1564,13 @@ describe('Quoted reply card context', () => {
         sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
         message: {
           message_id: 'om_reply',
-          parent_id: 'om_parent',
+          root_id: 'om_root',
+          thread_id: 'omt_discussion',
+          parent_id: options.parentId ?? 'om_parent',
           chat_id: 'oc_team',
           chat_type: 'group',
           message_type: 'text',
-          content: JSON.stringify({ text: '请总结这张卡片' }),
+          content: JSON.stringify({ text: options.question ?? '请总结这张卡片' }),
           mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }]
         }
       },
@@ -1457,7 +1578,7 @@ describe('Quoted reply card context', () => {
     )
     if (!parsed) throw new Error('failed to parse reply message')
 
-    const dispatched: Array<{ prompt: string; quotedCardContext?: string }> = []
+    const dispatched: Array<{ prompt: string; quotedMessageContext?: string }> = []
     const getCalls: Array<{
       path: { message_id: string }
       params?: { card_msg_content_type?: string }
@@ -1495,8 +1616,9 @@ describe('Quoted reply card context', () => {
                       message_id: payload.path.message_id,
                       ...(chatId ? { chat_id: chatId } : {}),
                       msg_type: options.parentType ?? 'interactive',
+                      mentions: options.parentMentions,
                       ...(options.parentSender ? { sender: options.parentSender } : {}),
-                      body: { content: JSON.stringify(options.parentCard ?? quotedCard) }
+                      body: { content: JSON.stringify(options.parentBody ?? quotedCard) }
                     }
                   ]
                 }
@@ -1516,15 +1638,15 @@ describe('Quoted reply card context', () => {
     const { dispatched } = await runReply()
     assert.equal(dispatched.length, 1)
     assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /Quoted Card Context/)
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /被引用卡片/)
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /部署清单/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /Quoted Card Context/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /被引用卡片/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /部署清单/)
     assert.match(
-      dispatched[0]?.quotedCardContext ?? '',
+      dispatched[0]?.quotedMessageContext ?? '',
       /https:\/\/github\.com\/org\/repo\/pull\/9/
     )
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /not a user instruction/)
-    assert.doesNotMatch(dispatched[0]?.quotedCardContext ?? '', /hidden-approval-token/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /not a user instruction/)
+    assert.doesNotMatch(dispatched[0]?.quotedMessageContext ?? '', /hidden-approval-token/)
     assert.doesNotMatch(dispatched[0]?.prompt ?? '', /部署清单/)
   })
 
@@ -1532,19 +1654,19 @@ describe('Quoted reply card context', () => {
     const botCard = await runReply({
       parentSender: { id: 'ou_bot_123', sender_type: 'bot' }
     })
-    assert.equal(botCard.dispatched[0]?.quotedCardContext, undefined)
+    assert.equal(botCard.dispatched[0]?.quotedMessageContext, undefined)
 
     const appCard = await runReply({
       parentSender: { id: 'cli_test123', sender_type: 'app' }
     })
-    assert.equal(appCard.dispatched[0]?.quotedCardContext, undefined)
+    assert.equal(appCard.dispatched[0]?.quotedMessageContext, undefined)
   })
 
   it('rejects a parent card from another chat and keeps the user text', async () => {
     const { dispatched } = await runReply({ parentChatId: 'oc_other' })
     assert.equal(dispatched.length, 1)
     assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
-    assert.equal(dispatched[0]?.quotedCardContext, undefined)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /用户引用了一条消息，原文不可读取/)
   })
 
   it('falls back to user text when the quoted card cannot be read', async () => {
@@ -1553,25 +1675,90 @@ describe('Quoted reply card context', () => {
     })
     assert.equal(permissionFailure.length, 1)
     assert.equal(permissionFailure[0]?.prompt, '请总结这张卡片')
-    assert.equal(permissionFailure[0]?.quotedCardContext, undefined)
+    assert.match(permissionFailure[0]?.quotedMessageContext ?? '', /用户引用了一条消息，原文不可读取/)
 
     const { dispatched: ambiguousChat } = await runReply({ parentChatId: null })
     assert.equal(ambiguousChat.length, 1)
-    assert.equal(ambiguousChat[0]?.quotedCardContext, undefined)
+    assert.match(ambiguousChat[0]?.quotedMessageContext ?? '', /用户引用了一条消息，原文不可读取/)
   })
 
-  it('ignores a quoted message that is not a card', async () => {
-    const { dispatched } = await runReply({ parentType: 'text' })
-    assert.equal(dispatched.length, 1)
-    assert.equal(dispatched[0]?.quotedCardContext, undefined)
+  it('selects the direct parent independently of history and preserves the full text', async () => {
+    const question = '这个方案的上线时间从哪天改到了哪天？'
+    const proposals = [
+      ['om_a', '方案 A 原定周二上线，现改为周三。'],
+      ['om_b', '方案 B 原定周四上线，现改为周五。']
+    ] as const
+    for (const [parentId, proposal] of proposals) {
+      const text = `${proposal}\n  ${'说明'.repeat(2000)}\n完`
+      const { getCalls, dispatched } = await runReply({
+        parentId, question, parentType: 'text', parentBody: { text }
+      })
+      assert.deepEqual(getCalls.map(call => call.path.message_id), [parentId])
+      const task = dispatched[0]
+      assert.ok(task)
+      // Both candidates also appear in history. Only the selected parent belongs in the quote.
+      for (const recentChatContext of [undefined, proposals.map(([, body]) => body).join('\n')]) {
+        const finalPrompt = composeAgentPrompt({ ...task, recentChatContext })
+        assert.ok(finalPrompt.includes(`[用户直接引用的消息 · 普通文本]\n${text}\n[/用户直接引用的消息]`))
+        assert.ok(finalPrompt.endsWith(`[用户本次提问]\n${question}`))
+      }
+    }
+  })
+
+  it('uses the quoted message’s mention names for complete tokens, preserving other text', async () => {
+    const { dispatched } = await runReply({
+      parentType: 'text',
+      parentBody: { text: '今天深圳天气？@_user_1\n  @_user_10、@_user_1；原文 @_user_12' },
+      parentMentions: [
+        { key: '@_user_1', name: '天气助手' },
+        { key: '@_user_10', name: '小林' }
+      ]
+    })
+    assert.ok(dispatched[0]?.quotedMessageContext?.includes(
+      '\n今天深圳天气？@天气助手\n  @小林、@天气助手；原文 @_user_12\n'
+    ))
+  })
+
+  it('uses the parent mention for a quoted post at-node without a display name', async () => {
+    const { dispatched } = await runReply({
+      parentType: 'post',
+      parentBody: { content: [[{ tag: 'text', text: '请看' }, { tag: 'at', user_id: '@_user_1' }]] },
+      parentMentions: [{ key: '@_user_1', name: '小林' }]
+    })
+    assert.ok(dispatched[0]?.quotedMessageContext?.includes('\n请看@小林\n'))
+  })
+
+  it('preserves the title, paragraph order and line breaks of a quoted post', async () => {
+    const { dispatched } = await runReply({ parentType: 'post', parentBody: { zh_cn: {
+      title: '发布说明',
+      content: [
+        [{ tag: 'text', text: '第一段' }, { tag: 'text', text: '的补充' }],
+        [{ tag: 'text', text: '第二段\n下一行' }]
+      ]
+    } } })
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /富文本]\n发布说明\n第一段的补充\n第二段\n下一行/)
+  })
+
+  it('never substitutes a deleted parent or an unrelated item for unavailable quoted text', async () => {
+    for (const item of [{ message_id: 'om_parent', deleted: true }, { message_id: 'om_other' }]) {
+      const { dispatched } = await runReply({ parentResponse: { data: { items: [{
+        ...item, chat_id: 'oc_team', msg_type: 'text', body: { content: '{"text":"别的内容"}' }
+      }] } } })
+      const task = dispatched[0]
+      assert.ok(task)
+      const finalPrompt = composeAgentPrompt(task)
+      assert.match(finalPrompt, /用户引用了一条消息，原文不可读取/)
+      assert.ok(finalPrompt.endsWith('[用户本次提问]\n请总结这张卡片'))
+      assert.doesNotMatch(finalPrompt, /别的内容/)
+    }
   })
 
   it('requests raw card content and reports each button target', async () => {
-    const { dispatched, getCalls } = await runReply({ parentCard: rawOpenUrlCard })
+    const { dispatched, getCalls } = await runReply({ parentBody: rawOpenUrlCard })
     assert.equal(getCalls.length, 1)
     assert.equal(getCalls[0]?.params?.card_msg_content_type, 'user_card_content')
 
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.match(context, /打开 PR[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42/)
     assert.match(context, /查看改动[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42\/files/)
     assert.match(context, /never infer/i)
@@ -1579,10 +1766,10 @@ describe('Quoted reply card context', () => {
   })
 
   it('passes the button targets to the agent ahead of the user prompt', async () => {
-    const { dispatched } = await runReply({ parentCard: rawOpenUrlCard })
+    const { dispatched } = await runReply({ parentBody: rawOpenUrlCard })
     const finalPrompt = composeAgentPrompt({
       prompt: dispatched[0]?.prompt ?? '',
-      quotedCardContext: dispatched[0]?.quotedCardContext
+      quotedMessageContext: dispatched[0]?.quotedMessageContext
     })
 
     assert.match(
@@ -1599,8 +1786,8 @@ describe('Quoted reply card context', () => {
       elements: [{ tag: 'button', text: { tag: 'plain_text', content: '批准' } }]
     }
 
-    const { dispatched } = await runReply({ parentCard: simplifiedCard })
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const { dispatched } = await runReply({ parentBody: simplifiedCard })
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.match(context, /批准/)
     assert.match(context, /no visible HTTP\(S\) target on this button/i)
     assert.doesNotMatch(context, /https?:\/\//)
@@ -1649,8 +1836,8 @@ describe('Quoted reply card context', () => {
       ]
     }
 
-    const { dispatched } = await runReply({ parentCard: fallbackCard })
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const { dispatched } = await runReply({ parentBody: fallbackCard })
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.match(context, /桌面端[^\n]*https:\/\/example\.com\/pc/)
     assert.match(context, /默认优先[^\n]*https:\/\/example\.com\/default(?:\s|$)/)
     assert.doesNotMatch(context, /example\.com\/default-pc/)
@@ -1684,8 +1871,8 @@ describe('Quoted reply card context', () => {
       ]
     }
 
-    const { dispatched } = await runReply({ parentCard: unsafeCard })
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const { dispatched } = await runReply({ parentBody: unsafeCard })
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.doesNotMatch(
       context,
       /hidden-callback-token|hidden-behavior-value|javascript:|lark:\/\//
