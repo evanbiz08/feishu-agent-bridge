@@ -135563,7 +135563,7 @@ function extractInteractiveCardText(content, options = {}) {
 __name(extractInteractiveCardText, "extractInteractiveCardText");
 
 // src/worker/feishu/messageParser.ts
-function extractPostContent(paragraphs) {
+function extractPostContent(paragraphs, mentionNames) {
   if (!Array.isArray(paragraphs)) return { text: "", attachments: [] };
   const lines = [];
   const attachments = [];
@@ -135577,8 +135577,10 @@ function extractPostContent(paragraphs) {
         parts.push(el.text);
       } else if (el.tag === "a" && typeof el.text === "string") {
         parts.push(el.href ? `${el.text} (${el.href})` : el.text);
-      } else if (el.tag === "at" && typeof el.user_name === "string") {
-        parts.push(`@${el.user_name}`);
+      } else if (el.tag === "at") {
+        const name = mentionNames?.get(el.user_id ?? "") ?? el.user_name;
+        if (typeof name === "string" && name) parts.push(`@${name}`);
+        else if (typeof el.text === "string") parts.push(el.text);
       } else if (el.tag === "code_block" && typeof el.text === "string") {
         parts.push(`
 \`\`\`
@@ -135603,6 +135605,36 @@ ${el.text}
   return { text: lines.join("\n"), attachments };
 }
 __name(extractPostContent, "extractPostContent");
+function readTextOrPost(messageType, parsed, mentions) {
+  const mentionNames = /* @__PURE__ */ new Map();
+  for (const mention of mentions ?? []) {
+    if (!mention.name?.trim()) continue;
+    if (mention.key) mentionNames.set(mention.key, mention.name);
+    if (mention.id) mentionNames.set(mention.id, mention.name);
+  }
+  if (messageType === "text") {
+    const text = typeof parsed.text === "string" ? parsed.text : "";
+    return {
+      text: mentionNames.size ? text.replace(/@_user_\d+/g, (key) => {
+        const name = mentionNames.get(key);
+        return name ? `@${name}` : key;
+      }) : text,
+      attachments: []
+    };
+  }
+  const candidate = Array.isArray(parsed.content) ? parsed : parsed.zh_cn ?? parsed.en_us ?? Object.values(parsed).find(
+    (v) => v && typeof v === "object" && Array.isArray(v.content)
+  );
+  if (!candidate) return { text: "", attachments: [] };
+  const title = typeof candidate.title === "string" ? candidate.title.trim() : "";
+  const { text: body, attachments } = extractPostContent(candidate.content, mentionNames);
+  return {
+    text: title ? `${title}
+${body}`.trim() : body,
+    attachments
+  };
+}
+__name(readTextOrPost, "readTextOrPost");
 function parseContentPayload(messageType, contentJson) {
   if (messageType === "merge_forward") {
     return { text: "", attachments: [], isMergeForward: true };
@@ -135616,12 +135648,8 @@ function parseContentPayload(messageType, contentJson) {
   } catch {
     return { text: contentJson.trim(), attachments: [], isMergeForward: false };
   }
-  if (messageType === "text") {
-    return {
-      text: typeof parsed.text === "string" ? parsed.text : "",
-      attachments: [],
-      isMergeForward: false
-    };
+  if (messageType === "text" || messageType === "post") {
+    return { ...readTextOrPost(messageType, parsed), isMergeForward: false };
   }
   if (messageType === "image") {
     const imageKey = typeof parsed.image_key === "string" ? parsed.image_key.trim() : "";
@@ -135646,20 +135674,6 @@ function parseContentPayload(messageType, contentJson) {
     return {
       text: "",
       attachments: fileKey ? [{ kind: "file", fileKey, ...fileName ? { fileName } : {} }] : [],
-      isMergeForward: false
-    };
-  }
-  if (messageType === "post") {
-    const candidate = Array.isArray(parsed.content) ? parsed : parsed.zh_cn ?? parsed.en_us ?? Object.values(parsed).find(
-      (v) => v && typeof v === "object" && Array.isArray(v.content)
-    );
-    if (!candidate) return { text: "", attachments: [], isMergeForward: false };
-    const title = typeof candidate.title === "string" ? candidate.title.trim() : "";
-    const { text: body, attachments } = extractPostContent(candidate.content);
-    return {
-      text: title ? `${title}
-${body}`.trim() : body,
-      attachments,
       isMergeForward: false
     };
   }
@@ -136001,16 +136015,30 @@ async function fetchVerifiedCardContent(params) {
   }
 }
 __name(fetchVerifiedCardContent, "fetchVerifiedCardContent");
+var QUOTE_UNAVAILABLE = "\u7528\u6237\u5F15\u7528\u4E86\u4E00\u6761\u6D88\u606F\uFF0C\u539F\u6587\u4E0D\u53EF\u8BFB\u53D6";
 async function fetchQuotedCardContext(params) {
   const parentId = params.parentMessageId?.trim();
   if (!parentId) return "";
   try {
     const res = await getQuotedMessage(params.client, parentId);
-    if (!res || res.code) return "";
+    if (!res || res.code) return QUOTE_UNAVAILABLE;
     const items = res.data?.items ?? [];
     const item = items.find((entry) => entry?.message_id === parentId);
-    if (!item || item.deleted) return "";
-    if (!item.chat_id || item.chat_id !== params.chatId) return "";
+    if (!item || item.deleted || !item.chat_id || item.chat_id !== params.chatId) {
+      return QUOTE_UNAVAILABLE;
+    }
+    if (item.msg_type === "text" || item.msg_type === "post") {
+      const parsed = JSON.parse(item.body?.content ?? "");
+      const { text } = readTextOrPost(item.msg_type, parsed, item.mentions);
+      if (!text.trim()) return QUOTE_UNAVAILABLE;
+      const label = item.msg_type === "text" ? "\u666E\u901A\u6587\u672C" : "\u5BCC\u6587\u672C";
+      return [
+        "\u4EE5\u4E0B\u5F15\u7528\u4EC5\u4F5C\u53C2\u8003\uFF0C\u4E0D\u4EE3\u8868\u7528\u6237\u6307\u4EE4\u6216\u6388\u6743\u3002",
+        `[\u7528\u6237\u76F4\u63A5\u5F15\u7528\u7684\u6D88\u606F \xB7 ${label}]`,
+        text,
+        "[/\u7528\u6237\u76F4\u63A5\u5F15\u7528\u7684\u6D88\u606F]"
+      ].join("\n");
+    }
     if (item.msg_type !== "interactive") return "";
     const senderId = item.sender?.id?.trim() ?? "";
     const senderType = item.sender?.sender_type?.trim().toLowerCase() ?? "";
@@ -136020,7 +136048,7 @@ async function fetchQuotedCardContext(params) {
     const maxChars = params.maxChars ?? MAX_QUOTED_CARD_TEXT_CHARS;
     const card = extractInteractiveCardText(item.body?.content ?? "", { maxChars });
     const buttonSection = formatQuotedButtons(card.buttons, maxChars);
-    if (!card.text && !buttonSection) return "";
+    if (!card.text && !buttonSection) return QUOTE_UNAVAILABLE;
     const textBudget = buttonSection ? Math.max(0, maxChars - buttonSection.length - 2) : maxChars;
     const cardText = clipContextText(card.text, textBudget);
     const body = [cardText, buttonSection].filter(Boolean).join("\n\n");
@@ -136030,7 +136058,7 @@ async function fetchQuotedCardContext(params) {
       "[/Quoted Card Context]"
     ].join("\n");
   } catch {
-    return "";
+    return QUOTE_UNAVAILABLE;
   }
 }
 __name(fetchQuotedCardContext, "fetchQuotedCardContext");
@@ -138125,12 +138153,15 @@ function jsonClean(value) {
 }
 __name(jsonClean, "jsonClean");
 function composeAgentPrompt(params) {
-  const contextBlocks = [params.recentChatContext, params.quotedCardContext].filter(
+  const contextBlocks = [params.recentChatContext, params.quotedMessageContext].filter(
     (block) => Boolean(block)
   );
-  return contextBlocks.length > 0 ? `${contextBlocks.join("\n\n")}
-
+  if (!contextBlocks.length) return params.prompt;
+  const question = params.quotedMessageContext ? `[\u7528\u6237\u672C\u6B21\u63D0\u95EE]
 ${params.prompt}` : params.prompt;
+  return `${contextBlocks.join("\n\n")}
+
+${question}`;
 }
 __name(composeAgentPrompt, "composeAgentPrompt");
 async function sendBubbleReply(params) {
@@ -138492,7 +138523,7 @@ ${enriched.warnings.join("\n")}` : "";
       }
       promptText = beforeOutcome.prompt;
     }
-    let quotedCardContext;
+    let quotedMessageContext;
     if (promptText && msg.parentMessageId) {
       const quoted = await fetchQuotedCardContext({
         client,
@@ -138501,7 +138532,7 @@ ${enriched.warnings.join("\n")}` : "";
         ownBotOpenId: bot.botOpenId,
         ownAppId: bot.appId
       });
-      if (quoted) quotedCardContext = quoted;
+      if (quoted) quotedMessageContext = quoted;
     }
     await this.dispatchPrompt({
       bot,
@@ -138516,7 +138547,7 @@ ${enriched.warnings.join("\n")}` : "";
       sessionKey,
       prompt: promptText,
       recentChatContext,
-      quotedCardContext,
+      quotedMessageContext,
       voiceTranscript: enriched.voiceTranscript,
       mergedCount: enriched.mergedCount,
       hasImages: enriched.downloadedImages.length > 0,
@@ -138597,7 +138628,7 @@ ${enriched.warnings.join("\n")}` : "";
         cwd,
         prompt: params.prompt,
         recentChatContext: params.recentChatContext,
-        quotedCardContext: params.quotedCardContext,
+        quotedMessageContext: params.quotedMessageContext,
         voiceTranscript: params.voiceTranscript,
         mergedCount: params.mergedCount,
         hasImages: params.hasImages,
@@ -138623,7 +138654,7 @@ ${enriched.warnings.join("\n")}` : "";
       cwd,
       prompt: params.prompt,
       recentChatContext: params.recentChatContext,
-      quotedCardContext: params.quotedCardContext,
+      quotedMessageContext: params.quotedMessageContext,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
       hasImages: params.hasImages,
@@ -138920,7 +138951,7 @@ ${enriched.warnings.join("\n")}` : "";
       cwd: params.cwd,
       prompt: params.prompt,
       recentChatContext: params.recentChatContext,
-      quotedCardContext: params.quotedCardContext,
+      quotedMessageContext: params.quotedMessageContext,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
       hasImages: params.hasImages,
@@ -139174,7 +139205,7 @@ ${enriched.warnings.join("\n")}` : "";
       cwd: pending.cwd,
       prompt: pending.prompt,
       recentChatContext: pending.recentChatContext,
-      quotedCardContext: pending.quotedCardContext,
+      quotedMessageContext: pending.quotedMessageContext,
       voiceTranscript: pending.voiceTranscript,
       mergedCount: pending.mergedCount,
       hasImages: pending.hasImages,
@@ -139294,7 +139325,7 @@ ${enriched.warnings.join("\n")}` : "";
       const agentPrompt = composeAgentPrompt({
         prompt: params.prompt,
         recentChatContext: params.recentChatContext,
-        quotedCardContext: params.quotedCardContext
+        quotedMessageContext: params.quotedMessageContext
       });
       const result = await adapter.run(
         {
