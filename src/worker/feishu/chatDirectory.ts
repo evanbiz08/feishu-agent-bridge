@@ -1,3 +1,4 @@
+import type { Client } from '@larksuiteoapi/node-sdk'
 import {
   buildChatDirectoryPage,
   CHAT_DIRECTORY_FETCH_PAGE_SIZE,
@@ -5,7 +6,7 @@ import {
   MAX_CHAT_DIRECTORY_PAGES,
   type RawChatListEntry
 } from '../../shared/chatDirectory'
-import type { ChatDirectoryPage, ChatDirectoryStatus, ListBotChatsResult } from '../../shared/types'
+import type { ChatDirectoryPage, ChatDirectoryStatus, FeishuChatType, ListBotChatsResult } from '../../shared/types'
 
 export interface ChatListReply {
   code?: number
@@ -122,4 +123,24 @@ export async function listBotChats(
     const classified = classifyChatListError(error)
     return failed(classified.status, classified.errorCode)
   }
+}
+
+export async function getGroupName(client: Client, chatId: string): Promise<string | null> {
+  try {
+    const chat = await client.im.v1.chat.get({ path: { chat_id: chatId } })
+    return chat.code ? null : chat.data?.name?.trim() || null
+  } catch {
+    // Older bot installations may lack permission to read chat information.
+    return null
+  }
+}
+
+export async function newSessionTitle(
+  client: Client,
+  chatId: string,
+  chatType: FeishuChatType,
+  botName: string
+): Promise<string> {
+  if (chatType === 'p2p') return `飞书 · ${botName} · 私聊`
+  return `${await getGroupName(client, chatId) || chatId} · 飞书 · ${botName}`
 }

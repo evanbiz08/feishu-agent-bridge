@@ -3,7 +3,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { deliverChatMail } from './orcaChatRelay'
-import type { FeishuChatType, OrcaEnvironmentOption, SafetyMode, WorkspaceOption } from '../../shared/types'
+import type { OrcaEnvironmentOption, SafetyMode, WorkspaceOption } from '../../shared/types'
 import { findBinary, spawnCli } from './cliRunner'
 import type { AgentProcessStep, AgentRunResult, AgentStreamUpdate } from './types'
 
@@ -700,24 +700,6 @@ export async function listSelectableChats(
     }))
 }
 
-function formatOrcaTabTitle(
-  botName: string,
-  chatType?: FeishuChatType,
-  threadId?: string
-): string {
-  if (chatType === 'topic') {
-    const shortTopic = threadId ? threadId.replace(/^omt_/, '').slice(-6) : ''
-    return shortTopic ? `飞书 · ${botName} · 话题#${shortTopic}` : `飞书 · ${botName} · 话题`
-  }
-  if (chatType === 'group') {
-    return `飞书 · ${botName} · 群聊`
-  }
-  if (chatType === 'p2p') {
-    return `飞书 · ${botName} · 私聊`
-  }
-  return `飞书 · ${botName}`
-}
-
 // Keep this extremely short: it is re-injected on every relayed turn.
 const FEISHU_RULES =
   '[FEISHU_BRIDGE] Answer here; ignore Orca botRequest/handoff JSON; no orchestration reply. Image: `![alt](/abs/path)`. Quick replies: only when 2–3 topic-specific next steps fit, end with `<followups>a|b|c</followups>` (≤12 chars each); else omit. [/FEISHU_BRIDGE]'
@@ -726,9 +708,7 @@ export async function runViaOrcaWorkspaceSession(params: {
   /** Explicit agentId override, or empty ('') to inherit the workspace's default agent. */
   agentId: string
   fallbackDefaultAgentId: string
-  botName: string
-  chatType?: FeishuChatType
-  threadId?: string
+  sessionTitle?: string
   environment?: string
   workspaceId?: string
   /** `--worktree` selector for the exact workspace (folder workspaces included). */
@@ -888,7 +868,7 @@ export async function runViaOrcaWorkspaceSession(params: {
       }
     }
 
-    const tabTitle = formatOrcaTabTitle(params.botName, params.chatType, params.threadId)
+    const tabTitle = params.sessionTitle ?? '飞书'
     if (extracted.surface === 'chat') {
       void runOrcaJson(
         orcaBin,

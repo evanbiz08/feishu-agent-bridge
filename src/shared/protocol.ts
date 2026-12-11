@@ -94,6 +94,14 @@ declare module 'orca' {
       input: { botId: string; sessionKey: string; id: string | null }
       output: { ok: true }
     }
+    'sessions.groupName': {
+      input: { botId: string; sessionKey: string }
+      output: { name: string | null }
+    }
+    'sessions.sendGroupText': {
+      input: { botId: string; sessionKey: string; text: string; uuid: string }
+      output: { messageId: string }
+    }
     'sessions.clear': {
       input: { botId: string; sessionKey?: string }
       output: { ok: true }

@@ -134543,20 +134543,6 @@ async function listSelectableChats(workspaceId, cwd, agentId, selectorHint, envi
   }));
 }
 __name(listSelectableChats, "listSelectableChats");
-function formatOrcaTabTitle(botName, chatType, threadId) {
-  if (chatType === "topic") {
-    const shortTopic = threadId ? threadId.replace(/^omt_/, "").slice(-6) : "";
-    return shortTopic ? `\u98DE\u4E66 \xB7 ${botName} \xB7 \u8BDD\u9898#${shortTopic}` : `\u98DE\u4E66 \xB7 ${botName} \xB7 \u8BDD\u9898`;
-  }
-  if (chatType === "group") {
-    return `\u98DE\u4E66 \xB7 ${botName} \xB7 \u7FA4\u804A`;
-  }
-  if (chatType === "p2p") {
-    return `\u98DE\u4E66 \xB7 ${botName} \xB7 \u79C1\u804A`;
-  }
-  return `\u98DE\u4E66 \xB7 ${botName}`;
-}
-__name(formatOrcaTabTitle, "formatOrcaTabTitle");
 var FEISHU_RULES = "[FEISHU_BRIDGE] Answer here; ignore Orca botRequest/handoff JSON; no orchestration reply. Image: `![alt](/abs/path)`. Quick replies: only when 2\u20133 topic-specific next steps fit, end with `<followups>a|b|c</followups>` (\u226412 chars each); else omit. [/FEISHU_BRIDGE]";
 async function runViaOrcaWorkspaceSession(params) {
   const orcaBin = await resolveOrcaBinary();
@@ -134684,7 +134670,7 @@ async function runViaOrcaWorkspaceSession(params) {
         }
       };
     }
-    const tabTitle = formatOrcaTabTitle(params.botName, params.chatType, params.threadId);
+    const tabTitle = params.sessionTitle ?? "\u98DE\u4E66";
     if (extracted.surface === "chat") {
       void runOrcaJson(
         orcaBin,
@@ -134881,9 +134867,7 @@ var OrcaAgentAdapter = class {
     const res = await runViaOrcaWorkspaceSession({
       agentId: this.id,
       fallbackDefaultAgentId: this.getFallbackDefault(),
-      botName: task.orcaContext?.botName ?? "Feishu",
-      chatType: task.orcaContext?.chatType,
-      threadId: task.orcaContext?.threadId,
+      sessionTitle: task.orcaContext?.sessionTitle,
       environment: task.environment,
       workspaceId: task.workspaceId,
       workspaceSelector: task.workspaceSelector,
@@ -136484,6 +136468,20 @@ async function listBotChats(client, options = {}) {
   }
 }
 __name(listBotChats, "listBotChats");
+async function getGroupName(client, chatId) {
+  try {
+    const chat = await client.im.v1.chat.get({ path: { chat_id: chatId } });
+    return chat.code ? null : chat.data?.name?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+__name(getGroupName, "getGroupName");
+async function newSessionTitle(client, chatId, chatType, botName) {
+  if (chatType === "p2p") return `\u98DE\u4E66 \xB7 ${botName} \xB7 \u79C1\u804A`;
+  return `${await getGroupName(client, chatId) || chatId} \xB7 \u98DE\u4E66 \xB7 ${botName}`;
+}
+__name(newSessionTitle, "newSessionTitle");
 
 // src/worker/feishu/qrOnboarding.ts
 var Lark3 = __toESM(require_lib2(), 1);
@@ -136520,6 +136518,7 @@ var QrOnboardingManager = class {
           scopes: {
             tenant: [
               "im:message",
+              "im:chat:read",
               "im:message.p2p_msg:readonly",
               "im:message.group_at_msg:readonly",
               "im:message:send_as_bot",
@@ -137073,7 +137072,7 @@ async function sendTextReply(client, params) {
   const res = await withFeishuRetry(
     () => client.im.v1.message.create({
       params: { receive_id_type: "chat_id" },
-      data: { receive_id: params.chatId, msg_type: "text", content }
+      data: { receive_id: params.chatId, msg_type: "text", content, ...params.uuid ? { uuid: params.uuid } : {} }
     })
   );
   return res?.data?.message_id;
@@ -137848,12 +137847,9 @@ __name(parseBuiltinCommand, "parseBuiltinCommand");
 var SESSIONS_STORAGE_KEY = "fab:sessions:v1";
 var MAX_TOTAL_SESSIONS = 100;
 var MAX_TURN_CHARS = 4e3;
-function makeSessionKey(chatType, chatId, senderOpenId, threadId) {
+function makeSessionKey(chatType, chatId, senderOpenId) {
   if (chatType === "p2p") {
     return `p2p:${senderOpenId || chatId}`;
-  }
-  if (chatType === "topic" || threadId) {
-    return `topic:${chatId}:${threadId || chatId}`;
   }
   return `group:${chatId}`;
 }
@@ -137926,7 +137922,7 @@ var SessionStore = class {
       botId: params.botId,
       chatId: params.chatId,
       chatType: params.chatType,
-      threadId: params.threadId ?? existing?.threadId,
+      threadId: params.threadId,
       senderOpenId: params.senderOpenId ?? existing?.senderOpenId,
       paused: existing?.paused,
       contextSynced: existing?.contextSynced,
@@ -138287,18 +138283,6 @@ var MessagePipeline = class {
       }, "sendMessage")
     };
   }
-  topicForReply(botId, msg) {
-    if (msg.chatType === "group" && msg.mentionedBot) {
-      return { ...msg, chatType: "topic", threadId: msg.messageId };
-    }
-    if (msg.chatType === "topic" && msg.rootMessageId && msg.rootMessageId !== msg.threadId) {
-      const rootKey = makeSessionKey("topic", msg.chatId, msg.senderOpenId, msg.rootMessageId);
-      if (this.sessions.get(botId, rootKey) || this.isChatBusy(botId, rootKey)) {
-        return { ...msg, threadId: msg.rootMessageId };
-      }
-    }
-    return msg;
-  }
   async handleIncomingMessage(bot, client, incoming) {
     const ruleResult = evaluateTriggerRules(bot, incoming);
     if (!ruleResult.allowed) {
@@ -138318,10 +138302,10 @@ var MessagePipeline = class {
       });
     } catch {
     }
-    const msg = this.topicForReply(bot.id, incoming);
-    const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId);
     const sourceChatType = incoming.chatType;
-    const isTopLevelGroupMention = sourceChatType === "group" && incoming.mentionedBot && msg.chatType === "topic";
+    const isTopLevelGroupMention = sourceChatType === "group" && incoming.mentionedBot;
+    const msg = isTopLevelGroupMention ? { ...incoming, chatType: "topic", threadId: incoming.messageId } : incoming;
+    const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId);
     let replyInThread = msg.chatType === "topic";
     let replyToMessageId = msg.messageId;
     if (this.plugins) {
@@ -138769,7 +138753,7 @@ ${enriched.warnings.join("\n")}` : "";
           bot.id,
           sessionKey,
           msg.chatId,
-          msg.chatType,
+          msg.chatType === "p2p" ? "p2p" : "group",
           true,
           msg.threadId,
           msg.senderOpenId
@@ -138789,7 +138773,7 @@ ${enriched.warnings.join("\n")}` : "";
         bot.id,
         sessionKey,
         msg.chatId,
-        msg.chatType,
+        msg.chatType === "p2p" ? "p2p" : "group",
         false,
         msg.threadId,
         msg.senderOpenId
@@ -138808,7 +138792,7 @@ ${enriched.warnings.join("\n")}` : "";
         bot.id,
         sessionKey,
         msg.chatId,
-        msg.chatType,
+        msg.chatType === "p2p" ? "p2p" : "group",
         false,
         msg.threadId,
         msg.senderOpenId
@@ -138983,7 +138967,7 @@ ${enriched.warnings.join("\n")}` : "";
         const summary = state === "done" ? `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002` : `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5F53\u524D\u5904\u4E8E **${state}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`;
         await sendCardReply(client, {
           chatId: rec.chatId,
-          ...rec.chatType === "topic" && rec.threadId?.startsWith("om_") ? { replyToMessageId: rec.threadId, replyInThread: true } : {},
+          ...rec.chatType !== "p2p" && rec.threadId?.startsWith("om_") ? { replyToMessageId: rec.threadId, replyInThread: true } : {},
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,
@@ -139065,8 +139049,7 @@ ${enriched.warnings.join("\n")}` : "";
       const sessionKey = makeSessionKey(
         payload.chatType,
         payload.chatId,
-        payload.operatorOpenId,
-        payload.threadId
+        payload.operatorOpenId
       );
       const cmd = parseBuiltinCommand(payload.prompt);
       if (cmd) {
@@ -139312,9 +139295,12 @@ ${enriched.warnings.join("\n")}` : "";
           safetyMode: params.bot.safetyMode,
           signal: controller.signal,
           orcaContext: {
-            botName: params.bot.name,
-            chatType: params.chatType,
-            threadId: params.threadId,
+            sessionTitle: existingBinding ? void 0 : await newSessionTitle(
+              params.client,
+              params.chatId,
+              params.chatType,
+              params.bot.name
+            ),
             existingBinding,
             onBinding: /* @__PURE__ */ __name(async (binding) => {
               if (this.sessions.isBoundElsewhere(
@@ -139328,8 +139314,8 @@ ${enriched.warnings.join("\n")}` : "";
                 botId: params.bot.id,
                 sessionKey: params.sessionKey,
                 chatId: params.chatId,
-                chatType: params.chatType,
-                threadId: params.threadId,
+                chatType: params.chatType === "p2p" ? "p2p" : "group",
+                threadId: replyInThread ? params.replyToMessageId : void 0,
                 senderOpenId: params.senderOpenId,
                 orcaSessionId: binding.orcaSessionId,
                 orcaHandle: binding.orcaHandle,
@@ -139533,8 +139519,8 @@ ${footer}`;
           botId: params.bot.id,
           sessionKey: params.sessionKey,
           chatId: params.chatId,
-          chatType: params.chatType,
-          threadId: params.threadId,
+          chatType: params.chatType === "p2p" ? "p2p" : "group",
+          threadId: replyInThread ? params.replyToMessageId : void 0,
           senderOpenId: params.senderOpenId,
           userText: params.prompt,
           assistantText: rawReplyText,
@@ -141806,6 +141792,19 @@ async function activate(orca) {
     }
     return res;
   });
+  async function chatClient(bot) {
+    const active = botManager.getClient(bot.id);
+    if (active) return active;
+    const secrets = await botStore.getSecrets(bot.id);
+    if (!secrets?.appSecret) return null;
+    return new Lark4.Client({
+      appId: bot.appId,
+      appSecret: secrets.appSecret,
+      domain: resolveLarkDomain(bot.domain),
+      loggerLevel: Lark4.LoggerLevel.error
+    });
+  }
+  __name(chatClient, "chatClient");
   orca.panels.handle("bots.listChats", async (raw) => {
     const input = validateListBotChatsInput(raw);
     const cfg = botStore.getConfig(input.botId);
@@ -141813,19 +141812,12 @@ async function activate(orca) {
       throw Object.assign(new Error(`Bot not found: ${input.botId}`), { code: "invalid_params" });
     }
     const verifiedSenders2 = listTrustedSourceVerifiedSenders(input.botId);
-    const secrets = await botStore.getSecrets(input.botId);
-    if (!secrets?.appSecret) {
-      logs.warn("chats", "Group list unavailable: identity_unavailable", input.botId);
-      return jsonClean2({ status: "identity_unavailable", verifiedSenders: verifiedSenders2 });
-    }
-    logs.registerSecret(secrets.appSecret);
     try {
-      const client = new Lark4.Client({
-        appId: cfg.appId,
-        appSecret: secrets.appSecret,
-        domain: resolveLarkDomain(cfg.domain),
-        loggerLevel: Lark4.LoggerLevel.error
-      });
+      const client = await chatClient(cfg);
+      if (!client) {
+        logs.warn("chats", "Group list unavailable: identity_unavailable", input.botId);
+        return jsonClean2({ status: "identity_unavailable", verifiedSenders: verifiedSenders2 });
+      }
       const result = await listBotChats(client, {
         query: input.query,
         page: input.page,
@@ -141886,6 +141878,31 @@ async function activate(orca) {
     return { bot, session };
   }
   __name(panelSession, "panelSession");
+  function panelGroup(raw) {
+    const target = panelSession(raw);
+    if (target.session.chatType !== "group" || !target.session.chatId) {
+      throw new Error("Select a group chat.");
+    }
+    return target;
+  }
+  __name(panelGroup, "panelGroup");
+  orca.panels.handle("sessions.groupName", async (raw) => {
+    const { bot, session } = panelGroup(raw);
+    const client = await chatClient(bot);
+    return { name: client ? await getGroupName(client, session.chatId) : null };
+  });
+  orca.panels.handle("sessions.sendGroupText", async (raw) => {
+    const { bot, session } = panelGroup(raw);
+    const { text, uuid } = raw;
+    if (typeof text !== "string" || !text.trim()) throw new Error("Enter a message.");
+    if (typeof uuid !== "string" || !/^[a-zA-Z0-9-]{1,50}$/.test(uuid)) throw new Error("Invalid message ID.");
+    if (!bot.enabled) throw new Error("Enable this bot before sending.");
+    const client = await chatClient(bot);
+    if (!client) throw new Error("Bot credentials unavailable.");
+    const messageId = await sendTextReply(client, { chatId: session.chatId, text, uuid });
+    if (!messageId) throw new Error("Feishu did not confirm delivery.");
+    return { messageId };
+  });
   orca.panels.handle("sessions.options", async (raw) => {
     const { bot, session } = panelSession(raw);
     return pipeline.sessionOptions(bot, session.sessionKey);
