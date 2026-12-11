@@ -166,15 +166,6 @@ export async function fetchRecentChatContext(
   }
 }
 
-interface QuotedMessageItem {
-  message_id?: string
-  chat_id?: string
-  msg_type?: string
-  deleted?: boolean
-  sender?: { id?: string; sender_type?: string }
-  body?: { content?: string }
-}
-
 const MAX_QUOTED_BUTTONS = 12
 const MAX_BUTTON_LINE_CHARS = 240
 const MISSING_BUTTON_TARGET = 'no visible HTTP(S) target on this button'
@@ -273,7 +264,7 @@ export async function fetchVerifiedCardContent(params: {
     const res = await getQuotedMessage(params.client, messageId)
     if (!res || res.code) return undefined
 
-    const items = (res.data?.items ?? []) as QuotedMessageItem[]
+    const items = res.data?.items ?? []
     const item = items.find((entry) => entry?.message_id === messageId)
     if (!item || item.deleted) return undefined
     // Without a readable chat_id we cannot prove the card belongs to this chat.
@@ -306,7 +297,7 @@ export async function fetchQuotedCardContext(params: {
     const res = await getQuotedMessage(params.client, parentId)
     if (!res || res.code) return QUOTE_UNAVAILABLE
 
-    const items = (res.data?.items ?? []) as QuotedMessageItem[]
+    const items = res.data?.items ?? []
     const item = items.find((entry) => entry?.message_id === parentId)
     if (!item || item.deleted || !item.chat_id || item.chat_id !== params.chatId) {
       return QUOTE_UNAVAILABLE
@@ -314,7 +305,7 @@ export async function fetchQuotedCardContext(params: {
 
     if (item.msg_type === 'text' || item.msg_type === 'post') {
       const parsed = JSON.parse(item.body?.content ?? '')
-      const { text } = readTextOrPost(item.msg_type, parsed)
+      const { text } = readTextOrPost(item.msg_type, parsed, item.mentions)
       if (!text.trim()) return QUOTE_UNAVAILABLE
       const label = item.msg_type === 'text' ? '普通文本' : '富文本'
       return [

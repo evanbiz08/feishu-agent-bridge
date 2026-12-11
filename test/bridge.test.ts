@@ -1429,6 +1429,7 @@ describe('Direct reply context', () => {
       parentType?: string
       parentResponse?: unknown
       parentBody?: unknown
+      parentMentions?: Array<{ key: string; name: string }>
       parentSender?: { id: string; sender_type: string }
     } = {}
   ): Promise<{
@@ -1499,6 +1500,7 @@ describe('Direct reply context', () => {
                       message_id: payload.path.message_id,
                       ...(chatId ? { chat_id: chatId } : {}),
                       msg_type: options.parentType ?? 'interactive',
+                      mentions: options.parentMentions,
                       ...(options.parentSender ? { sender: options.parentSender } : {}),
                       body: { content: JSON.stringify(options.parentBody ?? quotedCard) }
                     }
@@ -1585,6 +1587,29 @@ describe('Direct reply context', () => {
         assert.ok(finalPrompt.endsWith(`[用户本次提问]\n${question}`))
       }
     }
+  })
+
+  it('uses the quoted message’s mention names for complete tokens, preserving other text', async () => {
+    const { dispatched } = await runReply({
+      parentType: 'text',
+      parentBody: { text: '今天深圳天气？@_user_1\n  @_user_10、@_user_1；原文 @_user_12' },
+      parentMentions: [
+        { key: '@_user_1', name: '天气助手' },
+        { key: '@_user_10', name: '小林' }
+      ]
+    })
+    assert.ok(dispatched[0]?.quotedMessageContext?.includes(
+      '\n今天深圳天气？@天气助手\n  @小林、@天气助手；原文 @_user_12\n'
+    ))
+  })
+
+  it('uses the parent mention for a quoted post at-node without a display name', async () => {
+    const { dispatched } = await runReply({
+      parentType: 'post',
+      parentBody: { content: [[{ tag: 'text', text: '请看' }, { tag: 'at', user_id: '@_user_1' }]] },
+      parentMentions: [{ key: '@_user_1', name: '小林' }]
+    })
+    assert.ok(dispatched[0]?.quotedMessageContext?.includes('\n请看@小林\n'))
   })
 
   it('preserves the title, paragraph order and line breaks of a quoted post', async () => {

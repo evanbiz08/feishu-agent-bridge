@@ -135563,7 +135563,7 @@ function extractInteractiveCardText(content, options = {}) {
 __name(extractInteractiveCardText, "extractInteractiveCardText");
 
 // src/worker/feishu/messageParser.ts
-function extractPostContent(paragraphs) {
+function extractPostContent(paragraphs, mentionNames) {
   if (!Array.isArray(paragraphs)) return { text: "", attachments: [] };
   const lines = [];
   const attachments = [];
@@ -135577,8 +135577,10 @@ function extractPostContent(paragraphs) {
         parts.push(el.text);
       } else if (el.tag === "a" && typeof el.text === "string") {
         parts.push(el.href ? `${el.text} (${el.href})` : el.text);
-      } else if (el.tag === "at" && typeof el.user_name === "string") {
-        parts.push(`@${el.user_name}`);
+      } else if (el.tag === "at") {
+        const name = mentionNames?.get(el.user_id ?? "") ?? el.user_name;
+        if (typeof name === "string" && name) parts.push(`@${name}`);
+        else if (typeof el.text === "string") parts.push(el.text);
       } else if (el.tag === "code_block" && typeof el.text === "string") {
         parts.push(`
 \`\`\`
@@ -135603,10 +135605,20 @@ ${el.text}
   return { text: lines.join("\n"), attachments };
 }
 __name(extractPostContent, "extractPostContent");
-function readTextOrPost(messageType, parsed) {
+function readTextOrPost(messageType, parsed, mentions) {
+  const mentionNames = /* @__PURE__ */ new Map();
+  for (const mention of mentions ?? []) {
+    if (!mention.name?.trim()) continue;
+    if (mention.key) mentionNames.set(mention.key, mention.name);
+    if (mention.id) mentionNames.set(mention.id, mention.name);
+  }
   if (messageType === "text") {
+    const text = typeof parsed.text === "string" ? parsed.text : "";
     return {
-      text: typeof parsed.text === "string" ? parsed.text : "",
+      text: mentionNames.size ? text.replace(/@_user_\d+/g, (key) => {
+        const name = mentionNames.get(key);
+        return name ? `@${name}` : key;
+      }) : text,
       attachments: []
     };
   }
@@ -135615,7 +135627,7 @@ function readTextOrPost(messageType, parsed) {
   );
   if (!candidate) return { text: "", attachments: [] };
   const title = typeof candidate.title === "string" ? candidate.title.trim() : "";
-  const { text: body, attachments } = extractPostContent(candidate.content);
+  const { text: body, attachments } = extractPostContent(candidate.content, mentionNames);
   return {
     text: title ? `${title}
 ${body}`.trim() : body,
@@ -136017,7 +136029,7 @@ async function fetchQuotedCardContext(params) {
     }
     if (item.msg_type === "text" || item.msg_type === "post") {
       const parsed = JSON.parse(item.body?.content ?? "");
-      const { text } = readTextOrPost(item.msg_type, parsed);
+      const { text } = readTextOrPost(item.msg_type, parsed, item.mentions);
       if (!text.trim()) return QUOTE_UNAVAILABLE;
       const label = item.msg_type === "text" ? "\u666E\u901A\u6587\u672C" : "\u5BCC\u6587\u672C";
       return [
