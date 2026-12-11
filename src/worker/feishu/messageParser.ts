@@ -115,6 +115,35 @@ function extractPostContent(paragraphs: unknown): {
   return { text: lines.join('\n'), attachments }
 }
 
+export function readTextOrPost(messageType: 'text' | 'post', parsed: Record<string, unknown>): {
+  text: string
+  attachments: FeishuInboundAttachment[]
+} {
+  if (messageType === 'text') {
+    return {
+      text: typeof parsed.text === 'string' ? parsed.text : '',
+      attachments: []
+    }
+  }
+
+  const candidate = Array.isArray(parsed.content)
+    ? parsed
+    : ((parsed.zh_cn as Record<string, unknown> | undefined) ??
+      (parsed.en_us as Record<string, unknown> | undefined) ??
+      (Object.values(parsed).find(
+        (v) =>
+          v && typeof v === 'object' && Array.isArray((v as Record<string, unknown>).content)
+      ) as Record<string, unknown> | undefined))
+
+  if (!candidate) return { text: '', attachments: [] }
+  const title = typeof candidate.title === 'string' ? candidate.title.trim() : ''
+  const { text: body, attachments } = extractPostContent(candidate.content)
+  return {
+    text: title ? `${title}\n${body}`.trim() : body,
+    attachments
+  }
+}
+
 export function parseContentPayload(
   messageType: string,
   contentJson: string
@@ -137,12 +166,8 @@ export function parseContentPayload(
     return { text: contentJson.trim(), attachments: [], isMergeForward: false }
   }
 
-  if (messageType === 'text') {
-    return {
-      text: typeof parsed.text === 'string' ? parsed.text : '',
-      attachments: [],
-      isMergeForward: false
-    }
+  if (messageType === 'text' || messageType === 'post') {
+    return { ...readTextOrPost(messageType, parsed), isMergeForward: false }
   }
 
   if (messageType === 'image') {
@@ -179,26 +204,6 @@ export function parseContentPayload(
       attachments: fileKey
         ? [{ kind: 'file', fileKey, ...(fileName ? { fileName } : {}) }]
         : [],
-      isMergeForward: false
-    }
-  }
-
-  if (messageType === 'post') {
-    const candidate = Array.isArray(parsed.content)
-      ? parsed
-      : ((parsed.zh_cn as Record<string, unknown> | undefined) ??
-        (parsed.en_us as Record<string, unknown> | undefined) ??
-        (Object.values(parsed).find(
-          (v) =>
-            v && typeof v === 'object' && Array.isArray((v as Record<string, unknown>).content)
-        ) as Record<string, unknown> | undefined))
-
-    if (!candidate) return { text: '', attachments: [], isMergeForward: false }
-    const title = typeof candidate.title === 'string' ? candidate.title.trim() : ''
-    const { text: body, attachments } = extractPostContent(candidate.content)
-    return {
-      text: title ? `${title}\n${body}`.trim() : body,
-      attachments,
       isMergeForward: false
     }
   }

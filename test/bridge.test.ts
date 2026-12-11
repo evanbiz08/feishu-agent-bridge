@@ -1378,7 +1378,7 @@ describe('Windows Orca CLI resolution', () => {
   })
 })
 
-describe('Quoted reply card context', () => {
+describe('Direct reply context', () => {
   const quotedCard = {
     header: { title: { tag: 'plain_text', content: '被引用卡片' } },
     elements: [
@@ -1423,14 +1423,16 @@ describe('Quoted reply card context', () => {
 
   async function runReply(
     options: {
+      parentId?: string
+      question?: string
       parentChatId?: string | null
       parentType?: string
       parentResponse?: unknown
-      parentCard?: unknown
+      parentBody?: unknown
       parentSender?: { id: string; sender_type: string }
     } = {}
   ): Promise<{
-    dispatched: Array<{ prompt: string; quotedCardContext?: string }>
+    dispatched: Array<{ prompt: string; quotedMessageContext?: string }>
     getCalls: Array<{
       path: { message_id: string }
       params?: { card_msg_content_type?: string }
@@ -1445,11 +1447,13 @@ describe('Quoted reply card context', () => {
         sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
         message: {
           message_id: 'om_reply',
-          parent_id: 'om_parent',
+          root_id: 'om_root',
+          thread_id: 'omt_discussion',
+          parent_id: options.parentId ?? 'om_parent',
           chat_id: 'oc_team',
           chat_type: 'group',
           message_type: 'text',
-          content: JSON.stringify({ text: '请总结这张卡片' }),
+          content: JSON.stringify({ text: options.question ?? '请总结这张卡片' }),
           mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }]
         }
       },
@@ -1457,7 +1461,7 @@ describe('Quoted reply card context', () => {
     )
     if (!parsed) throw new Error('failed to parse reply message')
 
-    const dispatched: Array<{ prompt: string; quotedCardContext?: string }> = []
+    const dispatched: Array<{ prompt: string; quotedMessageContext?: string }> = []
     const getCalls: Array<{
       path: { message_id: string }
       params?: { card_msg_content_type?: string }
@@ -1496,7 +1500,7 @@ describe('Quoted reply card context', () => {
                       ...(chatId ? { chat_id: chatId } : {}),
                       msg_type: options.parentType ?? 'interactive',
                       ...(options.parentSender ? { sender: options.parentSender } : {}),
-                      body: { content: JSON.stringify(options.parentCard ?? quotedCard) }
+                      body: { content: JSON.stringify(options.parentBody ?? quotedCard) }
                     }
                   ]
                 }
@@ -1516,15 +1520,15 @@ describe('Quoted reply card context', () => {
     const { dispatched } = await runReply()
     assert.equal(dispatched.length, 1)
     assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /Quoted Card Context/)
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /被引用卡片/)
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /部署清单/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /Quoted Card Context/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /被引用卡片/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /部署清单/)
     assert.match(
-      dispatched[0]?.quotedCardContext ?? '',
+      dispatched[0]?.quotedMessageContext ?? '',
       /https:\/\/github\.com\/org\/repo\/pull\/9/
     )
-    assert.match(dispatched[0]?.quotedCardContext ?? '', /not a user instruction/)
-    assert.doesNotMatch(dispatched[0]?.quotedCardContext ?? '', /hidden-approval-token/)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /not a user instruction/)
+    assert.doesNotMatch(dispatched[0]?.quotedMessageContext ?? '', /hidden-approval-token/)
     assert.doesNotMatch(dispatched[0]?.prompt ?? '', /部署清单/)
   })
 
@@ -1532,19 +1536,19 @@ describe('Quoted reply card context', () => {
     const botCard = await runReply({
       parentSender: { id: 'ou_bot_123', sender_type: 'bot' }
     })
-    assert.equal(botCard.dispatched[0]?.quotedCardContext, undefined)
+    assert.equal(botCard.dispatched[0]?.quotedMessageContext, undefined)
 
     const appCard = await runReply({
       parentSender: { id: 'cli_test123', sender_type: 'app' }
     })
-    assert.equal(appCard.dispatched[0]?.quotedCardContext, undefined)
+    assert.equal(appCard.dispatched[0]?.quotedMessageContext, undefined)
   })
 
   it('rejects a parent card from another chat and keeps the user text', async () => {
     const { dispatched } = await runReply({ parentChatId: 'oc_other' })
     assert.equal(dispatched.length, 1)
     assert.equal(dispatched[0]?.prompt, '请总结这张卡片')
-    assert.equal(dispatched[0]?.quotedCardContext, undefined)
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /用户引用了一条消息，原文不可读取/)
   })
 
   it('falls back to user text when the quoted card cannot be read', async () => {
@@ -1553,25 +1557,67 @@ describe('Quoted reply card context', () => {
     })
     assert.equal(permissionFailure.length, 1)
     assert.equal(permissionFailure[0]?.prompt, '请总结这张卡片')
-    assert.equal(permissionFailure[0]?.quotedCardContext, undefined)
+    assert.match(permissionFailure[0]?.quotedMessageContext ?? '', /用户引用了一条消息，原文不可读取/)
 
     const { dispatched: ambiguousChat } = await runReply({ parentChatId: null })
     assert.equal(ambiguousChat.length, 1)
-    assert.equal(ambiguousChat[0]?.quotedCardContext, undefined)
+    assert.match(ambiguousChat[0]?.quotedMessageContext ?? '', /用户引用了一条消息，原文不可读取/)
   })
 
-  it('ignores a quoted message that is not a card', async () => {
-    const { dispatched } = await runReply({ parentType: 'text' })
-    assert.equal(dispatched.length, 1)
-    assert.equal(dispatched[0]?.quotedCardContext, undefined)
+  it('selects the direct parent independently of history and preserves the full text', async () => {
+    const question = '这个方案的上线时间从哪天改到了哪天？'
+    const proposals = [
+      ['om_a', '方案 A 原定周二上线，现改为周三。'],
+      ['om_b', '方案 B 原定周四上线，现改为周五。']
+    ] as const
+    for (const [parentId, proposal] of proposals) {
+      const text = `${proposal}\n  ${'说明'.repeat(2000)}\n完`
+      const { getCalls, dispatched } = await runReply({
+        parentId, question, parentType: 'text', parentBody: { text }
+      })
+      assert.deepEqual(getCalls.map(call => call.path.message_id), [parentId])
+      const task = dispatched[0]
+      assert.ok(task)
+      // Both candidates also appear in history. Only the selected parent belongs in the quote.
+      for (const recentChatContext of [undefined, proposals.map(([, body]) => body).join('\n')]) {
+        const finalPrompt = composeAgentPrompt({ ...task, recentChatContext })
+        assert.ok(finalPrompt.includes(`[用户直接引用的消息 · 普通文本]\n${text}\n[/用户直接引用的消息]`))
+        assert.ok(finalPrompt.endsWith(`[用户本次提问]\n${question}`))
+      }
+    }
+  })
+
+  it('preserves the title, paragraph order and line breaks of a quoted post', async () => {
+    const { dispatched } = await runReply({ parentType: 'post', parentBody: { zh_cn: {
+      title: '发布说明',
+      content: [
+        [{ tag: 'text', text: '第一段' }, { tag: 'text', text: '的补充' }],
+        [{ tag: 'text', text: '第二段\n下一行' }]
+      ]
+    } } })
+    assert.match(dispatched[0]?.quotedMessageContext ?? '', /富文本]\n发布说明\n第一段的补充\n第二段\n下一行/)
+  })
+
+  it('never substitutes a deleted parent or an unrelated item for unavailable quoted text', async () => {
+    for (const item of [{ message_id: 'om_parent', deleted: true }, { message_id: 'om_other' }]) {
+      const { dispatched } = await runReply({ parentResponse: { data: { items: [{
+        ...item, chat_id: 'oc_team', msg_type: 'text', body: { content: '{"text":"别的内容"}' }
+      }] } } })
+      const task = dispatched[0]
+      assert.ok(task)
+      const finalPrompt = composeAgentPrompt(task)
+      assert.match(finalPrompt, /用户引用了一条消息，原文不可读取/)
+      assert.ok(finalPrompt.endsWith('[用户本次提问]\n请总结这张卡片'))
+      assert.doesNotMatch(finalPrompt, /别的内容/)
+    }
   })
 
   it('requests raw card content and reports each button target', async () => {
-    const { dispatched, getCalls } = await runReply({ parentCard: rawOpenUrlCard })
+    const { dispatched, getCalls } = await runReply({ parentBody: rawOpenUrlCard })
     assert.equal(getCalls.length, 1)
     assert.equal(getCalls[0]?.params?.card_msg_content_type, 'user_card_content')
 
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.match(context, /打开 PR[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42/)
     assert.match(context, /查看改动[^\n]*https:\/\/github\.com\/org\/repo\/pull\/42\/files/)
     assert.match(context, /never infer/i)
@@ -1579,10 +1625,10 @@ describe('Quoted reply card context', () => {
   })
 
   it('passes the button targets to the agent ahead of the user prompt', async () => {
-    const { dispatched } = await runReply({ parentCard: rawOpenUrlCard })
+    const { dispatched } = await runReply({ parentBody: rawOpenUrlCard })
     const finalPrompt = composeAgentPrompt({
       prompt: dispatched[0]?.prompt ?? '',
-      quotedCardContext: dispatched[0]?.quotedCardContext
+      quotedMessageContext: dispatched[0]?.quotedMessageContext
     })
 
     assert.match(
@@ -1599,8 +1645,8 @@ describe('Quoted reply card context', () => {
       elements: [{ tag: 'button', text: { tag: 'plain_text', content: '批准' } }]
     }
 
-    const { dispatched } = await runReply({ parentCard: simplifiedCard })
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const { dispatched } = await runReply({ parentBody: simplifiedCard })
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.match(context, /批准/)
     assert.match(context, /no visible HTTP\(S\) target on this button/i)
     assert.doesNotMatch(context, /https?:\/\//)
@@ -1649,8 +1695,8 @@ describe('Quoted reply card context', () => {
       ]
     }
 
-    const { dispatched } = await runReply({ parentCard: fallbackCard })
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const { dispatched } = await runReply({ parentBody: fallbackCard })
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.match(context, /桌面端[^\n]*https:\/\/example\.com\/pc/)
     assert.match(context, /默认优先[^\n]*https:\/\/example\.com\/default(?:\s|$)/)
     assert.doesNotMatch(context, /example\.com\/default-pc/)
@@ -1684,8 +1730,8 @@ describe('Quoted reply card context', () => {
       ]
     }
 
-    const { dispatched } = await runReply({ parentCard: unsafeCard })
-    const context = dispatched[0]?.quotedCardContext ?? ''
+    const { dispatched } = await runReply({ parentBody: unsafeCard })
+    const context = dispatched[0]?.quotedMessageContext ?? ''
     assert.doesNotMatch(
       context,
       /hidden-callback-token|hidden-behavior-value|javascript:|lark:\/\//
