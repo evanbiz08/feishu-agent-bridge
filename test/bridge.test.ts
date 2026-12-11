@@ -22,6 +22,7 @@ import {
   parseBuiltinCommand
 } from '../src/worker/rules/ruleEngine.ts'
 import { makeSessionKey, SessionStore } from '../src/worker/session/sessionStore.ts'
+import type { OrcaRunContext } from '../src/worker/agents/adapters.ts'
 import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
 import {
   resolveLinuxOrcaCliPath,
@@ -61,6 +62,7 @@ import {
 } from '../src/shared/chatDirectory.ts'
 import {
   listBotChats,
+  newSessionTitle,
   type ChatListClient
 } from '../src/worker/feishu/chatDirectory.ts'
 import {
@@ -287,7 +289,8 @@ describe('Feishu mention routing', () => {
     messageId = 'om_mention',
     text = '@_user_1',
     mentionsBot = true,
-    knownSessionKey,
+    sender = 'ou_member',
+    chatId = 'oc_team',
     includeHistory = true,
     autoFetchThreadContext = true
   }: {
@@ -296,19 +299,20 @@ describe('Feishu mention routing', () => {
     messageId?: string
     text?: string
     mentionsBot?: boolean
-    knownSessionKey?: string
+    sender?: string
+    chatId?: string
     includeHistory?: boolean
     autoFetchThreadContext?: boolean
   } = {}) {
     const bot = makeBot({
       autoFetchThreadContext,
-      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member', 'ou_other'] }
     })
     const parsed = parseFeishuMessageEvent({
-      sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
+      sender: { sender_type: 'user', sender_id: { open_id: sender } },
       message: {
         message_id: messageId,
-        chat_id: 'oc_team',
+        chat_id: chatId,
         chat_type: chatType,
         root_id: 'om_root',
         thread_id: threadId,
@@ -331,7 +335,7 @@ describe('Feishu mention routing', () => {
     const pipeline = new MessagePipeline({
       orca: { panels: { post: () => undefined } },
       botStore: { recordMessageReceived: async () => undefined },
-      sessions: { get: (_botId: string, key: string) => key === knownSessionKey ? { key } : undefined },
+      sessions: new SessionStore(),
       logs: { info: () => undefined }
     } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
     Object.assign(pipeline, {
@@ -340,7 +344,7 @@ describe('Feishu mention routing', () => {
 
     const message = (messageId: string, text: string, topicId = 'omt_topic') => ({
       message_id: messageId,
-      chat_id: 'oc_team',
+      chat_id: chatId,
       thread_id: topicId,
       msg_type: 'text',
       body: { content: JSON.stringify({ text }) }
@@ -387,7 +391,7 @@ describe('Feishu mention routing', () => {
   it('uses the thread ID provided by Feishu in group events', async () => {
     const { requests, dispatched } = await receiveMention({ chatType: 'group', threadId: 'omt_topic' })
     assert.deepEqual(requests, ['list:thread:omt_topic', 'get:om_root'])
-    assert.equal(dispatched[0]?.sessionKey, 'topic:oc_team:omt_topic')
+    assert.equal(dispatched[0]?.sessionKey, 'group:oc_team')
   })
 
   it('replies in the topic when its history cannot be read', async () => {
@@ -416,26 +420,31 @@ describe('Feishu mention routing', () => {
     assert.match(replies[0].data.content, /在这个话题里/)
   })
 
-  it('starts a separate topic session for each top-level group mention with a task', async () => {
-    for (const messageId of ['om_first', 'om_second']) {
-      const { requests, dispatched } = await receiveMention({ chatType: 'group', messageId, text: '@_user_1 检查导入' })
+  it('routes top-level mentions to the group session while replying in their own threads', async () => {
+    for (const [messageId, sender] of [['om_first', 'ou_member'], ['om_second', 'ou_other']] as const) {
+      const { requests, dispatched } = await receiveMention({ chatType: 'group', messageId, sender, text: '@_user_1 检查导入' })
       assert.deepEqual(requests, ['list:chat:oc_team'])
       assert.equal(dispatched.length, 1)
       assert.ok(dispatched[0])
       assert.equal(dispatched[0].chatType, 'topic')
       assert.equal(dispatched[0].replyToMessageId, messageId)
       assert.equal(dispatched[0].threadId, messageId)
-      assert.equal(dispatched[0].sessionKey, `topic:oc_team:${messageId}`)
+      assert.equal(dispatched[0].sessionKey, 'group:oc_team')
     }
   })
 
-  it('resumes the root session while fetching follow-up history by the Feishu thread ID', async () => {
-    const { requests, dispatched } = await receiveMention({
-      chatType: 'group', threadId: 'omt_topic', knownSessionKey: 'topic:oc_team:om_root'
-    })
-    assert.deepEqual(requests, ['list:thread:omt_topic', 'get:om_root'])
-    assert.equal(dispatched[0]?.sessionKey, 'topic:oc_team:om_root')
-    assert.equal(dispatched[0]?.replyToMessageId, 'om_mention')
+  it('shares a group session across topics and keeps other groups independent', async () => {
+    for (const [chatId, threadId] of [
+      ['oc_team', 'omt_first'], ['oc_team', 'omt_second'], ['oc_design', 'omt_third']
+    ] as const) {
+      const { requests, dispatched } = await receiveMention({
+        chatType: 'group', chatId, threadId, text: '@_user_1 继续'
+      })
+      assert.ok(requests.includes(`list:thread:${threadId}`))
+      assert.equal(dispatched[0]?.sessionKey, `group:${chatId}`)
+      assert.equal(dispatched[0]?.threadId, threadId)
+      assert.equal(dispatched[0]?.replyToMessageId, 'om_mention')
+    }
   })
 
   it('keeps private messages private and ignores group messages without a required mention', async () => {
@@ -465,7 +474,17 @@ describe('Feishu mention routing', () => {
       triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
     })
     const sessions = new SessionStore()
-    const adapter = { displayName: 'Test agent', run: async () => ({ ok: true, text: '测试任务已完成' }) }
+    const runs: Array<[string | undefined, string | undefined]> = []
+    const adapter = {
+      displayName: 'Test agent',
+      run: async ({ orcaContext }: { orcaContext: OrcaRunContext }) => {
+        runs.push([orcaContext.sessionTitle, orcaContext.existingBinding?.orcaSessionId])
+        if (!orcaContext.existingBinding) {
+          await orcaContext.onBinding({ orcaSessionId: 'session-1', orcaHandle: 'chat-1', orcaSurface: 'chat' })
+        }
+        return { ok: true, text: '测试任务已完成' }
+      }
+    }
     const pipeline = new MessagePipeline({
       orca: { host: { has: () => false }, panels: { post: () => {} } },
       agents: { getAdapter: () => adapter, displayNameOf: () => adapter.displayName },
@@ -473,16 +492,21 @@ describe('Feishu mention routing', () => {
       logs: { info: () => {}, error: assert.fail },
       sessions
     } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
-    const completed = new Promise<void>((resolve) => {
-      pipeline.attachBotManager({
-        getRuntime: () => ({ activeTasks: 0 }),
-        adjustActiveTasks: (_id: string, delta: number) => { if (delta === -1) resolve() }
-      } as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
-    })
+    let finishTask: () => void
+    pipeline.attachBotManager({
+      getRuntime: () => ({ activeTasks: 0 }),
+      adjustActiveTasks: (_id: string, delta: number) => { if (delta === -1) finishTask() }
+    } as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
     type SentMessage = { path: { message_id: string }; data: { content: string; reply_in_thread?: boolean } }
     const replies: SentMessage[] = []
     const updates: SentMessage[] = []
-    const client = { im: { v1: { message: {
+    const lookups: string[] = []
+    const client = { im: { v1: { chat: {
+      get: async ({ path }: { path: { chat_id: string } }) => {
+        lookups.push(path.chat_id)
+        return { data: { name: '产品讨论群' } }
+      }
+    }, message: {
       reply: async (message: SentMessage) => {
         replies.push(message)
         return { data: { message_id: `om_reply_${replies.length}` } }
@@ -498,17 +522,39 @@ describe('Feishu mention routing', () => {
       }
     }, bot.botOpenId)
     assert.ok(msg)
-    await pipeline.handleIncomingMessage(bot, client, msg)
-    assert.ok(replies[0])
-    const confirm = JSON.parse(replies[0].data.content).elements.find((element: { tag: string }) => element.tag === 'action')
-    await pipeline.handleCardAction(bot, client, { ...confirm.actions[0].value, operatorOpenId: 'ou_member' })
-    await completed
+    for (const messageId of ['om_root', 'om_next']) {
+      const completed = new Promise<void>(resolve => { finishTask = resolve })
+      await pipeline.handleIncomingMessage(bot, client, { ...msg, messageId })
+      const approval = replies.at(-1)
+      assert.ok(approval)
+      const confirm = JSON.parse(approval.data.content).elements.find((element: { tag: string }) => element.tag === 'action')
+      await pipeline.handleCardAction(bot, client, { ...confirm.actions[0].value, operatorOpenId: 'ou_member' })
+      await completed
+      assert.equal(updates.at(-1)?.path.message_id, `om_reply_${replies.length}`)
+      assert.match(updates.at(-1)?.data.content ?? '', /测试任务已完成/)
+    }
     assert.deepEqual(replies.map((r) => [r.path.message_id, r.data.reply_in_thread]), [
-      ['om_root', true], ['om_root', true]
+      ['om_root', true], ['om_root', true], ['om_next', true], ['om_next', true]
     ])
-    assert.equal(updates.at(-1)?.path.message_id, 'om_reply_2')
-    assert.match(updates.at(-1)?.data.content ?? '', /测试任务已完成/)
+    assert.deepEqual(runs, [['产品讨论群 · 飞书 · DevBot', undefined], [undefined, 'session-1']])
+    assert.deepEqual(lookups, ['oc_team'])
+    assert.deepEqual(sessions.listByBot(bot.id).map(s => s.turns.map(turn => turn.role)), [
+      ['user', 'assistant', 'user', 'assistant']
+    ])
     assert.equal(pipeline.listRecentTasks()[0]?.status, 'success')
+  })
+
+  it('uses the group ID when metadata is unavailable and skips the lookup for private messages', async () => {
+    const lookups: string[] = []
+    const client = { im: { v1: { chat: {
+      get: async ({ path }: { path: { chat_id: string } }) => {
+        lookups.push(path.chat_id)
+        throw new Error('permission denied')
+      }
+    } } } } as unknown as Parameters<typeof newSessionTitle>[0]
+    assert.equal(await newSessionTitle(client, 'oc_team', 'group', '助手'), 'oc_team · 飞书 · 助手')
+    assert.equal(await newSessionTitle(client, 'oc_dm', 'p2p', '助手'), '飞书 · 助手 · 私聊')
+    assert.deepEqual(lookups, ['oc_team'])
   })
 })
 

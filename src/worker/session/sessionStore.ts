@@ -9,14 +9,10 @@ const MAX_TURN_CHARS = 4000
 export function makeSessionKey(
   chatType: FeishuChatType,
   chatId: string,
-  senderOpenId: string,
-  threadId?: string
+  senderOpenId: string
 ): string {
   if (chatType === 'p2p') {
     return `p2p:${senderOpenId || chatId}`
-  }
-  if (chatType === 'topic' || threadId) {
-    return `topic:${chatId}:${threadId || chatId}`
   }
   return `group:${chatId}`
 }
@@ -111,7 +107,7 @@ export class SessionStore {
       botId: params.botId,
       chatId: params.chatId,
       chatType: params.chatType,
-      threadId: params.threadId ?? existing?.threadId,
+      threadId: params.threadId,
       senderOpenId: params.senderOpenId ?? existing?.senderOpenId,
       paused: existing?.paused,
       contextSynced: existing?.contextSynced,
