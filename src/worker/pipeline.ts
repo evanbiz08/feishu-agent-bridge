@@ -23,10 +23,10 @@ import {
   sendTextReply,
   StreamingCardSession
 } from './feishu/cardBuilder'
-import { fetchQuotedCardContext, fetchRecentChatContext } from './feishu/contextFetcher'
+import { fetchQuotedMessageContext, fetchRecentChatContext } from './feishu/contextFetcher'
 import { extractAiFollowUps, pushFeishuFollowUps } from './feishu/followUp'
 import type { ParsedFeishuMessage } from './feishu/messageParser'
-import { enrichIncomingMessage } from './feishu/multimodal'
+import { createContextImageReader, enrichIncomingMessage } from './feishu/multimodal'
 import {
   extractAndUploadAgentMedia,
   type UploadedReplyImage
@@ -474,6 +474,7 @@ export class MessagePipeline {
         ? `${pluginExtraContexts.join('\n\n')}\n\n${basePromptText}`
         : basePromptText
     const topicMentionOnly = !promptText && incoming.chatType === 'topic' && incoming.mentionedBot
+    const readImage = createContextImageReader(client, bot.id, this.logs)
     let recentChatContext: string | undefined
     if (bot.autoFetchThreadContext !== false && msg.chatType !== 'p2p' && (promptText || topicMentionOnly)) {
       recentChatContext = await fetchRecentChatContext({
@@ -482,7 +483,8 @@ export class MessagePipeline {
         threadId: incoming.threadId,
         rootMessageId: incoming.rootMessageId,
         currentMessageId: msg.messageId,
-        limit: bot.chatContextMessageLimit
+        limit: bot.chatContextMessageLimit,
+        readImage
       })
     }
 
@@ -534,12 +536,13 @@ export class MessagePipeline {
     // direct quote separately from the history and the user's own question.
     let quotedMessageContext: string | undefined
     if (promptText && msg.parentMessageId) {
-      const quoted = await fetchQuotedCardContext({
+      const quoted = await fetchQuotedMessageContext({
         client,
         chatId: msg.chatId,
         parentMessageId: msg.parentMessageId,
         ownBotOpenId: bot.botOpenId,
-        ownAppId: bot.appId
+        ownAppId: bot.appId,
+        readImage
       })
       if (quoted) quotedMessageContext = quoted
     }

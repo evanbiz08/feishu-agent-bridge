@@ -100,8 +100,9 @@ function extractPostContent(paragraphs: unknown, mentionNames?: ReadonlyMap<stri
         else if (typeof el.text === 'string') parts.push(el.text)
       } else if (el.tag === 'code_block' && typeof el.text === 'string') {
         parts.push(`\n\`\`\`\n${el.text}\n\`\`\`\n`)
-      } else if (el.tag === 'img' && typeof el.image_key === 'string' && el.image_key) {
-        attachments.push({ kind: 'image', fileKey: el.image_key })
+      } else if (el.tag === 'img') {
+        // Keep the position even when Feishu omits the key for an unavailable image.
+        attachments.push({ kind: 'image', fileKey: typeof el.image_key === 'string' ? el.image_key.trim() : '' })
       } else if (el.tag === 'media' && typeof el.file_key === 'string' && el.file_key) {
         attachments.push({
           kind: 'file',
