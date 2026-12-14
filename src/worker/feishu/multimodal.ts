@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -7,10 +7,11 @@ import { findBinary, spawnCli } from '../agents/cliRunner'
 import type { LogStore } from '../store/logStore'
 import { parseContentPayload, type ParsedFeishuMessage } from './messageParser'
 import { extractInteractiveCardText, MAX_MERGED_CARD_TEXT_CHARS } from './cardText'
+import { sendImageToSshHost } from './remoteImage'
 
 const MEDIA_ROOT = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
 const MEDIA_TTL_MS = 24 * 60 * 60 * 1000
-let lastPruneAt = 0
+const lastPruneAt = new Map<string, number>()
 
 export interface EnrichedInboundResult {
   promptText: string
@@ -54,8 +55,8 @@ async function ensureMediaDir(botId: string): Promise<string> {
   await mkdir(dir, { recursive: true, mode: 0o700 })
 
   const now = Date.now()
-  if (now - lastPruneAt > 30 * 60 * 1000) {
-    lastPruneAt = now
+  if (now - (lastPruneAt.get(dir) ?? 0) > 30 * 60 * 1000) {
+    lastPruneAt.set(dir, now)
     void pruneOldMedia(dir, now).catch(() => undefined)
   }
   return dir
@@ -72,10 +73,15 @@ async function pruneOldMedia(dir: string, now: number): Promise<void> {
   }
 }
 
-async function downloadMessageImage(client: Lark.Client, dir: string, messageId: string, fileKey: string) {
+async function downloadMessageImage(client: Lark.Client, dir: string, messageId: string, fileKey: string, identity: string) {
   if (!fileKey) throw new Error('Missing image key')
-  const id = randomUUID()
-  const tmpPath = path.join(dir, `img_${id}.tmp`)
+  const id = createHash('sha256').update(JSON.stringify([identity, messageId, fileKey])).digest('hex')
+  const base = path.join(dir, `screenshot_${id}`)
+  for (const ext of ['.png', '.jpg', '.webp', '.gif', '.bmp']) {
+    const cached = await stat(base + ext).catch(() => undefined)
+    if (cached?.isFile() && cached.size && Date.now() - cached.mtimeMs < MEDIA_TTL_MS) return base + ext
+  }
+  const tmpPath = path.join(dir, `img_${randomUUID()}.tmp`)
   try {
     const resource = await client.im.v1.messageResource.get({
       path: { message_id: messageId, file_key: fileKey },
@@ -86,7 +92,7 @@ async function downloadMessageImage(client: Lark.Client, dir: string, messageId:
     const handle = await open(tmpPath, 'r')
     const { bytesRead } = await handle.read(header).finally(() => handle.close())
     if (!bytesRead) throw new Error('Empty image resource')
-    const filePath = path.join(dir, `screenshot_${id}${detectImageExt(header.subarray(0, bytesRead))}`)
+    const filePath = base + detectImageExt(header.subarray(0, bytesRead))
     await rename(tmpPath, filePath)
     return filePath
   } catch (err) {
@@ -95,21 +101,49 @@ async function downloadMessageImage(client: Lark.Client, dir: string, messageId:
   }
 }
 
-/** History and the direct quote can reference the same resource in one turn. */
-export function createContextImageReader(client: Lark.Client, botId: string, logs: LogStore) {
-  const files = new Map<string, string>()
-  return async (messageId: string, fileKey: string): Promise<string> => {
+type ImageTarget = { environment?: string; imageSshHost?: string; appId?: string; domain?: string }
+const inFlight = new Map<string, Promise<string>>()
+const remoteFiles = new Map<string, { path: string; expires: number }>()
+
+function coalesce(key: string, load: () => Promise<string>): Promise<string> {
+  const pending = inFlight.get(key)
+  if (pending) return pending
+  const task = load().finally(() => inFlight.delete(key))
+  inFlight.set(key, task)
+  return task
+}
+
+async function resolveImage(client: Lark.Client, botId: string, target: ImageTarget, messageId: string, fileKey: string) {
+  const remote = Boolean(target.environment && target.environment !== 'local')
+  const host = target.imageSshHost?.trim()
+  if (remote && !host) throw new Error('请配置当前远程环境的 SSH 主机别名')
+  const identity = JSON.stringify([target.domain, target.appId])
+  const key = JSON.stringify([botId, identity, messageId, fileKey])
+  const localPath = await coalesce(key, async () =>
+    downloadMessageImage(client, await ensureMediaDir(botId), messageId, fileKey, identity))
+  if (!remote || !host) return localPath
+  const remoteKey = JSON.stringify([localPath, target.environment, host])
+  const cached = remoteFiles.get(remoteKey)
+  if (cached && cached.expires > Date.now()) return cached.path
+  return coalesce(remoteKey, async () => {
+    const remotePath = await sendImageToSshHost(host, localPath)
+    if (remoteFiles.size >= 1024) remoteFiles.delete(remoteFiles.keys().next().value!)
+    remoteFiles.set(remoteKey, { path: remotePath, expires: Date.now() + MEDIA_TTL_MS / 2 })
+    return remotePath
+  })
+}
+
+export function createContextImageReader(client: Lark.Client, botId: string, logs: LogStore, target: ImageTarget = {}) {
+  const turn = new Map<string, Promise<string>>()
+  return (messageId: string, fileKey: string): Promise<string> => {
     const key = JSON.stringify([messageId, fileKey])
-    const cached = files.get(key)
+    const cached = turn.get(key)
     if (cached) return cached
-    let result: string
-    try {
-      result = await downloadMessageImage(client, await ensureMediaDir(botId), messageId, fileKey)
-    } catch (err) {
-      logs.warn('feishu', `Failed to download context image (${messageId}): ${String(err)}`, botId)
-      result = '读取失败'
-    }
-    files.set(key, result)
+    const result = resolveImage(client, botId, target, messageId, fileKey).catch(err => {
+      logs.warn('feishu', `Failed to prepare context image (${messageId}): ${String(err)}`, botId)
+      return target.environment && target.environment !== 'local' ? '读取失败（请检查远程图片传输 SSH 配置）' : '读取失败'
+    })
+    turn.set(key, result)
     return result
   }
 }
@@ -282,6 +316,7 @@ export async function enrichIncomingMessage(params: {
   botId: string
   msg: ParsedFeishuMessage
   logs: LogStore
+  imageTarget?: ImageTarget
 }): Promise<EnrichedInboundResult> {
   const { client, botId, msg, logs } = params
   const downloadedImages: string[] = []
@@ -319,10 +354,12 @@ export async function enrichIncomingMessage(params: {
 
       if (att.kind === 'image') {
         try {
-          downloadedImages.push(await downloadMessageImage(client, dir, msg.messageId, att.fileKey))
+          downloadedImages.push(await resolveImage(client, botId, params.imageTarget ?? {}, msg.messageId, att.fileKey))
         } catch (err) {
           logs.warn('feishu', `Failed to download image (${att.fileKey}): ${String(err)}`, botId)
-          warnings.push('图片下载失败（请检查飞书后台是否开启 `im:resource` 获取消息资源权限）。')
+          warnings.push(params.imageTarget?.environment && params.imageTarget.environment !== 'local'
+            ? '远程图片读取失败（请检查 SSH 主机别名及飞书图片权限）。'
+            : '图片下载失败（请检查飞书后台是否开启 `im:resource` 获取消息资源权限）。')
         }
       } else if (att.kind === 'audio') {
         try {

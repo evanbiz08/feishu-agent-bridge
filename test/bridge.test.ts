@@ -298,7 +298,8 @@ describe('Feishu mention routing', () => {
     sender = 'ou_member',
     chatId = 'oc_team',
     includeHistory = true,
-    autoFetchThreadContext = true
+    autoFetchThreadContext = true,
+    shareGroupSession = false
   }: {
     chatType?: 'group' | 'topic' | 'p2p'
     threadId?: string
@@ -309,9 +310,11 @@ describe('Feishu mention routing', () => {
     chatId?: string
     includeHistory?: boolean
     autoFetchThreadContext?: boolean
+    shareGroupSession?: boolean
   } = {}) {
     const bot = makeBot({
       autoFetchThreadContext,
+      shareGroupSession,
       triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member', 'ou_other'] }
     })
     const parsed = parseFeishuMessageEvent({
@@ -397,7 +400,7 @@ describe('Feishu mention routing', () => {
   it('uses the thread ID provided by Feishu in group events', async () => {
     const { requests, dispatched } = await receiveMention({ chatType: 'group', threadId: 'omt_topic' })
     assert.deepEqual(requests, ['list:thread:omt_topic', 'get:om_root'])
-    assert.equal(dispatched[0]?.sessionKey, 'group:oc_team')
+    assert.equal(dispatched[0]?.sessionKey, 'topic:oc_team:omt_topic')
   })
 
   it('replies in the topic when its history cannot be read', async () => {
@@ -428,7 +431,7 @@ describe('Feishu mention routing', () => {
 
   it('routes top-level mentions to the group session while replying in their own threads', async () => {
     for (const [messageId, sender] of [['om_first', 'ou_member'], ['om_second', 'ou_other']] as const) {
-      const { requests, dispatched } = await receiveMention({ chatType: 'group', messageId, sender, text: '@_user_1 检查导入' })
+      const { requests, dispatched } = await receiveMention({ chatType: 'group', messageId, sender, shareGroupSession: true, text: '@_user_1 检查导入' })
       assert.deepEqual(requests, ['list:chat:oc_team'])
       assert.equal(dispatched.length, 1)
       assert.ok(dispatched[0])
@@ -444,7 +447,7 @@ describe('Feishu mention routing', () => {
       ['oc_team', 'omt_first'], ['oc_team', 'omt_second'], ['oc_design', 'omt_third']
     ] as const) {
       const { requests, dispatched } = await receiveMention({
-        chatType: 'group', chatId, threadId, text: '@_user_1 继续'
+        chatType: 'group', chatId, threadId, shareGroupSession: true, text: '@_user_1 继续'
       })
       assert.ok(requests.includes(`list:thread:${threadId}`))
       assert.equal(dispatched[0]?.sessionKey, `group:${chatId}`)
@@ -574,6 +577,7 @@ describe('Feishu mention routing', () => {
     })
 
     const bot = makeBot({
+      shareGroupSession: true,
       autoFetchThreadContext: false,
       reactionEnabled: false,
       triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
@@ -1597,7 +1601,7 @@ describe('Direct reply context', () => {
         client, chatId: 'oc_team', threadId, currentMessageId: 'om_current', readImage
       })
       const quote = await fetchQuotedMessageContext({ client, chatId: 'oc_team', parentMessageId: 'om_first', readImage })
-      assert.deepEqual(requests, ['om_first/img_a', 'om_mixed/img_b', 'om_mixed/img_c'])
+      assert.deepEqual(requests, threadId ? [] : ['om_first/img_a', 'om_mixed/img_b', 'om_mixed/img_c'])
       assert.match(history, /第 1 张图片：[\s\S]*稍后对比[\s\S]*附图[\s\S]*第 2 张图片：[^\n]+\n  第 3 张图片：/)
       const paths = [...history.matchAll(/第 \d+ 张图片：([^\n]+)/g)].map(match => match[1]!)
       assert.equal(paths.length, 3)

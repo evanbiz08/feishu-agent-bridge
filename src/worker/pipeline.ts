@@ -42,6 +42,7 @@ import type { LogStore } from './store/logStore'
 interface PendingConfirmation {
   token: string
   botId: string
+  environment: string
   chatId: string
   chatType: FeishuChatType
   threadId?: string
@@ -325,10 +326,16 @@ export class MessagePipeline {
     const sourceChatType = incoming.chatType
     const isTopLevelGroupMention = sourceChatType === 'group' && incoming.mentionedBot
     // Feishu creates a thread on the first reply_in_thread to a group mention.
-    const msg: ParsedFeishuMessage = isTopLevelGroupMention
+    let msg: ParsedFeishuMessage = isTopLevelGroupMention
       ? { ...incoming, chatType: 'topic', threadId: incoming.messageId }
       : incoming
-    const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId)
+    if (!bot.shareGroupSession && incoming.chatType === 'topic' && incoming.rootMessageId && incoming.rootMessageId !== incoming.threadId) {
+      const rootKey = makeSessionKey('topic', msg.chatId, msg.senderOpenId, incoming.rootMessageId)
+      if (this.sessions.get(bot.id, rootKey) || this.isChatBusy(bot.id, rootKey)) {
+        msg = { ...msg, threadId: incoming.rootMessageId }
+      }
+    }
+    const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId, bot.shareGroupSession)
     let replyInThread = msg.chatType === 'topic'
     let replyToMessageId = msg.messageId
     if (this.plugins) {
@@ -433,6 +440,7 @@ export class MessagePipeline {
     const enriched = await enrichIncomingMessage({
       client,
       botId: bot.id,
+      imageTarget: bot,
       msg: effectiveMsg,
       logs: this.logs
     })
@@ -456,13 +464,20 @@ export class MessagePipeline {
       return
     }
 
+    if (this.isChatBusy(bot.id, sessionKey)) {
+      await sendTextReply(client, {
+        chatId: msg.chatId, replyToMessageId, replyInThread,
+        text: '当前会话已有任务正在运行或等待确认（可发送 /stop 立即中止）。'
+      })
+      return
+    }
     const basePromptText = enriched.promptText.trim()
     let promptText =
       pluginExtraContexts.length > 0 && basePromptText
         ? `${pluginExtraContexts.join('\n\n')}\n\n${basePromptText}`
         : basePromptText
     const topicMentionOnly = !promptText && incoming.chatType === 'topic' && incoming.mentionedBot
-    const readImage = createContextImageReader(client, bot.id, this.logs)
+    const readImage = createContextImageReader(client, bot.id, this.logs, bot)
     let recentChatContext: string | undefined
     if (bot.autoFetchThreadContext !== false && msg.chatType !== 'p2p' && (promptText || topicMentionOnly)) {
       recentChatContext = await fetchRecentChatContext({
@@ -880,7 +895,7 @@ export class MessagePipeline {
           bot.id,
           sessionKey,
           msg.chatId,
-          msg.chatType === 'p2p' ? 'p2p' : 'group',
+          sessionKey.startsWith('group:') ? 'group' : msg.chatType,
           true,
           msg.threadId,
           msg.senderOpenId
@@ -901,7 +916,7 @@ export class MessagePipeline {
         bot.id,
         sessionKey,
         msg.chatId,
-        msg.chatType === 'p2p' ? 'p2p' : 'group',
+        sessionKey.startsWith('group:') ? 'group' : msg.chatType,
         false,
         msg.threadId,
         msg.senderOpenId
@@ -921,7 +936,7 @@ export class MessagePipeline {
         bot.id,
         sessionKey,
         msg.chatId,
-        msg.chatType === 'p2p' ? 'p2p' : 'group',
+        sessionKey.startsWith('group:') ? 'group' : msg.chatType,
         false,
         msg.threadId,
         msg.senderOpenId
@@ -1064,6 +1079,7 @@ export class MessagePipeline {
     const pending: PendingConfirmation = {
       token,
       botId: params.bot.id,
+      environment: params.bot.environment || 'local',
       chatId: params.chatId,
       chatType: params.chatType,
       threadId: params.threadId,
@@ -1253,7 +1269,9 @@ export class MessagePipeline {
       const sessionKey = makeSessionKey(
         payload.chatType,
         payload.chatId,
-        payload.operatorOpenId
+        payload.operatorOpenId,
+        payload.threadId,
+        bot.shareGroupSession
       )
       const cmd = parseBuiltinCommand(payload.prompt)
       if (cmd) {
@@ -1352,6 +1370,15 @@ export class MessagePipeline {
       }
     }
 
+    if (pending.environment !== (bot.environment || 'local')) {
+      this.upsertTask({
+        id: pending.taskId, botId: bot.id, sessionKey: pending.sessionKey,
+        chatType: pending.chatType, threadId: pending.threadId, agentId: pending.agentId,
+        status: 'cancelled', durationMs: Date.now() - pending.createdAt,
+        createdAt: pending.createdAt, promptPreview: '[Cancelled] Execution environment changed'
+      })
+      return { toast: { type: 'warning', content: '机器人执行环境已更换，请重新发送提问。' } }
+    }
     // Approved: execute asynchronously so card callback ACKs within 3s
     void this.executeAgentTask({
       bot,
@@ -1439,6 +1466,9 @@ export class MessagePipeline {
 
     const replyInThread = params.replyInThread ?? params.chatType === 'topic'
     const chatKey = `${params.bot.id}::${params.sessionKey}`
+    const groupSession = params.sessionKey.startsWith('group:')
+    const recordChatType = groupSession ? 'group' : params.chatType
+    const recordThreadId = groupSession ? (replyInThread ? params.replyToMessageId : undefined) : params.threadId
     if (this.runningChats.has(chatKey)) {
       await sendTextReply(params.client, {
         chatId: params.chatId,
@@ -1566,7 +1596,8 @@ export class MessagePipeline {
           signal: controller.signal,
           orcaContext: {
             sessionTitle: existingBinding ? undefined : await newSessionTitle(
-              params.client, params.chatId, params.chatType, params.bot.name
+              params.client, params.chatId, params.chatType, params.bot.name,
+              params.sessionKey.startsWith('topic:') ? params.threadId : undefined
             ),
             existingBinding,
             onBinding: async (binding) => {
@@ -1583,8 +1614,8 @@ export class MessagePipeline {
                 botId: params.bot.id,
                 sessionKey: params.sessionKey,
                 chatId: params.chatId,
-                chatType: params.chatType === 'p2p' ? 'p2p' : 'group',
-                threadId: replyInThread ? params.replyToMessageId : undefined,
+                chatType: recordChatType,
+                threadId: recordThreadId,
                 senderOpenId: params.senderOpenId,
                 orcaSessionId: binding.orcaSessionId,
                 orcaHandle: binding.orcaHandle,
@@ -1819,8 +1850,8 @@ export class MessagePipeline {
           botId: params.bot.id,
           sessionKey: params.sessionKey,
           chatId: params.chatId,
-          chatType: params.chatType === 'p2p' ? 'p2p' : 'group',
-          threadId: replyInThread ? params.replyToMessageId : undefined,
+          chatType: recordChatType,
+          threadId: recordThreadId,
           senderOpenId: params.senderOpenId,
           userText: params.prompt,
           assistantText: rawReplyText,

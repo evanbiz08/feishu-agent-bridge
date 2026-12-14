@@ -9,11 +9,14 @@ const MAX_TURN_CHARS = 4000
 export function makeSessionKey(
   chatType: FeishuChatType,
   chatId: string,
-  senderOpenId: string
+  senderOpenId: string,
+  threadId?: string,
+  shareGroupSession = false
 ): string {
   if (chatType === 'p2p') {
     return `p2p:${senderOpenId || chatId}`
   }
+  if (!shareGroupSession && (chatType === 'topic' || threadId)) return `topic:${chatId}:${threadId || chatId}`
   return `group:${chatId}`
 }
 

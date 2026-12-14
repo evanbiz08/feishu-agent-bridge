@@ -101,6 +101,7 @@ export class BotStore {
       replyFormat: cfg.replyFormat ?? 'card',
       reactionEnabled: cfg.reactionEnabled ?? true,
       proactiveAlerts: cfg.proactiveAlerts ?? true,
+      shareGroupSession: cfg.shareGroupSession === true,
       autoFetchThreadContext: cfg.autoFetchThreadContext ?? true,
       chatContextMessageLimit: cfg.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
@@ -410,6 +411,8 @@ export class BotStore {
       replyFormat: input.replyFormat ?? 'card',
       reactionEnabled: input.reactionEnabled ?? true,
       proactiveAlerts: input.proactiveAlerts ?? true,
+      shareGroupSession: input.shareGroupSession ?? false,
+      imageSshHost: input.imageSshHost,
       autoFetchThreadContext: input.autoFetchThreadContext ?? true,
       chatContextMessageLimit: input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
@@ -472,6 +475,8 @@ export class BotStore {
         input.reactionEnabled !== undefined ? input.reactionEnabled : (existing.reactionEnabled ?? true),
       proactiveAlerts:
         input.proactiveAlerts !== undefined ? input.proactiveAlerts : (existing.proactiveAlerts ?? true),
+      shareGroupSession: input.shareGroupSession ?? existing.shareGroupSession ?? false,
+      imageSshHost: input.imageSshHost ?? (input.environment !== undefined && input.environment !== existing.environment ? '' : existing.imageSshHost),
       autoFetchThreadContext:
         input.autoFetchThreadContext !== undefined
           ? input.autoFetchThreadContext

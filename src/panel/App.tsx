@@ -114,6 +114,8 @@ export function App() {
   const [draftSystemPrompt, setDraftSystemPrompt] = useState('')
   const [draftAgentId, setDraftAgentId] = useState('')
   const [draftModel, setDraftModel] = useState('')
+  const [draftImageSshHost, setDraftImageSshHost] = useState('')
+  const [draftShareGroupSession, setDraftShareGroupSession] = useState(false)
   const [draftEnvironment, setDraftEnvironment] = useState('local')
   const [draftWorkspaceId, setDraftWorkspaceId] = useState('')
   const [draftCwd, setDraftCwd] = useState('')
@@ -174,6 +176,8 @@ export function App() {
     setDraftSystemPrompt(c.systemPrompt)
     setDraftAgentId(c.agentId)
     setDraftModel(c.model ?? '')
+    setDraftImageSshHost(c.imageSshHost ?? '')
+    setDraftShareGroupSession(c.shareGroupSession ?? false)
     setDraftEnvironment(c.environment || 'local')
     setDraftWorkspaceId(c.workspaceId ?? '')
     setDraftCwd(c.cwd)
@@ -217,6 +221,8 @@ export function App() {
       draftAgentId !== c.agentId ||
       draftModel !== (c.model ?? '') ||
       draftEnvironment !== (c.environment || 'local') ||
+      draftImageSshHost !== (c.imageSshHost ?? '') ||
+      draftShareGroupSession !== (c.shareGroupSession ?? false) ||
       draftWorkspaceId !== (c.workspaceId ?? '') ||
       draftCwd !== c.cwd ||
       draftContextDir !== (c.contextDir ?? '') ||
@@ -253,6 +259,8 @@ export function App() {
     draftSystemPrompt,
     draftAgentId,
     draftModel,
+    draftImageSshHost,
+    draftShareGroupSession,
     draftEnvironment,
     draftWorkspaceId,
     draftCwd,
@@ -460,6 +468,8 @@ export function App() {
         agentId: draftAgentId,
         model: draftModel.trim(),
         environment: draftEnvironment || 'local',
+        imageSshHost: draftImageSshHost.trim(),
+        shareGroupSession: draftShareGroupSession,
         workspaceId: draftWorkspaceId,
         cwd: draftWorkspaceId ? (selectedWorkspace?.path ?? draftCwd.trim()) : '',
         contextDir: draftContextDir.trim(),
@@ -1153,6 +1163,7 @@ export function App() {
                         value={draftEnvironment}
                         onChange={(e) => {
                           const nextEnv = e.currentTarget.value || 'local'
+                          setDraftImageSshHost('')
                           setDraftEnvironment(nextEnv)
                           const nextList = snapshot.workspaces.filter(
                             (w) => (w.environment || 'local') === nextEnv
@@ -1177,6 +1188,13 @@ export function App() {
                       <span class="fab-hint">{t.environmentHint}</span>
                     </div>
 
+                    {draftEnvironment !== 'local' && (
+                      <label class="fab-field">
+                        <span class="fab-label">{t.imageSshHost}</span>
+                        <input class="fab-input" value={draftImageSshHost} onInput={e => setDraftImageSshHost(e.currentTarget.value)} />
+                        <span class="fab-hint">{t.imageSshHostHint}</span>
+                      </label>
+                    )}
                     <div class="fab-field">
                       <label class="fab-label" for="fab-bot-workspace">{t.workspaceLabel}</label>
                       {envWorkspaces.length === 0 ? (
@@ -1489,6 +1507,8 @@ export function App() {
                     </summary>
                     <div class="fab-details-body">
                       <div class="fab-setting-list">
+                        <CheckboxRow checked={draftShareGroupSession} onChange={setDraftShareGroupSession}
+                          label={t.shareGroupSession} hint={t.shareGroupSessionHint} />
                         <CheckboxRow
                           checked={draftProactiveAlerts}
                           onChange={setDraftProactiveAlerts}

@@ -772,6 +772,10 @@ var zh = {
   environmentRemote: "\u8FDC\u7A0B\u73AF\u5883",
   environmentConnected: "\u5DF2\u8FDE\u63A5",
   environmentOffline: "\u672A\u8FDE\u63A5",
+  imageSshHost: "\u8FDC\u7A0B\u56FE\u7247\u4F20\u8F93 \xB7 SSH \u4E3B\u673A\u522B\u540D",
+  imageSshHostHint: "\u586B\u5199\u672C\u673A OpenSSH \u914D\u7F6E\u4E2D\u6307\u5411\u8BE5 Orca \u4E3B\u673A\u548C\u7528\u6237\u7684\u522B\u540D\uFF0C\u9700\u652F\u6301\u514D\u4EA4\u4E92\u767B\u5F55\u3002",
+  shareGroupSession: "\u540C\u4E00\u7FA4\u5171\u4EAB Orca \u4F1A\u8BDD",
+  shareGroupSessionHint: "\u9ED8\u8BA4\u6309\u8BDD\u9898\u9694\u79BB\u3002\u5F00\u542F\u540E\uFF0C\u540C\u7FA4\u6210\u5458\u548C\u8BDD\u9898\u5171\u7528\u4E0A\u4E0B\u6587\u3001\u4EFB\u52A1\u548C /stop\u3001/new \u6307\u4EE4\u3002",
   environmentHint: "\u53EF\u9009\u62E9\u672C\u673A\u6216 Orca \u5DF2\u8FDE\u63A5\u7684 SSH / \u8FDC\u7A0B\u670D\u52A1\u5668\uFF0C\u4E0B\u65B9\u5DE5\u4F5C\u533A\u4E0E Bot \u5217\u8868\u5C06\u81EA\u52A8\u8054\u52A8\u3002",
   workspaceLabel: "\u7ED1\u5B9A Orca \u5DE5\u4F5C\u533A",
   followActiveWorkspace: "\u8DDF\u968F\u5F53\u524D\u6D3B\u52A8\u5DE5\u4F5C\u533A",
@@ -1039,6 +1043,10 @@ var en2 = {
   environmentRemote: "Remote",
   environmentConnected: "Connected",
   environmentOffline: "Offline",
+  imageSshHost: "SSH host alias for remote images",
+  imageSshHostHint: "Use the OpenSSH alias for this Orca host and user. Non-interactive login is required.",
+  shareGroupSession: "Share one Orca session per group",
+  shareGroupSessionHint: "Topics are separate by default. Sharing combines context, tasks, /stop and /new across the group.",
   environmentHint: "Choose local or a connected Orca SSH / remote server. Workspaces and Bots below update automatically.",
   workspaceLabel: "Bound Orca Workspace",
   followActiveWorkspace: "Follow the active workspace",
@@ -3899,6 +3907,8 @@ function App() {
   const [draftSystemPrompt, setDraftSystemPrompt] = d2("");
   const [draftAgentId, setDraftAgentId] = d2("");
   const [draftModel, setDraftModel] = d2("");
+  const [draftImageSshHost, setDraftImageSshHost] = d2("");
+  const [draftShareGroupSession, setDraftShareGroupSession] = d2(false);
   const [draftEnvironment, setDraftEnvironment] = d2("local");
   const [draftWorkspaceId, setDraftWorkspaceId] = d2("");
   const [draftCwd, setDraftCwd] = d2("");
@@ -3954,6 +3964,8 @@ function App() {
     setDraftSystemPrompt(c3.systemPrompt);
     setDraftAgentId(c3.agentId);
     setDraftModel(c3.model ?? "");
+    setDraftImageSshHost(c3.imageSshHost ?? "");
+    setDraftShareGroupSession(c3.shareGroupSession ?? false);
     setDraftEnvironment(c3.environment || "local");
     setDraftWorkspaceId(c3.workspaceId ?? "");
     setDraftCwd(c3.cwd);
@@ -3985,7 +3997,7 @@ function App() {
   const isDirty = T2(() => {
     if (!draftBase) return false;
     const c3 = draftBase;
-    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
+    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftImageSshHost !== (c3.imageSshHost ?? "") || draftShareGroupSession !== (c3.shareGroupSession ?? false) || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
   }, [
     draftBase,
     draftName,
@@ -3998,6 +4010,8 @@ function App() {
     draftSystemPrompt,
     draftAgentId,
     draftModel,
+    draftImageSshHost,
+    draftShareGroupSession,
     draftEnvironment,
     draftWorkspaceId,
     draftCwd,
@@ -4180,6 +4194,8 @@ function App() {
         agentId: draftAgentId,
         model: draftModel.trim(),
         environment: draftEnvironment || "local",
+        imageSshHost: draftImageSshHost.trim(),
+        shareGroupSession: draftShareGroupSession,
         workspaceId: draftWorkspaceId,
         cwd: draftWorkspaceId ? selectedWorkspace?.path ?? draftCwd.trim() : "",
         contextDir: draftContextDir.trim(),
@@ -4797,6 +4813,7 @@ function App() {
                     value: draftEnvironment,
                     onChange: (e3) => {
                       const nextEnv = e3.currentTarget.value || "local";
+                      setDraftImageSshHost("");
                       setDraftEnvironment(nextEnv);
                       const nextList = snapshot.workspaces.filter(
                         (w3) => (w3.environment || "local") === nextEnv
@@ -4810,6 +4827,11 @@ function App() {
                   }
                 ),
                 /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.environmentHint })
+              ] }),
+              draftEnvironment !== "local" && /* @__PURE__ */ u3("label", { class: "fab-field", children: [
+                /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.imageSshHost }),
+                /* @__PURE__ */ u3("input", { class: "fab-input", value: draftImageSshHost, onInput: (e3) => setDraftImageSshHost(e3.currentTarget.value) }),
+                /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.imageSshHostHint })
               ] }),
               /* @__PURE__ */ u3("div", { class: "fab-field", children: [
                 /* @__PURE__ */ u3("label", { class: "fab-label", for: "fab-bot-workspace", children: t3.workspaceLabel }),
@@ -5132,6 +5154,15 @@ function App() {
                 /* @__PURE__ */ u3("span", { class: "fab-card-title", children: t3.advancedSection })
               ] }),
               /* @__PURE__ */ u3("div", { class: "fab-details-body", children: /* @__PURE__ */ u3("div", { class: "fab-setting-list", children: [
+                /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: draftShareGroupSession,
+                    onChange: setDraftShareGroupSession,
+                    label: t3.shareGroupSession,
+                    hint: t3.shareGroupSessionHint
+                  }
+                ),
                 /* @__PURE__ */ u3(
                   CheckboxRow,
                   {

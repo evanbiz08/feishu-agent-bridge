@@ -139,8 +139,10 @@ export async function newSessionTitle(
   client: Client,
   chatId: string,
   chatType: FeishuChatType,
-  botName: string
+  botName: string,
+  threadId?: string
 ): Promise<string> {
   if (chatType === 'p2p') return `飞书 · ${botName} · 私聊`
-  return `${await getGroupName(client, chatId) || chatId} · 飞书 · ${botName}`
+  const title = `${await getGroupName(client, chatId) || chatId} · 飞书 · ${botName}`
+  return threadId ? `${title} · 话题#${threadId.slice(-6)}` : title
 }

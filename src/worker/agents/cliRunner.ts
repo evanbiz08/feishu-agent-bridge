@@ -1,5 +1,7 @@
 import { spawn } from 'cross-spawn'
 import which from 'which'
+import { createReadStream } from 'node:fs'
+import { pipeline } from 'node:stream/promises'
 import { readdir, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -101,6 +103,7 @@ export interface SpawnCliOptions {
   args: string[]
   cwd?: string
   stdinText?: string
+  stdinFile?: string
   signal: AbortSignal
   onStdoutLine?: (line: string) => void
   onStderrLine?: (line: string) => void
@@ -195,10 +198,14 @@ export async function spawnCli(opts: SpawnCliOptions): Promise<SpawnCliResult> {
       resolve({ stdout, stderr, exitCode: code, aborted })
     })
 
-    if (opts.stdinText !== undefined) {
-      child.stdin.write(opts.stdinText)
+    if (opts.stdinFile) {
+      void pipeline(createReadStream(opts.stdinFile), child.stdin).catch((err) => {
+        child.kill()
+        reject(err)
+      })
+    } else {
+      child.stdin.end(opts.stdinText)
     }
-    child.stdin.end()
   })
 }
 

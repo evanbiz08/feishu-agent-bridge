@@ -51,6 +51,14 @@ function optionalString(obj: Record<string, unknown>, key: string, maxLen = 1638
   return val
 }
 
+function parseImageSshHost(raw: Record<string, unknown>): string | undefined {
+  const host = optionalString(raw, 'imageSshHost', 255)?.trim()
+  if (host && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(host)) {
+    throw new ValidationError('Enter an OpenSSH host alias for the selected environment.')
+  }
+  return host
+}
+
 function parseDomain(val: unknown): FeishuDomain {
   if (val === 'feishu' || val === 'lark') return val
   throw new ValidationError('Field "domain" must be "feishu" or "lark".')
@@ -246,6 +254,8 @@ export function validateBotCreateInput(raw: unknown): BotCreateInput {
     reactionEnabled: parseBoolean(raw.reactionEnabled, 'reactionEnabled'),
     proactiveAlerts: parseBoolean(raw.proactiveAlerts, 'proactiveAlerts'),
     autoFetchThreadContext: parseBoolean(raw.autoFetchThreadContext, 'autoFetchThreadContext'),
+    shareGroupSession: parseBoolean(raw.shareGroupSession, 'shareGroupSession'),
+    imageSshHost: parseImageSshHost(raw),
     chatContextMessageLimit: parseChatContextMessageLimit(raw.chatContextMessageLimit),
     autoArtifactOnLongReply: parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply'),
     plugins: parsePluginSettings(raw.plugins),
@@ -306,6 +316,8 @@ export function validateBotUpdateInput(raw: unknown): BotUpdateInput {
   if (raw.autoFetchThreadContext !== undefined) {
     out.autoFetchThreadContext = parseBoolean(raw.autoFetchThreadContext, 'autoFetchThreadContext')
   }
+  if (raw.shareGroupSession !== undefined) out.shareGroupSession = parseBoolean(raw.shareGroupSession, 'shareGroupSession')
+  if (raw.imageSshHost !== undefined) out.imageSshHost = parseImageSshHost(raw)
   if (raw.chatContextMessageLimit !== undefined) {
     out.chatContextMessageLimit = parseChatContextMessageLimit(raw.chatContextMessageLimit)
   }

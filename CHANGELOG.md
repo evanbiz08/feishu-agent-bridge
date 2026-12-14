@@ -4,6 +4,14 @@ All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-14
+
+- Direct replies include the selected Feishu text, rich post or images, including older messages outside recent history (#14, #16, #12, #17).
+- Recent history includes the latest eight images in message order. Older and unreadable slots keep their numbers; explicit quotes are independent of this limit. Repeated turns reuse downloaded images.
+- Remote Orca Agents can read images on their own host through a per-Bot OpenSSH alias. Configure the alias for the selected environment before using remote images.
+- New group and topic sessions start their titles with the group name. Bots can opt into one shared session per group in Advanced settings; topic isolation remains the default (#13, #15).
+- Group session cards show the group name and ID and can send a plain-text message with retry deduplication (#18).
+
 ## [0.7.0] - 2026-12-11
 
 ### Added

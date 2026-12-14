@@ -120,6 +120,10 @@ export interface BotConfig {
   proactiveAlerts: boolean
   /** Automatically fetch recent group/topic messages as context on @mention. */
   autoFetchThreadContext: boolean
+  /** Optional per-group Orca session. Older configurations isolate threads. */
+  shareGroupSession?: boolean
+  /** OpenSSH host alias for image delivery to the selected remote environment. */
+  imageSshHost?: string
   /** Maximum messages requested for recent chat context; omitted in older configs. */
   chatContextMessageLimit?: number
   /** Automatically publish long replies as an Orca Artifact link. */
@@ -196,6 +200,8 @@ export interface BotCreateInput {
   reactionEnabled?: boolean
   proactiveAlerts?: boolean
   autoFetchThreadContext?: boolean
+  shareGroupSession?: boolean
+  imageSshHost?: string
   chatContextMessageLimit?: number
   autoArtifactOnLongReply?: boolean
   plugins?: Record<string, BotPluginSetting>
@@ -232,6 +238,8 @@ export interface BotUpdateInput {
   reactionEnabled?: boolean
   proactiveAlerts?: boolean
   autoFetchThreadContext?: boolean
+  shareGroupSession?: boolean
+  imageSshHost?: string
   chatContextMessageLimit?: number
   autoArtifactOnLongReply?: boolean
   plugins?: Record<string, BotPluginSetting>

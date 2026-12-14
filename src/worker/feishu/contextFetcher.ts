@@ -23,18 +23,21 @@ export interface FetchRecentChatContextParams {
 type ReadContextImage = (messageId: string, fileKey: string) => Promise<string>
 
 async function formatContextImages(
-  readImage: ReadContextImage, messageId: string, keys: string[], first: number
+  readImage: ReadContextImage, messageId: string, keys: string[], first: number, firstReadable = 1
 ): Promise<string[]> {
   const lines: string[] = []
   for (const key of keys) {
-    const file = key ? await readImage(messageId, key) : '读取失败'
-    lines.push(`  第 ${first + lines.length} 张图片：${file}`)
+    const number = first + lines.length
+    const file = number < firstReadable ? '超出本轮历史图片上限，可直接回复此图' :
+      key ? await readImage(messageId, key) : '读取失败'
+    lines.push(`  第 ${number} 张图片：${file}`)
   }
   return lines
 }
 
 const MAX_LINE_CHARS = 240
 const MAX_TOTAL_CHARS = 2500
+const MAX_HISTORY_IMAGES = 8
 
 async function getTopicMessage(params: FetchRecentChatContextParams, messageId: string) {
   try {
@@ -183,10 +186,12 @@ export async function fetchRecentChatContext(
     if (selected.length === 0) return ''
     const lines: string[] = []
     let imageNumber = 1
+    const imageCount = selected.reduce((n, item) => n + (item.messageId ? item.imageKeys.length : 0), 0)
+    const firstReadable = Math.max(1, imageCount - MAX_HISTORY_IMAGES + 1)
     for (const item of selected.reverse()) {
       lines.push(item.line)
       if (params.readImage && item.messageId && item.imageKeys.length) {
-        lines.push(...await formatContextImages(params.readImage, item.messageId, item.imageKeys, imageNumber))
+        lines.push(...await formatContextImages(params.readImage, item.messageId, item.imageKeys, imageNumber, firstReadable))
         imageNumber += item.imageKeys.length
       }
     }
