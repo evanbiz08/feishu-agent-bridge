@@ -1591,7 +1591,7 @@ export class MessagePipeline {
           safetyMode: params.bot.safetyMode,
           signal: controller.signal,
           orcaContext: {
-            sessionTitle: existingBinding ? undefined : await newSessionTitle(
+            sessionTitle: () => newSessionTitle(
               params.client, params.chatId, params.chatType, params.bot.name,
               params.sessionKey.startsWith('topic:') ? params.threadId : undefined
             ),
