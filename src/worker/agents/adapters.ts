@@ -1,4 +1,4 @@
-import type { AgentCapabilities, AgentInfo, FeishuChatType } from '../../shared/types'
+import type { AgentCapabilities, AgentInfo } from '../../shared/types'
 import { probeVersion } from './cliRunner'
 import {
   listOrcaInstalledAgents,
@@ -15,9 +15,7 @@ import type {
 } from './types'
 
 export interface OrcaRunContext {
-  botName: string
-  chatType?: FeishuChatType
-  threadId?: string
+  sessionTitle?: string
   existingBinding?: OrcaSessionBinding
   onBinding: (binding: OrcaSessionBinding) => Promise<void>
 }
@@ -63,9 +61,7 @@ export class OrcaAgentAdapter implements AgentAdapter {
     const res = await runViaOrcaWorkspaceSession({
       agentId: this.id,
       fallbackDefaultAgentId: this.getFallbackDefault(),
-      botName: task.orcaContext?.botName ?? 'Feishu',
-      chatType: task.orcaContext?.chatType,
-      threadId: task.orcaContext?.threadId,
+      sessionTitle: task.orcaContext?.sessionTitle,
       environment: task.environment,
       workspaceId: task.workspaceId,
       workspaceSelector: task.workspaceSelector,

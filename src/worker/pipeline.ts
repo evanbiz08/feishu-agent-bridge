@@ -23,6 +23,7 @@ import {
   sendTextReply,
   StreamingCardSession
 } from './feishu/cardBuilder'
+import { newSessionTitle } from './feishu/chatDirectory'
 import { fetchQuotedMessageContext, fetchRecentChatContext } from './feishu/contextFetcher'
 import { extractAiFollowUps, pushFeishuFollowUps } from './feishu/followUp'
 import type { ParsedFeishuMessage } from './feishu/messageParser'
@@ -295,21 +296,6 @@ export class MessagePipeline {
     }
   }
 
-  private topicForReply(botId: string, msg: ParsedFeishuMessage): ParsedFeishuMessage {
-    if (msg.chatType === 'group' && msg.mentionedBot) {
-      // Feishu creates the thread on the first reply_in_thread to this message.
-      return { ...msg, chatType: 'topic', threadId: msg.messageId }
-    }
-    if (msg.chatType === 'topic' && msg.rootMessageId && msg.rootMessageId !== msg.threadId) {
-      // Subsequent events carry an omt_ ID. Resume the session opened on its om_ root.
-      const rootKey = makeSessionKey('topic', msg.chatId, msg.senderOpenId, msg.rootMessageId)
-      if (this.sessions.get(botId, rootKey) || this.isChatBusy(botId, rootKey)) {
-        return { ...msg, threadId: msg.rootMessageId }
-      }
-    }
-    return msg
-  }
-
   async handleIncomingMessage(
     bot: BotConfig,
     client: Lark.Client,
@@ -336,11 +322,13 @@ export class MessagePipeline {
       // No open panel
     }
 
-    const msg = this.topicForReply(bot.id, incoming)
-    const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId, msg.threadId)
     const sourceChatType = incoming.chatType
-    const isTopLevelGroupMention =
-      sourceChatType === 'group' && incoming.mentionedBot && msg.chatType === 'topic'
+    const isTopLevelGroupMention = sourceChatType === 'group' && incoming.mentionedBot
+    // Feishu creates a thread on the first reply_in_thread to a group mention.
+    const msg: ParsedFeishuMessage = isTopLevelGroupMention
+      ? { ...incoming, chatType: 'topic', threadId: incoming.messageId }
+      : incoming
+    const sessionKey = makeSessionKey(msg.chatType, msg.chatId, msg.senderOpenId)
     let replyInThread = msg.chatType === 'topic'
     let replyToMessageId = msg.messageId
     if (this.plugins) {
@@ -892,7 +880,7 @@ export class MessagePipeline {
           bot.id,
           sessionKey,
           msg.chatId,
-          msg.chatType,
+          msg.chatType === 'p2p' ? 'p2p' : 'group',
           true,
           msg.threadId,
           msg.senderOpenId
@@ -913,7 +901,7 @@ export class MessagePipeline {
         bot.id,
         sessionKey,
         msg.chatId,
-        msg.chatType,
+        msg.chatType === 'p2p' ? 'p2p' : 'group',
         false,
         msg.threadId,
         msg.senderOpenId
@@ -933,7 +921,7 @@ export class MessagePipeline {
         bot.id,
         sessionKey,
         msg.chatId,
-        msg.chatType,
+        msg.chatType === 'p2p' ? 'p2p' : 'group',
         false,
         msg.threadId,
         msg.senderOpenId
@@ -1172,7 +1160,7 @@ export class MessagePipeline {
             : `${titlePrefix}（会话 \`${sessionLabel}\`）当前处于 **${state}** 状态，等待你在 Orca 中介入或确认。`
         await sendCardReply(client, {
           chatId: rec.chatId,
-          ...(rec.chatType === 'topic' && rec.threadId?.startsWith('om_')
+          ...(rec.chatType !== 'p2p' && rec.threadId?.startsWith('om_')
             ? { replyToMessageId: rec.threadId, replyInThread: true }
             : {}),
           cardJson: buildProactiveAlertCard({
@@ -1265,8 +1253,7 @@ export class MessagePipeline {
       const sessionKey = makeSessionKey(
         payload.chatType,
         payload.chatId,
-        payload.operatorOpenId,
-        payload.threadId
+        payload.operatorOpenId
       )
       const cmd = parseBuiltinCommand(payload.prompt)
       if (cmd) {
@@ -1578,9 +1565,9 @@ export class MessagePipeline {
           safetyMode: params.bot.safetyMode,
           signal: controller.signal,
           orcaContext: {
-            botName: params.bot.name,
-            chatType: params.chatType,
-            threadId: params.threadId,
+            sessionTitle: existingBinding ? undefined : await newSessionTitle(
+              params.client, params.chatId, params.chatType, params.bot.name
+            ),
             existingBinding,
             onBinding: async (binding) => {
               if (
@@ -1596,8 +1583,8 @@ export class MessagePipeline {
                 botId: params.bot.id,
                 sessionKey: params.sessionKey,
                 chatId: params.chatId,
-                chatType: params.chatType,
-                threadId: params.threadId,
+                chatType: params.chatType === 'p2p' ? 'p2p' : 'group',
+                threadId: replyInThread ? params.replyToMessageId : undefined,
                 senderOpenId: params.senderOpenId,
                 orcaSessionId: binding.orcaSessionId,
                 orcaHandle: binding.orcaHandle,
@@ -1832,8 +1819,8 @@ export class MessagePipeline {
           botId: params.bot.id,
           sessionKey: params.sessionKey,
           chatId: params.chatId,
-          chatType: params.chatType,
-          threadId: params.threadId,
+          chatType: params.chatType === 'p2p' ? 'p2p' : 'group',
+          threadId: replyInThread ? params.replyToMessageId : undefined,
           senderOpenId: params.senderOpenId,
           userText: params.prompt,
           assistantText: rawReplyText,
