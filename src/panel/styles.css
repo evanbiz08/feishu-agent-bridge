@@ -1420,6 +1420,17 @@ code {
   color: var(--orca-muted-foreground);
 }
 
+.fab-group-name,
+.fab-group-id {
+  overflow-wrap: anywhere;
+}
+
+.fab-group-id {
+  color: var(--orca-muted-foreground);
+  font-family: var(--fab-mono);
+  user-select: text;
+}
+
 .fab-session-target {
   display: flex;
   flex-direction: column;

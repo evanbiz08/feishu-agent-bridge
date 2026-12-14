@@ -423,7 +423,7 @@ async function withFeishuRetry<T>(fn: () => Promise<T>, maxAttempts = 4): Promis
 
 export async function sendTextReply(
   client: Lark.Client,
-  params: { chatId: string; replyToMessageId?: string; replyInThread?: boolean; text: string }
+  params: { chatId: string; replyToMessageId?: string; replyInThread?: boolean; text: string; uuid?: string }
 ): Promise<string | undefined> {
   const content = JSON.stringify({ text: params.text })
   if (params.replyToMessageId) {
@@ -442,7 +442,7 @@ export async function sendTextReply(
   const res = await withFeishuRetry(() =>
     client.im.v1.message.create({
       params: { receive_id_type: 'chat_id' },
-      data: { receive_id: params.chatId, msg_type: 'text', content }
+      data: { receive_id: params.chatId, msg_type: 'text', content, ...(params.uuid ? { uuid: params.uuid } : {}) }
     })
   )
   return res?.data?.message_id

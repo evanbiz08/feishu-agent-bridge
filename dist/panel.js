@@ -913,6 +913,11 @@ var zh = {
   chatTypeGroup: "\u7FA4\u804A",
   chatTypeTopic: "\u7FA4\u804A\u8BDD\u9898",
   sessionFromGroup: "\u6240\u5C5E\u7FA4\u804A",
+  groupNameUnavailable: "\u6682\u672A\u83B7\u53D6\u5230\u7FA4\u540D",
+  sendToGroup: "\u53D1\u5230\u7FA4\u804A",
+  groupMessageTo: "\u53D1\u9001\u5230",
+  groupSending: "\u53D1\u9001\u4E2D\u2026",
+  groupMessageSent: "\u5DF2\u53D1\u9001\u5230",
   sessionPaused: "\u5DF2\u6682\u505C",
   clearAllSessions: "\u6E05\u9664\u5168\u90E8\u5386\u53F2",
   newSession: "\u4E0B\u6761\u6D88\u606F\u65B0\u5F00\u4F1A\u8BDD",
@@ -1175,6 +1180,11 @@ var en2 = {
   chatTypeGroup: "Group",
   chatTypeTopic: "Group Topic",
   sessionFromGroup: "Group",
+  groupNameUnavailable: "Group name unavailable",
+  sendToGroup: "Send to group",
+  groupMessageTo: "Send to",
+  groupSending: "Sending\u2026",
+  groupMessageSent: "Sent to",
   sessionPaused: "Paused",
   clearAllSessions: "Clear All History",
   newSession: "New session on next message",
@@ -1236,6 +1246,99 @@ function u3(e3, t3, n2, o3, i3, u4) {
   return l.vnode && l.vnode(l3), l3;
 }
 __name(u3, "u");
+
+// src/panel/components/GroupMessageComposer.tsx
+function GroupMessageComposer({ session, enabled, target, t: t3 }) {
+  const [open, setOpen] = d2(false);
+  const [text, setText] = d2("");
+  const [sending, setSending] = d2(false);
+  const [error, setError] = d2("");
+  const [sentTo, setSentTo] = d2("");
+  const pending = A2(false);
+  const requestId = A2("");
+  async function send() {
+    if (pending.current || !enabled || !text.trim()) return;
+    pending.current = true;
+    setSending(true);
+    setError("");
+    try {
+      if (!requestId.current) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        requestId.current = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      }
+      await requestWorker("sessions.sendGroupText", {
+        botId: session.botId,
+        sessionKey: session.sessionKey,
+        text,
+        uuid: requestId.current
+      });
+      requestId.current = "";
+      setText("");
+      setOpen(false);
+      setSentTo(target);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      pending.current = false;
+      setSending(false);
+    }
+  }
+  __name(send, "send");
+  return /* @__PURE__ */ u3("div", { class: "fab-session-target", children: open ? /* @__PURE__ */ u3(S, { children: [
+    /* @__PURE__ */ u3("label", { class: "fab-field", children: [
+      /* @__PURE__ */ u3("span", { children: [
+        t3.groupMessageTo,
+        " ",
+        target
+      ] }),
+      /* @__PURE__ */ u3(
+        "textarea",
+        {
+          class: "fab-textarea",
+          rows: 3,
+          autoFocus: true,
+          value: text,
+          disabled: sending,
+          onInput: (e3) => {
+            requestId.current = "";
+            setText(e3.currentTarget.value);
+            setError("");
+          }
+        }
+      )
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-session-target-actions", children: [
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-primary fab-btn-sm",
+          disabled: sending || !enabled || !text.trim(),
+          onClick: () => void send(),
+          children: sending ? t3.groupSending : t3.sendToGroup
+        }
+      ),
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", disabled: sending, onClick: () => {
+        setOpen(false);
+        setText("");
+        setError("");
+        requestId.current = "";
+      }, children: t3.cancel })
+    ] }),
+    error && /* @__PURE__ */ u3("div", { class: "fab-error-text", role: "alert", children: error })
+  ] }) : /* @__PURE__ */ u3("div", { class: "fab-session-target-actions", children: [
+    /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", disabled: !enabled, onClick: () => {
+      setSentTo("");
+      setOpen(true);
+    }, children: t3.sendToGroup }),
+    sentTo && /* @__PURE__ */ u3("span", { class: "fab-hint", role: "status", children: [
+      t3.groupMessageSent,
+      " ",
+      sentTo
+    ] })
+  ] }) });
+}
+__name(GroupMessageComposer, "GroupMessageComposer");
 
 // src/panel/components/SessionTarget.tsx
 function SessionTarget({
@@ -1323,6 +1426,109 @@ function SessionTarget({
   ] });
 }
 __name(SessionTarget, "SessionTarget");
+
+// src/panel/components/SessionCard.tsx
+function chatTypeLabel(chatType, t3) {
+  switch (chatType) {
+    case "topic":
+      return t3.chatTypeTopic;
+    case "group":
+      return t3.chatTypeGroup;
+    default:
+      return t3.chatTypeP2P;
+  }
+}
+__name(chatTypeLabel, "chatTypeLabel");
+function sessionPrimaryTitle(sess) {
+  if (sess.chatType === "topic") {
+    if (sess.threadId) return sess.threadId;
+    const parts = sess.sessionKey.split(":");
+    return parts[2] || sess.sessionKey;
+  }
+  return sess.senderOpenId || sess.chatId || sess.sessionKey;
+}
+__name(sessionPrimaryTitle, "sessionPrimaryTitle");
+function SessionCard({ session: sess, bot, t: t3, notify, onClear }) {
+  const isGroup = sess.chatType === "group";
+  const [groupName, setGroupName] = d2(null);
+  h2(() => {
+    if (!isGroup) return;
+    let current = true;
+    void requestWorker("sessions.groupName", { botId: sess.botId, sessionKey: sess.sessionKey }).then(({ name }) => {
+      if (current) setGroupName(name);
+    }).catch(() => {
+      if (current) setGroupName(null);
+    });
+    return () => {
+      current = false;
+    };
+  }, [isGroup, sess.botId, sess.sessionKey, bot.config.appId, bot.config.domain, bot.runtime.connectedAt]);
+  return /* @__PURE__ */ u3("div", { class: "fab-session-card", children: [
+    /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-scroll-row", style: "min-width: 0;", children: [
+        /* @__PURE__ */ u3("span", { class: "fab-badge", children: chatTypeLabel(sess.chatType, t3) }),
+        /* @__PURE__ */ u3("strong", { class: isGroup ? "fab-group-name" : "fab-session-id", title: isGroup ? groupName || sess.chatId : sess.sessionKey, children: isGroup ? groupName || t3.groupNameUnavailable : sessionPrimaryTitle(sess) }),
+        /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
+          Math.floor(sess.turns.length / 2),
+          " ",
+          t3.turnsCount
+        ] }),
+        sess.paused && /* @__PURE__ */ u3("span", { class: "fab-badge fab-badge-danger", children: t3.sessionPaused }),
+        sess.orcaSessionId && /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
+          "Orca: ",
+          sess.orcaSessionId.slice(0, 8)
+        ] }),
+        sess.agentIdOverride && /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
+          t3.sessionAgentOverride,
+          ": ",
+          sess.agentIdOverride
+        ] }),
+        sess.modelOverride && /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
+          "Model: ",
+          sess.modelOverride
+        ] })
+      ] }),
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-sm",
+          onClick: onClear,
+          children: t3.clearSession
+        }
+      )
+    ] }),
+    isGroup && /* @__PURE__ */ u3("div", { class: "fab-group-id", children: [
+      "ID: ",
+      sess.chatId
+    ] }),
+    /* @__PURE__ */ u3(
+      SessionTarget,
+      {
+        botId: sess.botId,
+        sessionKey: sess.sessionKey,
+        t: t3,
+        notify
+      }
+    ),
+    isGroup && /* @__PURE__ */ u3(GroupMessageComposer, { session: sess, enabled: bot.config.enabled, target: groupName || sess.chatId, t: t3 }),
+    /* @__PURE__ */ u3("div", { class: "fab-session-meta", children: [
+      sess.chatType === "topic" && sess.chatId && /* @__PURE__ */ u3("span", { children: [
+        t3.sessionFromGroup,
+        ": ",
+        sess.chatId,
+        " \xB7",
+        " "
+      ] }),
+      /* @__PURE__ */ u3("span", { children: [
+        t3.lastActive,
+        ": ",
+        new Date(sess.updatedAt).toLocaleString()
+      ] })
+    ] })
+  ] });
+}
+__name(SessionCard, "SessionCard");
 
 // src/panel/components/Icons.tsx
 function StrokeIcon({ size, weight = 1.8, children }) {
@@ -3651,34 +3857,11 @@ function statusLabel(state, t3) {
   }
 }
 __name(statusLabel, "statusLabel");
-function chatTypeLabel(chatType, t3) {
-  switch (chatType) {
-    case "topic":
-      return t3.chatTypeTopic;
-    case "group":
-      return t3.chatTypeGroup;
-    default:
-      return t3.chatTypeP2P;
-  }
-}
-__name(chatTypeLabel, "chatTypeLabel");
 function editableConfigKey(config) {
   const { enabled: _enabled, updatedAt: _updatedAt, avatarDataUri: _avatar, botOpenId: _openId, ...settings } = config;
   return JSON.stringify(settings);
 }
 __name(editableConfigKey, "editableConfigKey");
-function sessionPrimaryTitle(sess) {
-  if (sess.chatType === "topic") {
-    if (sess.threadId) return sess.threadId;
-    const parts = sess.sessionKey.split(":");
-    return parts[2] || sess.sessionKey;
-  }
-  if (sess.chatType === "group") {
-    return sess.chatId || sess.sessionKey;
-  }
-  return sess.senderOpenId || sess.chatId || sess.sessionKey;
-}
-__name(sessionPrimaryTitle, "sessionPrimaryTitle");
 function PanelToast({ message }) {
   const [layer, setLayer] = d2(null);
   _2(() => {
@@ -5042,71 +5225,13 @@ function App() {
               kind
             )) }),
             botSessions.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.sessionsEmpty }) : filteredSessions.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.sessionsEmptyFiltered }) : /* @__PURE__ */ u3("div", { class: "fab-session-list", children: filteredSessions.map((sess) => /* @__PURE__ */ u3(
-              "div",
+              SessionCard,
               {
-                class: "fab-session-card",
-                children: [
-                  /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
-                    /* @__PURE__ */ u3("div", { class: "fab-scroll-row", style: "min-width: 0;", children: [
-                      /* @__PURE__ */ u3("span", { class: "fab-badge", children: chatTypeLabel(sess.chatType, t3) }),
-                      /* @__PURE__ */ u3("strong", { class: "fab-session-id", title: sess.sessionKey, children: sessionPrimaryTitle(sess) }),
-                      /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
-                        Math.floor(sess.turns.length / 2),
-                        " ",
-                        t3.turnsCount
-                      ] }),
-                      sess.paused && /* @__PURE__ */ u3("span", { class: "fab-badge fab-badge-danger", children: t3.sessionPaused }),
-                      sess.orcaSessionId && /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
-                        "Orca: ",
-                        sess.orcaSessionId.slice(0, 8)
-                      ] }),
-                      sess.agentIdOverride && /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
-                        t3.sessionAgentOverride,
-                        ": ",
-                        sess.agentIdOverride
-                      ] }),
-                      sess.modelOverride && /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
-                        "Model: ",
-                        sess.modelOverride
-                      ] })
-                    ] }),
-                    /* @__PURE__ */ u3(
-                      "button",
-                      {
-                        type: "button",
-                        class: "fab-btn fab-btn-sm",
-                        onClick: () => setConfirmClearSessions({
-                          botId: selectedBot.config.id,
-                          sessionKey: sess.sessionKey
-                        }),
-                        children: t3.clearSession
-                      }
-                    )
-                  ] }),
-                  /* @__PURE__ */ u3(
-                    SessionTarget,
-                    {
-                      botId: sess.botId,
-                      sessionKey: sess.sessionKey,
-                      t: t3,
-                      notify: showToast
-                    }
-                  ),
-                  /* @__PURE__ */ u3("div", { class: "fab-session-meta", children: [
-                    sess.chatType === "topic" && sess.chatId && /* @__PURE__ */ u3("span", { children: [
-                      t3.sessionFromGroup,
-                      ": ",
-                      sess.chatId,
-                      " \xB7",
-                      " "
-                    ] }),
-                    /* @__PURE__ */ u3("span", { children: [
-                      t3.lastActive,
-                      ": ",
-                      new Date(sess.updatedAt).toLocaleString()
-                    ] })
-                  ] })
-                ]
+                session: sess,
+                bot: selectedBot,
+                t: t3,
+                notify: showToast,
+                onClear: () => setConfirmClearSessions({ botId: sess.botId, sessionKey: sess.sessionKey })
               },
               `${sess.botId}:${sess.sessionKey}`
             )) })

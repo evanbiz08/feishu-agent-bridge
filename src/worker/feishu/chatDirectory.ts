@@ -125,6 +125,16 @@ export async function listBotChats(
   }
 }
 
+export async function getGroupName(client: Client, chatId: string): Promise<string | null> {
+  try {
+    const chat = await client.im.v1.chat.get({ path: { chat_id: chatId } })
+    return chat.code ? null : chat.data?.name?.trim() || null
+  } catch {
+    // Older bot installations may lack permission to read chat information.
+    return null
+  }
+}
+
 export async function newSessionTitle(
   client: Client,
   chatId: string,
@@ -132,12 +142,5 @@ export async function newSessionTitle(
   botName: string
 ): Promise<string> {
   if (chatType === 'p2p') return `飞书 · ${botName} · 私聊`
-  let groupName: string | undefined
-  try {
-    const chat = await client.im.v1.chat.get({ path: { chat_id: chatId } })
-    if (!chat.code) groupName = chat.data?.name?.trim()
-  } catch {
-    // Older bot installations may lack permission to read chat information.
-  }
-  return `${groupName || chatId} · 飞书 · ${botName}`
+  return `${await getGroupName(client, chatId) || chatId} · 飞书 · ${botName}`
 }

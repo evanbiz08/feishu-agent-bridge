@@ -20,11 +20,10 @@ import {
   type ReplyFormat,
   type ReplyStyle,
   type SafetyMode,
-  type SessionRecord,
   type TestConnectionResult
 } from '../shared/types'
 import { detectInitialLocale, getDictionary, type Locale } from './i18n'
-import { SessionTarget } from './components/SessionTarget'
+import { chatTypeLabel, SessionCard } from './components/SessionCard'
 import { AddBotWizard } from './components/AddBotWizard'
 import { CheckboxRow } from './components/CheckboxRow'
 import { BotStrokeIcon, CheckStrokeIcon, PlusStrokeIcon, RefreshStrokeIcon } from './components/Icons'
@@ -63,33 +62,10 @@ function statusLabel(state: BotConnectionState, t: ReturnType<typeof getDictiona
   }
 }
 
-function chatTypeLabel(chatType: FeishuChatType, t: ReturnType<typeof getDictionary>): string {
-  switch (chatType) {
-    case 'topic':
-      return t.chatTypeTopic
-    case 'group':
-      return t.chatTypeGroup
-    default:
-      return t.chatTypeP2P
-  }
-}
-
 // Exclude runtime-managed metadata: enabling/reconnecting a bot does not edit its form.
 function editableConfigKey(config: BotConfig): string {
   const { enabled: _enabled, updatedAt: _updatedAt, avatarDataUri: _avatar, botOpenId: _openId, ...settings } = config
   return JSON.stringify(settings)
-}
-
-function sessionPrimaryTitle(sess: SessionRecord): string {
-  if (sess.chatType === 'topic') {
-    if (sess.threadId) return sess.threadId
-    const parts = sess.sessionKey.split(':')
-    return parts[2] || sess.sessionKey
-  }
-  if (sess.chatType === 'group') {
-    return sess.chatId || sess.sessionKey
-  }
-  return sess.senderOpenId || sess.chatId || sess.sessionKey
 }
 
 function PanelToast({ message }: { message: string }) {
@@ -1612,70 +1588,14 @@ export function App() {
                   ) : (
                     <div class="fab-session-list">
                       {filteredSessions.map((sess) => (
-                        <div
+                        <SessionCard
                           key={`${sess.botId}:${sess.sessionKey}`}
-                          class="fab-session-card"
-                        >
-                          <div class="fab-row-between">
-                            <div class="fab-scroll-row" style="min-width: 0;">
-                              <span class="fab-badge">
-                                {chatTypeLabel(sess.chatType, t)}
-                              </span>
-                              <strong class="fab-session-id" title={sess.sessionKey}>
-                                {sessionPrimaryTitle(sess)}
-                              </strong>
-                              <span class="fab-badge">
-                                {Math.floor(sess.turns.length / 2)} {t.turnsCount}
-                              </span>
-                              {sess.paused && (
-                                <span class="fab-badge fab-badge-danger">{t.sessionPaused}</span>
-                              )}
-                              {sess.orcaSessionId && (
-                                <span class="fab-badge">
-                                  Orca: {sess.orcaSessionId.slice(0, 8)}
-                                </span>
-                              )}
-                              {sess.agentIdOverride && (
-                                <span class="fab-badge">
-                                  {t.sessionAgentOverride}: {sess.agentIdOverride}
-                                </span>
-                              )}
-                              {sess.modelOverride && (
-                                <span class="fab-badge">
-                                  Model: {sess.modelOverride}
-                                </span>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              class="fab-btn fab-btn-sm"
-                              onClick={() =>
-                                setConfirmClearSessions({
-                                  botId: selectedBot.config.id,
-                                  sessionKey: sess.sessionKey
-                                })
-                              }
-                            >
-                              {t.clearSession}
-                            </button>
-                          </div>
-                          <SessionTarget
-                            botId={sess.botId}
-                            sessionKey={sess.sessionKey}
-                            t={t}
-                            notify={showToast}
-                          />
-                          <div class="fab-session-meta">
-                            {sess.chatType === 'topic' && sess.chatId && (
-                              <span>
-                                {t.sessionFromGroup}: {sess.chatId} ·{' '}
-                              </span>
-                            )}
-                            <span>
-                              {t.lastActive}: {new Date(sess.updatedAt).toLocaleString()}
-                            </span>
-                          </div>
-                        </div>
+                          session={sess}
+                          bot={selectedBot}
+                          t={t}
+                          notify={showToast}
+                          onClear={() => setConfirmClearSessions({ botId: sess.botId, sessionKey: sess.sessionKey })}
+                        />
                       ))}
                     </div>
                   )}
