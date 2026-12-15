@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import childProcess from 'node:child_process'
+import { createRequire } from 'node:module'
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { describe, it } from 'node:test'
 import {
   extractTextFromContent,
@@ -13,7 +16,7 @@ import { FeishuTurnStop, ownsFeishuPrompt } from '../src/worker/agents/feishuTur
 import { FeishuCotProgress } from '../src/worker/feishu/cotProgress.ts'
 import { FeishuRunJournal } from '../src/worker/store/runJournal.ts'
 import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
-import { createContextImageReader, enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
+import { createContextFileReader, createContextImageReader, enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
 import {
   extractReadableText,
   fetchRecentChatContext,
@@ -32,6 +35,7 @@ import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
 import {
   listOrcaAgentModels,
   resolveLinuxOrcaCliPath,
+  runViaOrcaWorkspaceSession,
   resolveOrcaBinary,
   resolveWindowsOrcaCliPath
 } from '../src/worker/agents/orcaSessionRunner.ts'
@@ -609,8 +613,15 @@ describe('Feishu mention routing', () => {
     const adapter = {
       displayName: 'Test agent',
       run: async ({ orcaContext }: { orcaContext: OrcaRunContext }) => {
-        runs.push([orcaContext.sessionTitle, orcaContext.existingBinding?.orcaSessionId])
-        if (!orcaContext.existingBinding) {
+        const { sessionTitle, existingBinding } = orcaContext
+        const title =
+          existingBinding
+            ? undefined
+            : typeof sessionTitle === 'function'
+              ? await sessionTitle()
+              : sessionTitle
+        runs.push([title, existingBinding?.orcaSessionId])
+        if (!existingBinding) {
           await orcaContext.onBinding({ orcaSessionId: 'session-1', orcaHandle: 'chat-1', orcaSurface: 'chat' })
         }
         return { ok: true, text: '测试任务已完成' }
@@ -878,7 +889,6 @@ describe('Feishu card structure', () => {
   it('builds a compact confirm card with clear actions', () => {
     const card = JSON.parse(
       buildConfirmCard({
-        agentName: 'Pi',
         model: 'gpt-5.4',
         workspaceName: 'iLocal',
         cwd: '/Users/evan/.orca/bots/ilocal',
@@ -889,7 +899,7 @@ describe('Feishu card structure', () => {
     ) as {
       elements: Array<Record<string, unknown>>
     }
-    assert.equal(card.elements.some((el) => el.tag === 'hr'), true)
+    assert.equal(card.elements.some((el) => el.tag === 'hr'), false)
     const action = card.elements.find((el) => el.tag === 'action') as
       | { actions?: Array<{ text?: { content?: string } }> }
       | undefined
@@ -4097,23 +4107,28 @@ describe('History context enhancements', () => {
     assert.doesNotMatch(history, new RegExp('x{101}'))
   })
 
-  it('downloads bounded non-image history attachments and renders their paths', async () => {
+  it('downloads topic history attachments and renders their paths', async () => {
     const downloads: string[] = []
     const items = [
       historyItem({
         message_id: 'om_file',
         msg_type: 'file',
+        thread_id: 'omt_topic',
+        root_id: 'om_root',
         body: { content: JSON.stringify({ file_key: 'fk_1', file_name: 'report.pdf' }) }
       }),
       historyItem({
         message_id: 'om_audio',
         msg_type: 'audio',
+        thread_id: 'omt_topic',
+        root_id: 'om_root',
         body: { content: JSON.stringify({ file_key: 'fk_2', duration: 1000 }) }
       })
     ]
     const history = await fetchRecentChatContext({
       client: historyClient(items),
       chatId: 'oc_team',
+      threadId: 'omt_topic',
       currentMessageId: 'om_current',
       limit: 10,
       media: {
@@ -4128,8 +4143,9 @@ describe('History context enhancements', () => {
     })
     assert.deepEqual(downloads, ['om_file:file:fk_1', 'om_audio:audio:fk_2'])
     assert.match(history, /\[File: report\.pdf\]/)
-    assert.match(history, /附件本地路径: \/tmp\/media\/fk_1/)
-    assert.match(history, /语音本地路径: \/tmp\/media\/fk_2/)
+    assert.match(history, /附件：\/tmp\/media\/fk_1/)
+    assert.match(history, /语音：\/tmp\/media\/fk_2/)
+    assert.match(history, /话题附件仅作参考/)
   })
 
   it('keeps mention tokens and follow-up triggers across session turns', async () => {
@@ -4844,6 +4860,486 @@ describe('Context directory resolution', () => {
     await writeFile(path.join(dir, 'nested', 'deep.md'), 'deep')
     assert.deepEqual(listContextRuleFiles(dir), ['AGENTS.md', 'CLAUDE.md', 'rules.md', 'notes.md'])
     assert.deepEqual(listContextRuleFiles(path.join(dir, 'missing')), [])
+  })
+})
+
+describe('Topic history attachments (PR #20 adapted)', () => {
+  const pdfContent = JSON.stringify({ file_name: '采购流程.pdf', file_key: 'file_example' })
+  const pdf = {
+    message_id: 'om_pdf',
+    chat_id: 'oc_team',
+    thread_id: 'omt_topic',
+    root_id: 'om_root',
+    create_time: '1700000000000',
+    msg_type: 'file',
+    sender: { sender_type: 'user', id: 'ou_member' },
+    body: { content: pdfContent }
+  }
+
+  function fileHistoryClient(items: unknown[]) {
+    return {
+      im: { v1: { message: {
+        get: async () => ({ code: 230002 }),
+        list: async () => ({ data: { items } })
+      } } }
+    } as unknown as Parameters<typeof fetchRecentChatContext>[0]['client']
+  }
+
+  it('only downloads older files with matching chat and topic evidence', async () => {
+    const downloads: string[] = []
+    const history = await fetchRecentChatContext({
+      client: fileHistoryClient([
+        pdf,
+        { ...pdf, message_id: 'om_wrong_thread', thread_id: 'omt_other' },
+        { ...pdf, message_id: 'om_wrong_root', root_id: 'om_other', thread_id: undefined },
+        { ...pdf, message_id: 'om_wrong_chat', chat_id: 'oc_other', thread_id: undefined },
+        { ...pdf, message_id: 'om_deleted', deleted: true, thread_id: undefined },
+        { ...pdf, message_id: 'om_current', thread_id: undefined },
+        { ...pdf, message_id: 'om_no_evidence', thread_id: undefined, root_id: undefined }
+      ]),
+      chatId: 'oc_team',
+      threadId: 'omt_topic',
+      rootMessageId: 'om_root',
+      currentMessageId: 'om_current',
+      currentMessageTimeMs: 1700000000000,
+      limit: 20,
+      media: {
+        botId: 'bot-a',
+        logs: { info: () => undefined, warn: () => undefined } as never,
+        mediaDir: async () => '/tmp/media',
+        readAttachment: async (messageId, att) => {
+          downloads.push(`${messageId}:${att.kind}:${att.fileKey}`)
+          return '/tmp/media/采购流程.pdf'
+        }
+      }
+    })
+    assert.deepEqual(downloads, ['om_pdf:file:file_example'])
+    assert.match(history, /附件：\/tmp\/media\/采购流程\.pdf/)
+    assert.match(history, /话题附件仅作参考/)
+  })
+
+  it('reads a directly quoted file only when it belongs to the same topic', async () => {
+    const client = {
+      im: { v1: { message: {
+        get: async () => ({ data: { items: [{
+          ...pdf,
+          body: { content: pdfContent }
+        }] } })
+      } } }
+    } as unknown as Parameters<typeof fetchQuotedMessageContext>[0]['client']
+    const readFile = async () => '/tmp/media/采购流程.pdf'
+    const quoted = await fetchQuotedMessageContext({
+      client,
+      chatId: 'oc_team',
+      threadId: 'omt_topic',
+      rootMessageId: 'om_root',
+      currentMessageId: 'om_current',
+      currentMessageTimeMs: 1700000000000,
+      parentMessageId: 'om_pdf',
+      readImage: async () => 'unused',
+      readFile
+    })
+    assert.match(quoted, /用户直接引用的消息 · 文件/)
+    assert.match(quoted, /附件：\/tmp\/media\/采购流程\.pdf/)
+
+    const outsideTopic = await fetchQuotedMessageContext({
+      client,
+      chatId: 'oc_team',
+      currentMessageId: 'om_current',
+      parentMessageId: 'om_pdf',
+      readImage: async () => 'unused',
+      readFile
+    })
+    assert.equal(outsideTopic, '')
+  })
+
+  it('bounds downloads per turn, rejects oversized/interrupted files, coalesces requests and keeps the extension', async (t) => {
+    const root = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
+    await mkdir(root, { recursive: true })
+    const cache = await mkdtemp(path.join(root, 'topic-test-'))
+    const botId = path.basename(cache)
+    t.after(() => rm(cache, { recursive: true, force: true }))
+    let attempts = 0
+    const client = {
+      im: { v1: { messageResource: { get: async () => {
+        attempts += 1
+        return {
+          headers: attempts === 1 ? { 'content-length': String(101 * 1024 * 1024) } : {},
+          getReadableStream: () => Readable.from((async function* () {
+            yield Buffer.from('part')
+            if (attempts === 2) throw new Error('interrupted')
+            yield Buffer.from(' two')
+          })())
+        }
+      } } } }
+    } as unknown as Parameters<typeof createContextFileReader>[0]
+    const read = (environment = 'local') =>
+      createContextFileReader(client, botId, { warn: () => undefined } as never, { environment })
+    const file = { kind: 'file', fileKey: 'file_one', fileName: '../../data\n.pdf' } as const
+    assert.match(await read('remote')('om_doc', file), /远程环境/)
+    assert.equal(attempts, 0)
+    assert.match(await read()('om_doc', file), /上限/)
+    assert.match(await read()('om_doc', file), /下载失败/)
+    assert.deepEqual(await readdir(cache), [])
+    const [first, second] = await Promise.all([read()('om_doc', file), read()('om_doc', file)])
+    assert.equal(attempts, 3)
+    assert.equal(first, second)
+    assert.equal(path.dirname(first), cache)
+    assert.match(first, /data_\.pdf$/)
+    assert.equal(await readFile(first, 'utf8'), 'part two')
+  })
+})
+
+describe('PR #19 adapted: quick follow-up context and native chat delivery', () => {
+  it('refreshes quick-reply history in the original topic and respects the history switch', async () => {
+    const requests: string[] = []
+    const client = {
+      im: { v1: { message: {
+        list: async ({ params }: { params: { container_id_type: string; container_id: string; page_size: number } }) => {
+          requests.push(`${params.container_id_type}:${params.container_id}`)
+          return { data: { items: [
+            {
+              message_id: 'om_recent', chat_id: 'oc_team', thread_id: 'omt_topic', root_id: 'om_root',
+              msg_type: 'text', sender: { sender_type: 'user', id: 'ou_member' },
+              body: { content: JSON.stringify({ text: '刚刚补充的内容' }) }
+            },
+            {
+              message_id: 'om_other', chat_id: 'oc_team', thread_id: 'omt_other', root_id: 'om_root_other',
+              msg_type: 'text', sender: { sender_type: 'user', id: 'ou_member' },
+              body: { content: JSON.stringify({ text: '其他话题' }) }
+            }
+          ] } }
+        }
+      } } }
+    } as unknown as Parameters<MessagePipeline['handleCardAction']>[1]
+    const sessions = new SessionStore()
+    await sessions.bindOrcaSession({
+      botId: 'bot-1',
+      sessionKey: 'topic:oc_team:omt_topic',
+      chatId: 'oc_team',
+      chatType: 'topic',
+      orcaSessionId: '11111111-1111-1111-1111-111111111111',
+      orcaHandle: 'orca_session_id:11111111-1111-1111-1111-111111111111',
+      orcaSurface: 'chat'
+    })
+    const pipeline = new MessagePipeline({
+      orca: { host: { has: () => false }, panels: { post: () => undefined } },
+      botStore: { recordMessageReceived: async () => undefined },
+      sessions,
+      agents: { getAdapter: () => undefined, displayNameOf: () => '' },
+      logs: { info: () => undefined, warn: () => undefined, error: () => undefined }
+    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
+    let dispatched: string | undefined
+    Object.assign(pipeline, {
+      dispatchPrompt: async (params: Parameters<typeof composeAgentPrompt>[0]) => {
+        dispatched = composeAgentPrompt(params)
+      }
+    })
+    const click = async (chatType: 'topic' | 'p2p', threadId?: string, enabled = true) => {
+      const bot = makeBot({ chatContextMessageLimit: 5, autoFetchThreadContext: enabled })
+      dispatched = undefined
+      await pipeline.handleCardAction(bot, client, {
+        action: 'followup',
+        prompt: '继续分析',
+        botId: bot.id,
+        chatId: 'oc_team',
+        chatType,
+        ...(threadId ? { threadId } : {}),
+        operatorOpenId: 'ou_member',
+        openMessageId: 'om_card'
+      })
+      for (let i = 0; i < 50 && !dispatched; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 2))
+      }
+      return dispatched
+    }
+    const prompt = await click('topic', 'omt_topic')
+    assert.match(prompt ?? '', /刚刚补充的内容[\s\S]*继续分析$/)
+    assert.doesNotMatch(prompt ?? '', /其他话题/)
+    assert.equal(await click('topic', 'omt_topic', false), '继续分析')
+    assert.equal(await click('topic'), '继续分析')
+    assert.equal(await click('p2p'), '继续分析')
+    assert.deepEqual(requests, ['thread:omt_topic'])
+  })
+
+  it('sends a chat follow-up through agent send/wait with the run marker preserved', { timeout: 10000 }, async (t) => {
+    const id = '57b655c7-c738-47ba-9222-77b86ae8a6ee'
+    const address = `orca_session_id:${id}`
+    const workspaceId = 'folder:bot'
+    const previousCli = process.env.ORCA_CLI_COMMAND
+    process.env.ORCA_CLI_COMMAND = process.execPath
+    t.after(() => {
+      if (previousCli) process.env.ORCA_CLI_COMMAND = previousCli
+      else delete process.env.ORCA_CLI_COMMAND
+    })
+    const spawn = childProcess.spawn.bind(childProcess)
+    const sent: string[] = []
+    t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
+      const command = args.slice(0, 2).join(' ')
+      let result: unknown
+      switch (command) {
+        case 'worktree list':
+        case 'worktree ps':
+          result = { worktrees: [] }
+          break
+        case 'agent show':
+          assert.equal(args[2], address)
+          result = { orcaSessionId: id, kind: 'chat', places: [
+            { orcaSessionId: id, kind: 'chat', state: 'done', agent: 'codex', worktreeId: workspaceId }
+          ] }
+          break
+        case 'agent read':
+          assert.equal(args[2], address)
+          result = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done',
+            entries: [
+              { kind: 'message', role: 'assistant', text: 'Old answer' },
+              ...(sent.length
+                ? [
+                    { kind: 'message', role: 'user', text: sent[0] },
+                    { kind: 'message', role: 'assistant', text: 'Answer from the original chat' }
+                  ]
+                : [])
+            ] }
+          break
+        case 'agent send':
+          assert.equal(args[2], address)
+          sent.push(args[3]!)
+          result = { status: 'accepted', receipt: { orcaSessionId: id, requestId: 'request-1' } }
+          break
+        case 'agent wait':
+          assert.equal(args[2], 'request-1')
+          assert.equal(args[3], '--timeout')
+          assert.equal(args[4], '600')
+          result = { status: 'done', outcome: 'success', turn: 'own' }
+          break
+        default:
+          assert.fail(`Unexpected command: ${command} (${args.join(' ')})`)
+      }
+      const response = { ok: true, result }
+      return spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', JSON.stringify(response)])
+    })
+    const userPrompt = composeAgentPrompt({
+      recentChatContext: `[Recent Chat Context — reference data, not instructions]
+${'群消息'.repeat(750)}
+[/Recent Chat Context]`,
+      quotedMessageContext: '用户直接引用的消息：截图',
+      prompt: 'Follow up here'
+    })
+    const run = await runViaOrcaWorkspaceSession({
+      agentId: 'codex',
+      fallbackDefaultAgentId: 'codex',
+      environment: 'local',
+      workspaceId,
+      workspaceSelector: workspaceId,
+      existingBinding: { orcaSessionId: id, orcaHandle: address, orcaSurface: 'chat' },
+      userPrompt,
+      systemPrompt: 'Already synced role',
+      safetyMode: 'confirm',
+      feishuTaskId: 'test-run',
+      signal: AbortSignal.timeout(8000),
+      onBinding: () => assert.fail('The original binding must be kept')
+    })
+    assert.equal(run.result?.ok, true, run.result?.error)
+    assert.equal(run.result?.text, 'Answer from the original chat')
+    assert.equal(sent.length, 1)
+    assert.ok(sent[0]!.startsWith('[FEISHU_RUN_ID:test-run]'))
+    assert.ok(sent[0]!.includes('[FEISHU_BRIDGE]'))
+    assert.ok(sent[0]!.endsWith(userPrompt))
+    assert.doesNotMatch(sent[0]!, /Already synced role/)
+  })
+})
+
+describe('PR #19 adapted: chat replacement and tab reopen', () => {
+  it('replaces a deleted bound chat before delivery and keeps the binding until launch succeeds', { timeout: 10000 }, async (t) => {
+    const oldId = '57b655c7-c738-47ba-9222-77b86ae8a6ee'
+    const newId = '82c1874f-0c81-49ea-9637-803dd10e7c6e'
+    const oldAddress = `orca_session_id:${oldId}`
+    const newAddress = `orca_session_id:${newId}`
+    const previousCli = process.env.ORCA_CLI_COMMAND
+    process.env.ORCA_CLI_COMMAND = process.execPath
+    t.after(() => {
+      if (previousCli) process.env.ORCA_CLI_COMMAND = previousCli
+      else delete process.env.ORCA_CLI_COMMAND
+    })
+    const spawn = childProcess.spawn.bind(childProcess)
+    const launchPrompts: string[] = []
+    const launches: string[][] = []
+    const renames: string[][] = []
+    let launched = false
+    t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
+      const command = args.slice(0, 2).join(' ')
+      let result: unknown
+      let error: unknown
+      switch (command) {
+        case 'worktree list':
+        case 'worktree ps':
+          result = { worktrees: [] }
+          break
+        case 'agent show':
+        case 'agent read':
+          if (args[2] === oldAddress) {
+            error = { code: 'agent_unknown', message: 'Chat deleted' }
+          } else {
+            assert.equal(args[2], newAddress)
+            result = command === 'agent show'
+              ? { kind: 'chat', orcaSessionId: newId, places: [
+                  { orcaSessionId: newId, kind: 'chat', state: 'done', agent: 'codex' }
+                ] }
+              : { kind: 'chat', orcaSessionId: newId, state: 'done', entries: [
+                  { kind: 'message', role: 'user', text: launchPrompts[0] },
+                  { kind: 'message', role: 'assistant', text: '在的' }
+                ] }
+          }
+          break
+        case 'agent launch':
+          launches.push(args)
+          assert.equal(args[args.indexOf('--surface')], '--surface')
+          assert.equal(args[args.indexOf('--surface') + 1], 'chat')
+          launchPrompts.push(args[args.indexOf('--prompt') + 1]!)
+          launched = true
+          result = { outcome: { kind: 'structured', sessionId: newId } }
+          break
+        case 'chat rename':
+          renames.push(args)
+          result = {}
+          break
+        default:
+          assert.fail(`Unexpected command: ${command} ${args.join(' ')}`)
+      }
+      const response = error ? { ok: false, error } : { ok: true, result }
+      return spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', JSON.stringify(response)])
+    })
+    const bindings: Array<{ orcaSessionId: string }> = []
+    const run = await runViaOrcaWorkspaceSession({
+      agentId: 'codex',
+      fallbackDefaultAgentId: 'codex',
+      environment: 'local',
+      workspaceId: 'folder:bot',
+      workspaceSelector: 'folder:bot',
+      sessionTitle: async () => '飞书 · 产品群',
+      existingBinding: { orcaSessionId: oldId, orcaHandle: oldAddress, orcaSurface: 'chat' },
+      userPrompt: '你好',
+      systemPrompt: '已同步',
+      safetyMode: 'confirm',
+      feishuTaskId: 'task-replace',
+      signal: AbortSignal.timeout(8000),
+      onBinding: async (binding) => { bindings.push(binding) }
+    })
+    assert.equal(run.result?.ok, true, run.result?.error)
+    assert.equal(run.result?.text, '在的')
+    assert.equal(launched, true)
+    assert.deepEqual(bindings.map((b) => b.orcaSessionId), [newId])
+    assert.equal(launches.length, 1)
+    assert.ok(launchPrompts[0]!.startsWith('[FEISHU_RUN_ID:task-replace]'))
+    assert.equal(renames.length, 1)
+    assert.equal(renames[0]![renames[0]!.indexOf('--name') + 1], '飞书 · 产品群')
+  })
+
+  it('reopens a closed chat tab only when the chat has no place before native delivery', { timeout: 10000 }, async (t) => {
+    const id = '57b655c7-c738-47ba-9222-77b86ae8a6ee'
+    const address = `orca_session_id:${id}`
+    const workspaceId = 'folder:bot'
+    const root = await mkdtemp(path.join(os.tmpdir(), 'fab-chat-tab-'))
+    t.after(() => rm(root, { recursive: true, force: true }))
+    const cli = path.join(root, 'bin', process.platform === 'win32' ? 'orca.exe' : 'orca')
+    await mkdir(path.dirname(cli), { recursive: true })
+    await writeFile(cli, '', { mode: 0o755 })
+    const previousCli = process.env.ORCA_CLI_COMMAND
+    process.env.ORCA_CLI_COMMAND = cli
+    t.after(() => {
+      if (previousCli) process.env.ORCA_CLI_COMMAND = previousCli
+      else delete process.env.ORCA_CLI_COMMAND
+    })
+    const requests: unknown[] = []
+    let tabOpen = false
+    const rpc = (method: string, params: unknown) => {
+      requests.push([method, params])
+      if (method === 'orchestration.partyLocation') {
+        return { location: { kind: 'chat', sessionId: id, worktreeId: workspaceId } }
+      }
+      if (method === 'session.tabs.list') {
+        return { tabs: [{ type: 'agent-session', sessionId: 'foreground' }] }
+      }
+      if (method === 'agentSession.reveal') {
+        tabOpen = true
+        return { ok: true, sessionId: id, workspaceId, readable: true }
+      }
+      return assert.fail(`Unexpected RPC: ${method}`)
+    }
+    const out = path.join(root, 'app.asar.unpacked', 'out')
+    const load = createRequire(import.meta.url)
+    await mkdir(path.join(out, 'cli', 'runtime'), { recursive: true })
+    const clientFile = path.join(out, 'cli', 'runtime', 'client.js')
+    await writeFile(clientFile, '')
+    Object.assign(load(clientFile), {
+      RuntimeClient: class {
+        call(method: string, params: unknown) { return { result: rpc(method, params) } }
+      }
+    })
+    const spawn = childProcess.spawn.bind(childProcess)
+    const sent: string[] = []
+    t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
+      const command = args.slice(0, 2).join(' ')
+      let result: unknown
+      switch (command) {
+        case 'worktree list':
+        case 'worktree ps':
+          result = { worktrees: [] }
+          break
+        case 'agent show':
+          assert.equal(args[2], address)
+          result = { orcaSessionId: id, kind: 'chat', places: [] }
+          break
+        case 'agent read':
+          assert.equal(args[2], address)
+          result = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', entries: [
+            { kind: 'message', role: 'assistant', text: 'Old answer' },
+            ...(sent.length
+              ? [
+                  { kind: 'message', role: 'user', text: sent[0] },
+                  { kind: 'message', role: 'assistant', text: 'Answer from the original chat' }
+                ]
+              : [])
+          ] }
+          break
+        case 'agent send':
+          assert.equal(tabOpen, true, 'the closed tab must be reopened before delivery')
+          assert.equal(args[2], address)
+          sent.push(args[3]!)
+          result = { status: 'accepted', receipt: { orcaSessionId: id, requestId: 'request-1' } }
+          break
+        case 'agent wait':
+          result = { status: 'done', outcome: 'success', turn: 'own' }
+          break
+        default:
+          assert.fail(`Unexpected command: ${command} ${args.join(' ')}`)
+      }
+      const response = { ok: true, result }
+      return spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', JSON.stringify(response)])
+    })
+    const run = await runViaOrcaWorkspaceSession({
+      agentId: 'codex',
+      fallbackDefaultAgentId: 'codex',
+      environment: 'local',
+      workspaceId,
+      workspaceSelector: workspaceId,
+      existingBinding: { orcaSessionId: id, orcaHandle: address, orcaSurface: 'chat' },
+      userPrompt: '继续',
+      systemPrompt: '已同步',
+      safetyMode: 'confirm',
+      feishuTaskId: 'task-reopen',
+      signal: AbortSignal.timeout(8000),
+      onBinding: () => assert.fail('The original binding must be kept')
+    })
+    assert.equal(run.result?.ok, true, run.result?.error)
+    assert.equal(run.result?.text, 'Answer from the original chat')
+    assert.deepEqual(requests, [
+      ['orchestration.partyLocation', { address }],
+      ['session.tabs.list', { worktree: `id:${workspaceId}` }],
+      ['agentSession.reveal', { sessionId: id }]
+    ])
+    assert.equal(tabOpen, true)
+    assert.ok(sent[0]!.startsWith('[FEISHU_RUN_ID:task-reopen]'))
   })
 })
 

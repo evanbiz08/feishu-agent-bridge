@@ -18,6 +18,8 @@ All notable changes to **Feishu Agent Bridge** will be documented in this file.
 - `/stop` cancels the current task without pausing the conversation; `/start` was removed.
 - Prompt boundary tags are escaped in untrusted message, history, quote, forward and document text.
 - Outbound media is no longer discovered from Markdown image syntax or bare paths; use `<files>`.
+- Topic-scoped history files/videos/voice and directly quoted same-topic files: per-turn 100 MiB / 60 s budget, request coalescing, 24-hour cache, extension-preserving filenames and a remote-environment notice.
+- Card quick-reply follow-ups refresh recent context in the originating chat/topic; Orca chat follow-ups use `agent send`/`agent wait`, reopen closed chat tabs, replace deleted chats and simplify approval cards.
 
 ## [0.7.1] - 2026-12-14
 

@@ -22,8 +22,8 @@ Why this matters:
 | Status bar keep-alive & alerts | `orca.host.call('statusBar.update')` & `orca.host.call('notifications.show')` | Keeps the worker alive while enabled and sends desktop notifications on errors. |
 | List available Orca agents | `orca agent installed --environment local --json` | Returns exact agents enabled in Orca (`claude`, `claude-agent-teams`, `codex`, `pi`, `antigravity`, etc.) and the user's default agent. |
 | Start first turn in workspace | `orca agent launch --environment local --agent <id> --worktree <selector> --prompt <text> --json` + `orca chat rename` | `<selector>` comes from the bound workspace's `address.worktree` (or `id:<worktreeId>` / `folder:<id>`), never from the active directory. Opens a Chat/Terminal titled `飞书 · <Bot Name>`. |
-| Deliver follow-up turns | `orca terminal create` → `orca orchestration send --to orca_session_id:<id>` | On macOS/Linux the bridge creates a short-lived sender terminal in the same workspace, checks its delivery receipt, and closes only that terminal. No borrowed `--from` identity. Follow-ups never type Feishu messages directly into a PTY. |
-| Stream & read assistant replies | `orca agent show` + `orca agent read orca_session_id:<id> --environment local --json` | Polls structured conversation entries (`user` / `assistant` / `error`) and streams updates back to Feishu cards. |
+| Deliver follow-up turns | Chat: `orca agent send` + `orca agent wait`; terminal: `orca terminal create` → `orca orchestration send --to orca_session_id:<id>` | Chat follow-ups go directly into the bound Orca Chat with a receipt and turn outcome. A closed chat tab is reopened in the background; a deleted chat (`agent_unknown`) is replaced and rebound only after a new launch succeeds. Terminal follow-ups keep the short-lived relay terminal. |
+| Stream & read assistant replies | `orca agent show` + `orca agent read orca_session_id:<id> --environment local --json` | Polls structured conversation entries (`user` / `assistant` / `error`) and streams updates back to Feishu cards. Live turns are matched by the `[FEISHU_RUN_ID:...]` marker; the same marker lets recall, `/stop` and restart recovery find the exact turn. |
 
 ---
 
@@ -58,7 +58,7 @@ Agent inheritance: an empty `BotConfig.agentId` means “use the bound workspace
 
 A turn can contain several assistant messages (tool/image progress plus the final answer). The bridge uses **message order**, not text matching: only the turn's last assistant message becomes the card body; earlier assistant messages are passed as `processNotes` and rendered inside the existing collapsible `collapsible_panel`. No substring filtering or content-based truncation is used.
 
-The execution-confirmation card is a compact 1.0 card: header status, Agent/workspace fields, a quoted task preview, a one-line scope note, and `✅ 确认执行` / `取消` actions. Resolved cards replace the buttons with a status note.
+The execution-confirmation card is deliberately minimal: the task text plus `✅ 确认执行` / `取消` actions, with an optional workspace path/model line above the task (controlled by `showWorkspace`). Resolved cards replace the buttons with a status note. Quick-reply card buttons refresh the originating group/topic history before dispatching the follow-up.
 
 Quick replies are entirely model-generated: the prompt asks for one final `<followups>a | b | c</followups>` line only when a natural next step exists. `extractAiFollowUps()` strips the tag, drops generic/over-long items, and keeps at most three; P2P uses Feishu `pushFollowUp` bubbles, group/topic cards use callback buttons. There is no static fallback set, so a reply without a tag shows no quick entries.
 
@@ -85,6 +85,7 @@ Context is layered instead of repeated:
 - **Offline filter**: messages created before the bot connection started are ignored by default (`ignoreOfflineMessages: false` opts out).
 - **Recall**: the worker subscribes to `im.message.recalled_v1`. A recalled trigger cancels only its own turn via a targeted Orca cancel (local Chat RPC; verified terminal Escape) and does not reply to the recalled message or delete session history.
 - **`/stop`**: cancels the running task only; it no longer pauses the session, and `/start` was removed. Stopping reports whether Orca confirmed the stop or the outcome is unconfirmed.
+- **Follow-up delivery**: chat follow-ups use `orca agent send` and run one background `orca agent wait` for the receipt's turn outcome while polling the transcript for live chunks. A closed `orca agent show` place is reopened through Orca's local/paired runtime tab APIs only when the transcript proves the chat exists without a tab. `agent_unknown` before delivery triggers a fresh launch and binding replacement; busy chats and lookup failures keep the old binding.
 - **Open-run journal**: each started task writes a record to `~/.feishu-agent-bridge/open-runs.json` (0600), updated with its Orca binding, card and progress refs, and deleted when answered/cancelled. On worker start, records younger than 24 hours are resumed: the bridge waits for the bot client, polls the journal-marked Orca turn, updates the original card or sends a final Markdown/text reply, and otherwise tells the user to resend.
 - **Native progress**: for Markdown/text replies with `cotProgressEnabled`, the bridge creates a Feishu CoT progress component via `/open-apis/im/v1/message_cot` and reports start, tool calls and completion; failures degrade silently to normal replies.
 

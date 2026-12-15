@@ -15,7 +15,7 @@ import type {
 } from './types'
 
 export interface OrcaRunContext {
-  sessionTitle?: string
+  sessionTitle?: string | (() => Promise<string>)
   existingBinding?: OrcaSessionBinding
   feishuTaskId?: string
   onBinding: (binding: OrcaSessionBinding) => Promise<void>
