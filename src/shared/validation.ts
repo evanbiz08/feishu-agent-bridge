@@ -1,4 +1,6 @@
 import {
+  MAX_HISTORY_MAX_CHARS_PER_MESSAGE,
+  MIN_HISTORY_MAX_CHARS_PER_MESSAGE,
   MAX_CHAT_CONTEXT_MESSAGE_LIMIT,
   MAX_TASK_TIMEOUT_SEC,
   MIN_TASK_TIMEOUT_SEC,
@@ -135,6 +137,36 @@ function parseChatContextMessageLimit(value: unknown): number | undefined {
   return value
 }
 
+function parseHistoryMessageLimit(value: unknown, field: string): number | undefined {
+  if (value === undefined) return undefined
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > MAX_CHAT_CONTEXT_MESSAGE_LIMIT
+  ) {
+    throw new ValidationError(
+      `Field "${field}" must be a whole number between 1 and ${MAX_CHAT_CONTEXT_MESSAGE_LIMIT}.`
+    )
+  }
+  return value
+}
+
+function parseHistoryMaxCharsPerMessage(value: unknown): number | undefined {
+  if (value === undefined) return undefined
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < MIN_HISTORY_MAX_CHARS_PER_MESSAGE ||
+    value > MAX_HISTORY_MAX_CHARS_PER_MESSAGE
+  ) {
+    throw new ValidationError(
+      `Field "historyMaxCharsPerMessage" must be a whole number between ${MIN_HISTORY_MAX_CHARS_PER_MESSAGE} and ${MAX_HISTORY_MAX_CHARS_PER_MESSAGE}.`
+    )
+  }
+  return value
+}
+
 function parsePartialTriggers(val: unknown): Partial<BotTriggerRules> | undefined {
   if (val === undefined) return undefined
   if (!isRecord(val)) {
@@ -251,12 +283,22 @@ export function validateBotCreateInput(raw: unknown): BotCreateInput {
     contextDir: optionalString(raw, 'contextDir', 1024)?.trim() ?? '',
     triggers: parsePartialTriggers(raw.triggers),
     replyFormat: parseReplyFormat(raw.replyFormat),
+    cotProgressEnabled: parseBoolean(raw.cotProgressEnabled, 'cotProgressEnabled'),
     reactionEnabled: parseBoolean(raw.reactionEnabled, 'reactionEnabled'),
     proactiveAlerts: parseBoolean(raw.proactiveAlerts, 'proactiveAlerts'),
     autoFetchThreadContext: parseBoolean(raw.autoFetchThreadContext, 'autoFetchThreadContext'),
     shareGroupSession: parseBoolean(raw.shareGroupSession, 'shareGroupSession'),
     imageSshHost: parseImageSshHost(raw),
     chatContextMessageLimit: parseChatContextMessageLimit(raw.chatContextMessageLimit),
+    historyContextEnabled: parseBoolean(raw.historyContextEnabled, 'historyContextEnabled'),
+    historyMaxMessages: parseHistoryMessageLimit(raw.historyMaxMessages, 'historyMaxMessages'),
+    followUpHistoryEnabled: parseBoolean(raw.followUpHistoryEnabled, 'followUpHistoryEnabled'),
+    followUpHistoryMaxMessages: parseHistoryMessageLimit(
+      raw.followUpHistoryMaxMessages,
+      'followUpHistoryMaxMessages'
+    ),
+    historyMaxCharsPerMessage: parseHistoryMaxCharsPerMessage(raw.historyMaxCharsPerMessage),
+    ignoreOfflineMessages: parseBoolean(raw.ignoreOfflineMessages, 'ignoreOfflineMessages'),
     autoArtifactOnLongReply: parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply'),
     plugins: parsePluginSettings(raw.plugins),
     trustedNotifications: parseTrustedNotifications(raw.trustedNotifications),
@@ -307,6 +349,9 @@ export function validateBotUpdateInput(raw: unknown): BotUpdateInput {
   if (raw.contextDir !== undefined) out.contextDir = optionalString(raw, 'contextDir', 1024)?.trim()
   if (raw.triggers !== undefined) out.triggers = parsePartialTriggers(raw.triggers)
   if (raw.replyFormat !== undefined) out.replyFormat = parseReplyFormat(raw.replyFormat)
+  if (raw.cotProgressEnabled !== undefined) {
+    out.cotProgressEnabled = parseBoolean(raw.cotProgressEnabled, 'cotProgressEnabled')
+  }
   if (raw.reactionEnabled !== undefined) {
     out.reactionEnabled = parseBoolean(raw.reactionEnabled, 'reactionEnabled')
   }
@@ -320,6 +365,27 @@ export function validateBotUpdateInput(raw: unknown): BotUpdateInput {
   if (raw.imageSshHost !== undefined) out.imageSshHost = parseImageSshHost(raw)
   if (raw.chatContextMessageLimit !== undefined) {
     out.chatContextMessageLimit = parseChatContextMessageLimit(raw.chatContextMessageLimit)
+  }
+  if (raw.historyContextEnabled !== undefined) {
+    out.historyContextEnabled = parseBoolean(raw.historyContextEnabled, 'historyContextEnabled')
+  }
+  if (raw.historyMaxMessages !== undefined) {
+    out.historyMaxMessages = parseHistoryMessageLimit(raw.historyMaxMessages, 'historyMaxMessages')
+  }
+  if (raw.followUpHistoryEnabled !== undefined) {
+    out.followUpHistoryEnabled = parseBoolean(raw.followUpHistoryEnabled, 'followUpHistoryEnabled')
+  }
+  if (raw.followUpHistoryMaxMessages !== undefined) {
+    out.followUpHistoryMaxMessages = parseHistoryMessageLimit(
+      raw.followUpHistoryMaxMessages,
+      'followUpHistoryMaxMessages'
+    )
+  }
+  if (raw.historyMaxCharsPerMessage !== undefined) {
+    out.historyMaxCharsPerMessage = parseHistoryMaxCharsPerMessage(raw.historyMaxCharsPerMessage)
+  }
+  if (raw.ignoreOfflineMessages !== undefined) {
+    out.ignoreOfflineMessages = parseBoolean(raw.ignoreOfflineMessages, 'ignoreOfflineMessages')
   }
   if (raw.autoArtifactOnLongReply !== undefined) {
     out.autoArtifactOnLongReply = parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply')

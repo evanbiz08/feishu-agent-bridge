@@ -28,6 +28,37 @@ export class SessionStore {
     this.orca = orca
   }
 
+  async recordFeishuTrigger(
+    botId: string,
+    sessionKey: string,
+    trigger: { messageId?: string; timeMs?: number }
+  ): Promise<void> {
+    if (!trigger.messageId && trigger.timeMs === undefined) return
+    const key = this.mapKey(botId, sessionKey)
+    const existing = this.sessions.get(key)
+    if (!existing) {
+      this.sessions.set(key, {
+        sessionKey,
+        botId,
+        chatId: sessionKey.startsWith('p2p:') ? sessionKey.slice(4) : sessionKey.split(':')[1] || '',
+        chatType: sessionKey.startsWith('p2p:') ? 'p2p' : sessionKey.startsWith('group:') ? 'group' : 'topic',
+        ...(trigger.messageId ? { lastFeishuTriggerId: trigger.messageId } : {}),
+        ...(trigger.timeMs !== undefined ? { lastFeishuTriggerTimeMs: trigger.timeMs } : {}),
+        turns: [],
+        updatedAt: Date.now()
+      })
+      await this.persist()
+      return
+    }
+    this.sessions.set(key, {
+      ...existing,
+      ...(trigger.messageId ? { lastFeishuTriggerId: trigger.messageId } : {}),
+      ...(trigger.timeMs !== undefined ? { lastFeishuTriggerTimeMs: trigger.timeMs } : {}),
+      updatedAt: Date.now()
+    })
+    await this.persist()
+  }
+
   private mapKey(botId: string, sessionKey: string): string {
     return `${botId}::${sessionKey}`
   }
@@ -119,6 +150,8 @@ export class SessionStore {
       orcaSessionId: existing?.orcaSessionId,
       orcaHandle: existing?.orcaHandle,
       orcaSurface: existing?.orcaSurface,
+      lastFeishuTriggerId: existing?.lastFeishuTriggerId,
+      lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
       turns: trimmed,
       updatedAt: now
     }
@@ -185,6 +218,8 @@ export class SessionStore {
     delete next.orcaHandle
     delete next.orcaSurface
     delete next.contextSynced
+    delete next.lastFeishuTriggerId
+    delete next.lastFeishuTriggerTimeMs
     this.sessions.set(key, next)
     await this.persist()
   }

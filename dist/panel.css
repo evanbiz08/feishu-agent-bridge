@@ -806,6 +806,7 @@ code {
 }
 .fab-subcontrol,
 .fab-field > .fab-input + .fab-select,
+.fab-field > .fab-select + .fab-input,
 .fab-field > .fab-select + .fab-select,
 .fab-field > .fab-control-row + .fab-select {
   margin-top: 4px;
@@ -829,6 +830,13 @@ code {
   font-size: 12px;
   font-weight: 600;
   color: var(--orca-foreground);
+}
+.fab-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--fab-space-3);
+  min-width: 0;
 }
 .fab-label-nowrap {
   white-space: nowrap;
@@ -913,6 +921,21 @@ code {
 .fab-chat-context-row .fab-checkbox-row {
   flex: 1;
   min-width: 0;
+}
+.fab-setting-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px 11px 43px;
+}
+.fab-setting-row .fab-checkbox-text {
+  flex: 1;
+  min-width: 0;
+}
+.fab-input.fab-setting-number {
+  flex: 0 0 auto;
+  width: 66px;
+  padding-inline: 8px;
 }
 .fab-input.fab-chat-context-limit {
   flex: 0 0 auto;

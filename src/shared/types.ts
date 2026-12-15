@@ -116,6 +116,8 @@ export interface BotConfig {
   replyFormat: ReplyFormat
   /** Add a temporary "working" reaction to the user's message; removed when the task ends. */
   reactionEnabled: boolean
+  /** Native progress for Markdown/text replies; opt-in for existing bots. */
+  cotProgressEnabled?: boolean
   /** Proactively push Orca agent blocked/done alerts to Feishu. */
   proactiveAlerts: boolean
   /** Automatically fetch recent group/topic messages as context on @mention. */
@@ -126,6 +128,18 @@ export interface BotConfig {
   imageSshHost?: string
   /** Maximum messages requested for recent chat context; omitted in older configs. */
   chatContextMessageLimit?: number
+  /** Inject recent Feishu history on the first turn of a new session. Default true. */
+  historyContextEnabled?: boolean
+  /** Number of recent Feishu messages to inject on the first turn (1..50). */
+  historyMaxMessages?: number
+  /** Inject new user messages between feishu triggers on follow-up turns. */
+  followUpHistoryEnabled?: boolean
+  /** Number of new user messages to inject on follow-up turns (1..50). */
+  followUpHistoryMaxMessages?: number
+  /** Max characters per injected historical message (100..4000). Default 500. */
+  historyMaxCharsPerMessage?: number
+  /** Ignore delayed/offline Feishu messages created before bot startup. Default true. */
+  ignoreOfflineMessages?: boolean
   /** Automatically publish long replies as an Orca Artifact link. */
   autoArtifactOnLongReply: boolean
   /** Per-bot plugin enablement and configuration, keyed by plugin id. */
@@ -198,11 +212,18 @@ export interface BotCreateInput {
   triggers?: Partial<BotTriggerRules>
   replyFormat?: ReplyFormat
   reactionEnabled?: boolean
+  cotProgressEnabled?: boolean
   proactiveAlerts?: boolean
   autoFetchThreadContext?: boolean
   shareGroupSession?: boolean
   imageSshHost?: string
   chatContextMessageLimit?: number
+  historyContextEnabled?: boolean
+  historyMaxMessages?: number
+  followUpHistoryEnabled?: boolean
+  followUpHistoryMaxMessages?: number
+  historyMaxCharsPerMessage?: number
+  ignoreOfflineMessages?: boolean
   autoArtifactOnLongReply?: boolean
   plugins?: Record<string, BotPluginSetting>
   trustedNotifications?: TrustedNotificationConfig
@@ -236,11 +257,18 @@ export interface BotUpdateInput {
   triggers?: Partial<BotTriggerRules>
   replyFormat?: ReplyFormat
   reactionEnabled?: boolean
+  cotProgressEnabled?: boolean
   proactiveAlerts?: boolean
   autoFetchThreadContext?: boolean
   shareGroupSession?: boolean
   imageSshHost?: string
   chatContextMessageLimit?: number
+  historyContextEnabled?: boolean
+  historyMaxMessages?: number
+  followUpHistoryEnabled?: boolean
+  followUpHistoryMaxMessages?: number
+  historyMaxCharsPerMessage?: number
+  ignoreOfflineMessages?: boolean
   autoArtifactOnLongReply?: boolean
   plugins?: Record<string, BotPluginSetting>
   trustedNotifications?: TrustedNotificationConfig
@@ -382,6 +410,27 @@ export interface AgentInfo {
   capabilities: AgentCapabilities
 }
 
+export interface AgentModelOption {
+  id: string
+  label: string
+  isDefault?: boolean
+}
+
+export interface AgentModelsInput {
+  /** Effective agent id; empty falls back to the host's default available agent. */
+  agentId?: string
+  environment?: string
+  /** Skip the short-lived worker cache. */
+  force?: boolean
+}
+
+export interface AgentModelsResult {
+  agentId: string
+  /** True when Orca returned a model catalog for this agent. */
+  enabled: boolean
+  models: AgentModelOption[]
+  warning?: string
+}
 export interface SessionTurn {
   role: 'user' | 'assistant'
   /** Truncated / summarized preview or full turn text used in context. */
@@ -405,6 +454,9 @@ export interface SessionRecord {
   orcaSessionId?: string
   orcaHandle?: string
   orcaSurface?: 'chat' | 'terminal'
+  /** Last inbound Feishu message handed to the executor, regardless of its outcome. */
+  lastFeishuTriggerId?: string
+  lastFeishuTriggerTimeMs?: number
   turns: SessionTurn[]
   updatedAt: number
 }
@@ -592,6 +644,10 @@ export const MIN_TASK_TIMEOUT_SEC = 10
 export const MAX_TASK_TIMEOUT_SEC = 3600
 export const DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT = 50
 export const MAX_CHAT_CONTEXT_MESSAGE_LIMIT = 50
+export const DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE = 500
+export const MIN_HISTORY_MAX_CHARS_PER_MESSAGE = 100
+export const MAX_HISTORY_MAX_CHARS_PER_MESSAGE = 4000
+export const DEFAULT_IGNORE_OFFLINE_MESSAGES = true
 
 export const DEFAULT_TRIGGER_RULES: BotTriggerRules = {
   replyAllP2P: true,

@@ -5,9 +5,15 @@ import path from 'node:path'
 import type * as Lark from '@larksuiteoapi/node-sdk'
 import { findBinary, spawnCli } from '../agents/cliRunner'
 import type { LogStore } from '../store/logStore'
-import { parseContentPayload, type ParsedFeishuMessage } from './messageParser'
+import { parseContentPayload, type FeishuInboundAttachment, type ParsedFeishuMessage } from './messageParser'
 import { extractInteractiveCardText, MAX_MERGED_CARD_TEXT_CHARS } from './cardText'
 import { sendImageToSshHost } from './remoteImage'
+import { escapeHostTags } from '../../shared/hostTags'
+import {
+  formatFeishuDocSections,
+  readFeishuDocs,
+  type FeishuDocClient
+} from './docReader'
 
 const MEDIA_ROOT = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
 const MEDIA_TTL_MS = 24 * 60 * 60 * 1000
@@ -18,6 +24,8 @@ export interface EnrichedInboundResult {
   voiceTranscript?: string
   downloadedImages: string[]
   downloadedFiles: string[]
+  docImages: string[]
+  docCount: number
   mergedCount?: number
   warnings: string[]
 }
@@ -145,6 +153,58 @@ export function createContextImageReader(client: Lark.Client, botId: string, log
     })
     turn.set(key, result)
     return result
+  }
+}
+
+export interface ContextMediaReader {
+  readImage: (messageId: string, fileKey: string) => Promise<string>
+  readAttachment: (messageId: string, att: FeishuInboundAttachment) => Promise<string>
+  mediaDir: () => Promise<string>
+}
+
+/**
+ * Shared reader for history attachments: images keep the existing cache/SSH
+ * handling, while files and voice notes are downloaded once into the bot's
+ * media directory and reused by later history turns.
+ */
+export function createContextMediaReader(
+  client: Lark.Client,
+  botId: string,
+  logs: LogStore,
+  target: ImageTarget = {}
+): ContextMediaReader {
+  const readImage = createContextImageReader(client, botId, logs, target)
+  return {
+    readImage,
+    mediaDir: () => ensureMediaDir(botId),
+    readAttachment: async (messageId, att) => {
+      if (att.kind === 'image') return readImage(messageId, att.fileKey)
+      const dir = await ensureMediaDir(botId)
+      const id = createHash('sha256')
+        .update(JSON.stringify([botId, messageId, att.fileKey]))
+        .digest('hex')
+        .slice(0, 24)
+      const suffix =
+        att.kind === 'audio'
+          ? 'voice.opus'
+          : sanitizeFileName(att.fileName || 'attachment.bin')
+      const finalPath = path.join(dir, `${att.kind}_${id}_${suffix}`)
+      const cached = await stat(finalPath).catch(() => undefined)
+      if (cached?.isFile() && cached.size > 0) return finalPath
+      const tmpPath = path.join(dir, `att_${randomUUID()}.tmp`)
+      try {
+        const resource = await client.im.v1.messageResource.get({
+          path: { message_id: messageId, file_key: att.fileKey },
+          params: { type: 'file' }
+        })
+        await resource.writeFile(tmpPath)
+        await rename(tmpPath, finalPath)
+        return finalPath
+      } catch (err) {
+        await rm(tmpPath, { force: true }).catch(() => undefined)
+        throw err
+      }
+    }
   }
 }
 
@@ -317,6 +377,8 @@ export async function enrichIncomingMessage(params: {
   msg: ParsedFeishuMessage
   logs: LogStore
   imageTarget?: ImageTarget
+  /** Read linked Feishu docs into the prompt (default true). */
+  readDocs?: boolean
 }): Promise<EnrichedInboundResult> {
   const { client, botId, msg, logs } = params
   const downloadedImages: string[] = []
@@ -324,16 +386,20 @@ export async function enrichIncomingMessage(params: {
   const warnings: string[] = []
   let voiceTranscript: string | undefined
   let mergedCount: number | undefined
+  const docImages: string[] = []
+  let docCount = 0
 
   const sections: string[] = []
   const baseText = msg.cleanText.trim()
+  let mergedTranscript = ''
 
   // 1. Expand merge_forward chat records (up to 100 messages)
   if (msg.isMergeForward) {
     const expanded = await expandMergeForward(client, msg.messageId, logs, botId)
     if (expanded) {
       mergedCount = expanded.count
-      sections.push(expanded.transcript)
+      mergedTranscript = expanded.transcript
+      sections.push(escapeHostTags(mergedTranscript))
       if (!baseText) {
         sections.push(
           '请仔细阅读以上合并转发的群聊讨论记录，提炼核心背景、关键结论与待处理事项；如果涉及具体代码或工作区问题，请直接结合当前工作区定位分析。'
@@ -402,10 +468,29 @@ export async function enrichIncomingMessage(params: {
   }
 
   if (voiceTranscript) {
-    sections.push(voiceTranscript)
+    sections.push(escapeHostTags(voiceTranscript))
   }
   if (baseText) {
-    sections.push(baseText)
+    sections.push(escapeHostTags(baseText))
+  }
+
+  // Read linked Feishu docs (docx / wiki) as the bot's app, so the agent never needs credentials.
+  const linkSource = [voiceTranscript, baseText, mergedTranscript].filter(Boolean).join('\n')
+  if (params.readDocs !== false && /\/(docx|wiki)\//.test(linkSource)) {
+    try {
+      const docs = await readFeishuDocs({
+        client: client as unknown as FeishuDocClient,
+        text: linkSource,
+        dir: await ensureMediaDir(botId),
+        onLog: (level, message) => logs[level]('feishu', message, botId)
+      })
+      docCount = docs.docs.length
+      docImages.push(...docs.images.map((img) => img.path))
+      sections.push(...formatFeishuDocSections(docs))
+    } catch (err) {
+      logs.warn('feishu', `Failed to read linked Feishu docs: ${String(err)}`, botId)
+      sections.push('[飞书文档读取说明：消息中的飞书文档未能读取。不要自行获取，请在回答中告知用户并请其粘贴相关内容]')
+    }
   }
 
   if (downloadedImages.length > 0) {
@@ -430,6 +515,8 @@ export async function enrichIncomingMessage(params: {
     ...(voiceTranscript ? { voiceTranscript } : {}),
     downloadedImages,
     downloadedFiles,
+    docImages,
+    docCount,
     ...(mergedCount !== undefined ? { mergedCount } : {}),
     warnings
   }

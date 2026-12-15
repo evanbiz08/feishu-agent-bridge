@@ -668,6 +668,9 @@ var MIN_TASK_TIMEOUT_SEC = 10;
 var MAX_TASK_TIMEOUT_SEC = 3600;
 var DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT = 50;
 var MAX_CHAT_CONTEXT_MESSAGE_LIMIT = 50;
+var DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE = 500;
+var MIN_HISTORY_MAX_CHARS_PER_MESSAGE = 100;
+var MAX_HISTORY_MAX_CHARS_PER_MESSAGE = 4e3;
 var DEFAULT_SYSTEM_PROMPT_ZH = `\u4F60\u662F\u4E00\u540D\u901A\u8FC7\u98DE\u4E66\u4E0E\u7528\u6237\u534F\u4F5C\u7684\u5168\u80FD\u667A\u80FD\u52A9\u624B\u3002
 
 ## \u56DE\u590D\u4E0E\u884C\u4E8B\u51C6\u5219
@@ -751,13 +754,19 @@ var zh = {
   contextSection: "\u4E1A\u52A1\u4E0A\u4E0B\u6587\u4E0E\u76EE\u5F55\u89C4\u8303",
   contextDir: "\u4E0A\u4E0B\u6587 / \u89C4\u8303\u76EE\u5F55\uFF08\u53EF\u9009\uFF09",
   contextDirPlaceholder: "\u4F8B\u5982 /Users/me/docs/product-context",
-  contextDirHint: "\u53EA\u4F1A\u5728\u4F1A\u8BDD\u9996\u6B21\u540C\u6B65\u65F6\u6CE8\u5165\u4E00\u53E5\u8DEF\u5F84\u63D0\u793A\uFF1BAgent \u6309\u9700\u8BFB\u53D6\u76EE\u5F55\u5185\u7684 AGENTS.md / CLAUDE.md / .feishu-rules.md\uFF0C\u4E0D\u4F1A\u628A\u6574\u4E2A\u76EE\u5F55\u585E\u8FDB\u6BCF\u8F6E\u4E0A\u4E0B\u6587\u3002",
+  contextDirHint: "\u652F\u6301 ~ \u548C\u76F8\u5BF9\u5DE5\u4F5C\u533A\u8DEF\u5F84\uFF1B\u53EA\u4F1A\u5728\u4F1A\u8BDD\u9996\u6B21\u540C\u6B65\u65F6\u6CE8\u5165\u89E3\u6790\u540E\u7684\u76EE\u5F55\u8DEF\u5F84\u4E0E\u76EE\u5F55\u5185 Markdown \u89C4\u5219\u6587\u4EF6\u6E05\u5355\uFF0CAgent \u6309\u9700\u8BFB\u53D6\uFF0C\u4E0D\u4F1A\u628A\u6574\u4E2A\u76EE\u5F55\u585E\u8FDB\u6BCF\u8F6E\u4E0A\u4E0B\u6587\u3002",
   templatesLabel: "\u5FEB\u901F\u5957\u7528\u6A21\u677F",
   agentSection: "\u6267\u884C\u5DE5\u4F5C\u533A\u4E0E Agent",
   selectedAgent: "\u7ED1\u5B9A Agent",
   modelLabel: "\u81EA\u5B9A\u4E49\u6A21\u578B\uFF08\u53EF\u9009\uFF09",
   modelPlaceholder: "\u7559\u7A7A\u8DDF\u968F\u9ED8\u8BA4\uFF0C\u5982 gpt-5.4 / sonnet",
-  modelHint: "\u7559\u7A7A\u5219\u8DDF\u968F\u7ED1\u5B9A\u5DE5\u4F5C\u533A / Agent \u7684\u9ED8\u8BA4\u6A21\u578B\uFF1B\u53EA\u6709\u663E\u5F0F\u586B\u5199\u624D\u8986\u76D6\u3002",
+  modelHint: "\u7559\u7A7A\u5219\u8DDF\u968F\u7ED1\u5B9A\u5DE5\u4F5C\u533A / Agent \u7684\u9ED8\u8BA4\u6A21\u578B\uFF1B\u6A21\u578B\u5217\u8868\u6765\u81EA Orca \u4E2D\u8BE5 Agent \u7684\u914D\u7F6E\uFF0C\u4E5F\u53EF\u624B\u52A8\u8F93\u5165\u6A21\u578B ID \u8986\u76D6\u3002",
+  modelInheritDefault: "\u8DDF\u968F\u9ED8\u8BA4\uFF08\u4E0D\u6307\u5B9A\u6A21\u578B\uFF09",
+  modelCustomOption: "\u624B\u52A8\u8F93\u5165\u6A21\u578B ID\u2026",
+  modelDefaultTag: "\u9ED8\u8BA4",
+  refreshModels: "\u5237\u65B0\u6A21\u578B",
+  modelRefreshing: "\u83B7\u53D6\u4E2D\u2026",
+  modelUnavailableHint: "\u672A\u80FD\u4ECE Orca \u83B7\u53D6\u8BE5 Agent \u7684\u6A21\u578B\u5217\u8868\uFF0C\u53EF\u624B\u52A8\u8F93\u5165\u6A21\u578B ID\uFF0C\u6216\u7559\u7A7A\u8DDF\u968F\u9ED8\u8BA4\u3002",
   refreshAgents: "\u91CD\u65B0\u68C0\u6D4B",
   noAgentsDetected: "\u6682\u672A\u68C0\u6D4B\u5230\u53EF\u7528 Agent\uFF0C\u70B9\u51FB\u300C\u91CD\u65B0\u68C0\u6D4B\u300D\u5237\u65B0\u672C\u673A CLI",
   agentAvailable: "\u53EF\u7528",
@@ -893,6 +902,8 @@ var zh = {
   replyFormatHint: "\u5361\u7247\u652F\u6301\u6D41\u5F0F\u66F4\u65B0\u4E0E\u7FA4\u804A\u5FEB\u6377\u6309\u94AE\uFF1BMarkdown/\u7EAF\u6587\u672C\u66F4\u8F7B\u91CF\uFF0C\u5B8C\u6210\u540E\u4E00\u6B21\u6027\u53D1\u9001\u3002",
   reactionEnabled: "\u5904\u7406\u4E2D\u8868\u60C5\u53CD\u9988",
   reactionEnabledHint: "\u4EFB\u52A1\u5F00\u59CB\u65F6\u5728\u7528\u6237\u539F\u6D88\u606F\u4E0A\u8D34\u4E00\u4E2A OnIt \u8868\u60C5\uFF0C\u6210\u529F\u3001\u5931\u8D25\u6216\u505C\u6B62\u540E\u81EA\u52A8\u79FB\u9664\u3002",
+  cotProgressEnabled: "Markdown / \u7EAF\u6587\u672C\u56DE\u590D\u663E\u793A\u539F\u751F\u5904\u7406\u8FDB\u5EA6",
+  cotProgressEnabledHint: "\u4EC5\u5728 Markdown \u6216\u7EAF\u6587\u672C\u56DE\u590D\u65F6\u751F\u6548\uFF1A\u5728\u539F\u6D88\u606F\u4E0B\u65B9\u663E\u793A\u300C\u5F00\u59CB\u5904\u7406 / \u8C03\u7528\u5DE5\u5177 / \u5B8C\u6210\u300D\u8FDB\u5EA6\uFF0C\u4E0D\u66B4\u9732\u63A8\u7406\u5185\u5BB9\uFF0C\u4E5F\u4E0D\u6539\u53D8\u6700\u7EC8\u56DE\u590D\u5F62\u6001\u3002",
   replyStyle: "\u66F4\u65B0\u65B9\u5F0F\uFF08\u4EC5\u5361\u7247\uFF09",
   replyStream: "\u4E1D\u6ED1\u6D41\u5F0F\uFF08CardKit 2.0 \u6253\u5B57\u673A\u8F93\u51FA + \u6267\u884C\u6298\u53E0\u9762\u677F\uFF09",
   replyOnce: "\u5B8C\u6210\u540E\u4E00\u6B21\u6027\u56DE\u590D",
@@ -906,11 +917,20 @@ var zh = {
   proactiveAlertsHint: "\u5F53\u7ED1\u5B9A\u4F1A\u8BDD\u4E2D\u7684 Orca Agent \u5B8C\u6210\u4EFB\u52A1\u6216\u963B\u585E\u7B49\u5F85\u8F93\u5165\u65F6\uFF0C\u4E3B\u52A8\u5728\u98DE\u4E66\u63A8\u9001\u63D0\u9192\u5361\u7247\u3002",
   autoFetchThreadContext: "\u7FA4\u804A / \u8BDD\u9898 @ \u65F6\u81EA\u52A8\u62C9\u53D6\u6700\u8FD1\u4E0A\u4E0B\u6587",
   autoFetchThreadContextHint: "\u62C9\u53D6\u6761\u6570\u53EF\u8C03\uFF081\u201350\uFF09\uFF0C\u9700\u98DE\u4E66\u6D88\u606F\u5217\u8868\u6743\u9650\u3002",
+  firstTurnHistory: "\u9996\u8F6E\uFF1A\u62C9\u53D6\u6700\u8FD1\u6D88\u606F",
+  firstTurnHistoryHint: "\u65B0\u4F1A\u8BDD\u9996\u8F6E\u6CE8\u5165\u6700\u8FD1\u7684\u7FA4\u804A / \u8BDD\u9898\u6D88\u606F\uFF081\u201350 \u6761\uFF0C\u9700\u6D88\u606F\u5217\u8868\u6743\u9650\uFF09\u3002",
+  followUpHistory: "\u7EED\u804A\uFF1A\u4EC5\u6CE8\u5165\u65B0\u589E\u7528\u6237\u6D88\u606F",
+  followUpHistoryHint: "\u5DF2\u7ED1\u5B9A Orca \u4F1A\u8BDD\u540E\uFF0C\u53EA\u53D6\u4E0A\u6B21\u89E6\u53D1\u4E4B\u540E\u65B0\u589E\u7684\u7528\u6237\u6D88\u606F\u3001\u9644\u4EF6\u4E0E\u6587\u6863\u3002",
   chatContextMessageLimit: "\u6700\u8FD1\u4E0A\u4E0B\u6587\u62C9\u53D6\u6761\u6570",
   chatContextMessageLimitError: "\u6700\u8FD1\u4E0A\u4E0B\u6587\u62C9\u53D6\u6761\u6570\u5FC5\u987B\u662F 1\u201350 \u7684\u6574\u6570\u3002",
+  ignoreOfflineMessages: "\u5FFD\u7565\u673A\u5668\u4EBA\u542F\u52A8\u524D\u4EA7\u751F\u7684\u5386\u53F2 / \u79BB\u7EBF\u6D88\u606F",
+  ignoreOfflineMessagesHint: "\u9ED8\u8BA4\u5F00\u542F\uFF1A\u6309\u6D88\u606F\u521B\u5EFA\u65F6\u95F4\u5224\u65AD\uFF0C\u4E22\u5F03\u542F\u52A8\u524D\u79EF\u538B\u6216\u5EF6\u8FDF\u6295\u9012\u7684\u6D88\u606F\uFF0C\u907F\u514D\u91CD\u542F\u540E\u8865\u8DD1\u65E7\u4EFB\u52A1\u3002",
+  historyMaxCharsPerMessage: "\u5355\u6761\u5386\u53F2\u6D88\u606F\u5B57\u7B26\u4E0A\u9650",
+  historyMaxCharsPerMessageHint: "\u6CE8\u5165\u7FA4\u804A / \u8BDD\u9898\u4E0A\u4E0B\u6587\u7684\u5355\u6761\u6D88\u606F\u6700\u591A\u4FDD\u7559 100\u20134000 \u4E2A\u5B57\u7B26\uFF0C\u9ED8\u8BA4 500\u3002",
+  historyMaxCharsPerMessageError: "\u5355\u6761\u5386\u53F2\u6D88\u606F\u5B57\u7B26\u4E0A\u9650\u5FC5\u987B\u662F 100\u20134000 \u7684\u6574\u6570\u3002",
   autoArtifactOnLongReply: "\u957F\u56DE\u590D\u81EA\u52A8\u751F\u6210 Orca Artifact \u94FE\u63A5",
   autoArtifactOnLongReplyHint: "\u5F53\u56DE\u590D\u5185\u5BB9\u8FC7\u957F\u65F6\uFF0C\u81EA\u52A8\u53D1\u5E03\u4E3A Orca Artifact \u5E76\u5728\u98DE\u4E66\u4E2D\u9644\u5E26\u5B8C\u6574\u62A5\u544A\u94FE\u63A5\u3002",
-  sessionsEmpty: "\u6682\u65E0\u4F1A\u8BDD\u4E0A\u4E0B\u6587\u8BB0\u5F55\u3002\u652F\u6301\u6587\u5B57\u3001\u62CD\u56FE\u622A\u56FE\u3001\u8BED\u97F3\u4E0E\u5408\u5E76\u8F6C\u53D1\uFF0C\u81EA\u52A8\u6309\u300C\u79C1\u804A / \u7FA4\u804A / \u7FA4\u804A\u8BDD\u9898\u300D\u9694\u79BB\uFF08\u98DE\u4E66\u6307\u4EE4\uFF1A/new \xB7 /stop \xB7 /start\uFF09\u3002",
+  sessionsEmpty: "\u6682\u65E0\u4F1A\u8BDD\u4E0A\u4E0B\u6587\u8BB0\u5F55\u3002\u652F\u6301\u6587\u5B57\u3001\u62CD\u56FE\u622A\u56FE\u3001\u8BED\u97F3\u4E0E\u5408\u5E76\u8F6C\u53D1\uFF0C\u81EA\u52A8\u6309\u300C\u79C1\u804A / \u7FA4\u804A / \u7FA4\u804A\u8BDD\u9898\u300D\u9694\u79BB\uFF08\u98DE\u4E66\u6307\u4EE4\uFF1A/new \xB7 /stop\uFF09\u3002",
   sessionsEmptyFiltered: "\u5F53\u524D\u5206\u7C7B\u4E0B\u6682\u65E0\u4F1A\u8BDD\u8BB0\u5F55\u3002",
   sessionsAll: "\u5168\u90E8",
   chatTypeP2P: "\u79C1\u804A",
@@ -1022,13 +1042,19 @@ var en2 = {
   contextSection: "Business Context & Directory Rules",
   contextDir: "Context / rules directory (optional)",
   contextDirPlaceholder: "e.g. /Users/me/docs/product-context",
-  contextDirHint: "Injected as a short path pointer only on the first sync; the agent reads AGENTS.md / CLAUDE.md / .feishu-rules.md on demand instead of stuffing the whole directory into every turn.",
+  contextDirHint: "Supports ~ and workspace-relative paths. Only the resolved directory and its Markdown rule-file list are injected on the first sync; the agent reads them on demand instead of stuffing the whole directory into every turn.",
   templatesLabel: "Quick Templates",
   agentSection: "Execution Workspace & Agent",
   selectedAgent: "Bound Agent",
   modelLabel: "Custom Model (optional)",
   modelPlaceholder: "Empty = CLI default, e.g. gpt-5.4",
-  modelHint: "Empty inherits the bound workspace / agent default model; only an explicit value overrides it.",
+  modelHint: "Empty inherits the bound workspace / agent default model. The list comes from Orca's configuration for this agent; you can also enter a model ID manually to override it.",
+  modelInheritDefault: "Follow default (no override)",
+  modelCustomOption: "Enter a model ID manually\u2026",
+  modelDefaultTag: "default",
+  refreshModels: "Refresh models",
+  modelRefreshing: "Loading\u2026",
+  modelUnavailableHint: "Could not load this agent's models from Orca. Enter a model ID manually, or leave empty to follow the default.",
   refreshAgents: "Re-detect",
   noAgentsDetected: 'No agents detected yet. Click "Re-detect" to scan local CLIs.',
   agentAvailable: "Available",
@@ -1164,6 +1190,8 @@ var en2 = {
   replyFormatHint: "Cards support live streaming and group quick buttons; Markdown/text are lighter and sent once at completion.",
   reactionEnabled: "Working reaction on the user message",
   reactionEnabledHint: "Adds an OnIt reaction when a task starts and removes it when the task succeeds, fails, or stops.",
+  cotProgressEnabled: "Native progress for Markdown / text replies",
+  cotProgressEnabledHint: "Only applies to Markdown or plain-text replies: shows start, tool calls and completion beneath the original message without exposing reasoning or changing the final format.",
   replyStyle: "Update Mode (card only)",
   replyStream: "Smooth Streaming (CardKit 2.0 typewriter + collapsible trace)",
   replyOnce: "Single reply after completion",
@@ -1177,11 +1205,20 @@ var en2 = {
   proactiveAlertsHint: "Send a Feishu reminder card when a bound Orca agent finishes or blocks waiting for input.",
   autoFetchThreadContext: "Auto-fetch recent context on group / topic @mention",
   autoFetchThreadContextHint: "Fetch 1\u201350 recent messages. Requires Feishu message list permission.",
+  firstTurnHistory: "First turn: recent messages",
+  firstTurnHistoryHint: "Inject recent group / topic messages on a new session's first turn (1\u201350; requires message list permission).",
+  followUpHistory: "Follow-up: new user messages only",
+  followUpHistoryHint: "After an Orca session is bound, only new user messages, attachments and docs since the previous trigger are injected.",
   chatContextMessageLimit: "Recent messages to fetch",
   chatContextMessageLimitError: "Enter a whole number from 1 to 50 for recent messages to fetch.",
+  ignoreOfflineMessages: "Ignore history / offline messages created before bot startup",
+  ignoreOfflineMessagesHint: "Enabled by default: compares Feishu message create time and drops backlog or delayed messages from before the bot started.",
+  historyMaxCharsPerMessage: "Characters kept per historical message",
+  historyMaxCharsPerMessageHint: "Between 100 and 4000 characters per injected group / topic history message; default 500.",
+  historyMaxCharsPerMessageError: "Enter a whole number from 100 to 4000 for characters per historical message.",
   autoArtifactOnLongReply: "Auto-publish Orca Artifact link for long replies",
   autoArtifactOnLongReplyHint: "Publish lengthy replies as an Orca Artifact and include a link to the full report in Feishu.",
-  sessionsEmpty: "No session history yet. Supports text, photos, voice & merged forwards isolated per Direct, Group, and Topic (/new \xB7 /stop \xB7 /start).",
+  sessionsEmpty: "No session history yet. Supports text, photos, voice & merged forwards isolated per Direct, Group, and Topic (/new \xB7 /stop).",
   sessionsEmptyFiltered: "No sessions in this category.",
   sessionsAll: "All",
   chatTypeP2P: "Direct",
@@ -2537,7 +2574,7 @@ export default {
 beforeMessageParse\uFF08\u539F\u59CB\u4E8B\u4EF6\uFF09
 \u2192 \u7528\u6237\u6D88\u606F\u89E3\u6790\u4E0E\u89C4\u5219/\u767D\u540D\u5355\u68C0\u67E5
 \u2192 resolveReplyTarget
-\u2192 \u5185\u7F6E /new\u3001/stop\u3001/start
+\u2192 \u5185\u7F6E /new\u3001/stop
 \u2192 onMessage
 \u2192 onCommand
 \u2192 \u591A\u6A21\u6001\u4E0E\u5386\u53F2\u6D88\u606F\u5904\u7406
@@ -2592,7 +2629,7 @@ beforeMessageParse\uFF08\u539F\u59CB\u4E8B\u4EF6\uFF09
 
 ### \`onCommand\`
 
-\u5B57\u6BB5\uFF1A\`command\`\u3001\`args\`\u3001\`rawText\`\u3002\`command\` \u5DF2\u8F6C\u5C0F\u5199\u4E14\u4E0D\u542B\u659C\u6760\u3002\u63D2\u4EF6\u6536\u4E0D\u5230\u5185\u7F6E \`/new\`\u3001\`/stop\`\u3001\`/start\`\u3002
+\u5B57\u6BB5\uFF1A\`command\`\u3001\`args\`\u3001\`rawText\`\u3002\`command\` \u5DF2\u8F6C\u5C0F\u5199\u4E14\u4E0D\u542B\u659C\u6760\u3002\u63D2\u4EF6\u6536\u4E0D\u5230\u5185\u7F6E \`/new\`\u3001\`/stop\`\u3002
 
 \`onMessage\` \u4E0E \`onCommand\` \u8FD4\u56DE\uFF1A
 
@@ -2759,7 +2796,7 @@ The \`id\` must be unique. A later plugin with the same ID replaces the earlier 
 beforeMessageParse (raw event)
 \u2192 user parsing and trigger / allow-list checks
 \u2192 resolveReplyTarget
-\u2192 built-in /new, /stop, /start
+\u2192 built-in /new, /stop
 \u2192 onMessage
 \u2192 onCommand
 \u2192 multimodal and history enrichment
@@ -2814,7 +2851,7 @@ Fields: \`rawText\`, \`messageType\`, and \`attachmentCount\`. Attachment conten
 
 ### \`onCommand\`
 
-Fields: \`command\`, \`args\`, and \`rawText\`. The command is lowercase without \`/\`. Plugins do not receive built-in \`/new\`, \`/stop\`, or \`/start\`.
+Fields: \`command\`, \`args\`, and \`rawText\`. The command is lowercase without \`/\`. Plugins do not receive built-in \`/new\` or \`/stop\`.
 
 \`onMessage\` and \`onCommand\` return:
 
@@ -3907,6 +3944,14 @@ function App() {
   const [draftSystemPrompt, setDraftSystemPrompt] = d2("");
   const [draftAgentId, setDraftAgentId] = d2("");
   const [draftModel, setDraftModel] = d2("");
+  const [savedHarnessAgentId, setSavedHarnessAgentId] = d2("");
+  const [orcaModels, setOrcaModels] = d2([]);
+  const [modelsAgentId, setModelsAgentId] = d2("");
+  const [modelsEnabled, setModelsEnabled] = d2(false);
+  const [modelsLoading, setModelsLoading] = d2(false);
+  const [modelsError, setModelsError] = d2("");
+  const [customModelMode, setCustomModelMode] = d2(false);
+  const [modelsRefreshTick, setModelsRefreshTick] = d2(0);
   const [draftImageSshHost, setDraftImageSshHost] = d2("");
   const [draftShareGroupSession, setDraftShareGroupSession] = d2(false);
   const [draftEnvironment, setDraftEnvironment] = d2("local");
@@ -3923,16 +3968,25 @@ function App() {
   const [draftAdminUsers, setDraftAdminUsers] = d2("");
   const [draftReplyFormat, setDraftReplyFormat] = d2("card");
   const [draftReactionEnabled, setDraftReactionEnabled] = d2(true);
+  const [draftCotProgressEnabled, setDraftCotProgressEnabled] = d2(false);
   const [draftReplyStyle, setDraftReplyStyle] = d2("stream");
   const [draftSafetyMode, setDraftSafetyMode] = d2("confirm");
   const [draftTimeoutSec, setDraftTimeoutSec] = d2(DEFAULT_TASK_TIMEOUT_SEC);
   const [draftMaxConcurrency, setDraftMaxConcurrency] = d2(2);
   const [draftMaxHistoryTurns, setDraftMaxHistoryTurns] = d2(10);
   const [draftProactiveAlerts, setDraftProactiveAlerts] = d2(true);
-  const [draftAutoFetchThreadContext, setDraftAutoFetchThreadContext] = d2(true);
-  const [draftChatContextMessageLimit, setDraftChatContextMessageLimit] = d2(
+  const [draftHistoryContextEnabled, setDraftHistoryContextEnabled] = d2(true);
+  const [draftHistoryMaxMessages, setDraftHistoryMaxMessages] = d2(
     String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
   );
+  const [draftFollowUpHistoryEnabled, setDraftFollowUpHistoryEnabled] = d2(true);
+  const [draftFollowUpHistoryMaxMessages, setDraftFollowUpHistoryMaxMessages] = d2(
+    String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
+  );
+  const [draftHistoryMaxCharsPerMessage, setDraftHistoryMaxCharsPerMessage] = d2(
+    String(DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE)
+  );
+  const [draftIgnoreOfflineMessages, setDraftIgnoreOfflineMessages] = d2(true);
   const [draftAutoArtifactOnLongReply, setDraftAutoArtifactOnLongReply] = d2(true);
   const [draftPlugins, setDraftPlugins] = d2({});
   const [saving, setSaving] = d2(false);
@@ -3942,6 +3996,7 @@ function App() {
   const [saveError, setSaveError] = d2("");
   const [draftBase, setDraftBase] = d2(null);
   const logBoxRef = A2(null);
+  const previousEffectiveAgentRef = A2("");
   const showToast = /* @__PURE__ */ __name((msg) => {
     setToast(msg);
     setTimeout(() => {
@@ -3964,6 +4019,15 @@ function App() {
     setDraftSystemPrompt(c3.systemPrompt);
     setDraftAgentId(c3.agentId);
     setDraftModel(c3.model ?? "");
+    setCustomModelMode(false);
+    {
+      const env = c3.environment || "local";
+      const workspaces = snapshot?.workspaces ?? [];
+      const envWorkspacesForSaved = workspaces.filter((w3) => (w3.environment || "local") === env);
+      const wanted = c3.workspaceId || (env === "local" ? snapshot?.defaultWorkspaceId ?? "" : "");
+      const workspaceForSaved = envWorkspacesForSaved.find((w3) => w3.id === wanted) ?? workspaces.find((w3) => w3.id === wanted);
+      setSavedHarnessAgentId(c3.agentId || workspaceForSaved?.defaultAgentId || "");
+    }
     setDraftImageSshHost(c3.imageSshHost ?? "");
     setDraftShareGroupSession(c3.shareGroupSession ?? false);
     setDraftEnvironment(c3.environment || "local");
@@ -3980,14 +4044,25 @@ function App() {
     setDraftAdminUsers(formatIdList(c3.triggers.adminUsers));
     setDraftReplyFormat(c3.replyFormat ?? "card");
     setDraftReactionEnabled(c3.reactionEnabled ?? true);
+    setDraftCotProgressEnabled(c3.cotProgressEnabled ?? false);
     setDraftReplyStyle(c3.replyStyle);
     setDraftSafetyMode(c3.safetyMode);
     setDraftTimeoutSec(c3.timeoutSec);
     setDraftMaxConcurrency(c3.maxConcurrency);
     setDraftMaxHistoryTurns(c3.maxHistoryTurns);
     setDraftProactiveAlerts(c3.proactiveAlerts ?? true);
-    setDraftAutoFetchThreadContext(c3.autoFetchThreadContext ?? true);
-    setDraftChatContextMessageLimit(String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT));
+    setDraftHistoryContextEnabled(c3.historyContextEnabled ?? c3.autoFetchThreadContext ?? true);
+    setDraftHistoryMaxMessages(
+      String(c3.historyMaxMessages ?? c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
+    );
+    setDraftFollowUpHistoryEnabled(c3.followUpHistoryEnabled ?? c3.autoFetchThreadContext ?? true);
+    setDraftFollowUpHistoryMaxMessages(
+      String(
+        c3.followUpHistoryMaxMessages ?? c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      )
+    );
+    setDraftHistoryMaxCharsPerMessage(String(c3.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE));
+    setDraftIgnoreOfflineMessages(c3.ignoreOfflineMessages ?? true);
     setDraftAutoArtifactOnLongReply(c3.autoArtifactOnLongReply ?? true);
     setDraftPlugins(c3.plugins ? JSON.parse(JSON.stringify(c3.plugins)) : {});
     setBotTestResult(null);
@@ -3997,7 +4072,9 @@ function App() {
   const isDirty = T2(() => {
     if (!draftBase) return false;
     const c3 = draftBase;
-    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftImageSshHost !== (c3.imageSshHost ?? "") || draftShareGroupSession !== (c3.shareGroupSession ?? false) || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftAutoFetchThreadContext !== (c3.autoFetchThreadContext ?? true) || draftChatContextMessageLimit !== String(c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
+    return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftImageSshHost !== (c3.imageSshHost ?? "") || draftShareGroupSession !== (c3.shareGroupSession ?? false) || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftCotProgressEnabled !== (c3.cotProgressEnabled ?? false) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftHistoryContextEnabled !== (c3.historyContextEnabled ?? c3.autoFetchThreadContext ?? true) || draftHistoryMaxMessages !== String(c3.historyMaxMessages ?? c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftFollowUpHistoryEnabled !== (c3.followUpHistoryEnabled ?? c3.autoFetchThreadContext ?? true) || draftFollowUpHistoryMaxMessages !== String(
+      c3.followUpHistoryMaxMessages ?? c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+    ) || draftHistoryMaxCharsPerMessage !== String(c3.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE) || draftIgnoreOfflineMessages !== (c3.ignoreOfflineMessages ?? true) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
   }, [
     draftBase,
     draftName,
@@ -4026,14 +4103,19 @@ function App() {
     draftAdminUsers,
     draftReplyFormat,
     draftReactionEnabled,
+    draftCotProgressEnabled,
     draftReplyStyle,
     draftSafetyMode,
     draftTimeoutSec,
     draftMaxConcurrency,
     draftMaxHistoryTurns,
     draftProactiveAlerts,
-    draftAutoFetchThreadContext,
-    draftChatContextMessageLimit,
+    draftHistoryContextEnabled,
+    draftHistoryMaxMessages,
+    draftFollowUpHistoryEnabled,
+    draftFollowUpHistoryMaxMessages,
+    draftHistoryMaxCharsPerMessage,
+    draftIgnoreOfflineMessages,
     draftAutoArtifactOnLongReply,
     draftPlugins
   ]);
@@ -4173,9 +4255,15 @@ function App() {
       setSaveError(t3.errRequired);
       return;
     }
-    const chatContextMessageLimit = draftChatContextMessageLimit === "" ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT : Number(draftChatContextMessageLimit);
-    if (!Number.isInteger(chatContextMessageLimit) || chatContextMessageLimit < 1 || chatContextMessageLimit > MAX_CHAT_CONTEXT_MESSAGE_LIMIT) {
+    const historyMaxMessages = draftHistoryMaxMessages === "" ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT : Number(draftHistoryMaxMessages);
+    const followUpHistoryMaxMessages = draftFollowUpHistoryMaxMessages === "" ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT : Number(draftFollowUpHistoryMaxMessages);
+    if (!Number.isInteger(historyMaxMessages) || historyMaxMessages < 1 || historyMaxMessages > MAX_CHAT_CONTEXT_MESSAGE_LIMIT || !Number.isInteger(followUpHistoryMaxMessages) || followUpHistoryMaxMessages < 1 || followUpHistoryMaxMessages > MAX_CHAT_CONTEXT_MESSAGE_LIMIT) {
       setSaveError(t3.chatContextMessageLimitError);
+      return;
+    }
+    const historyMaxCharsPerMessage = draftHistoryMaxCharsPerMessage === "" ? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE : Number(draftHistoryMaxCharsPerMessage);
+    if (!Number.isInteger(historyMaxCharsPerMessage) || historyMaxCharsPerMessage < MIN_HISTORY_MAX_CHARS_PER_MESSAGE || historyMaxCharsPerMessage > MAX_HISTORY_MAX_CHARS_PER_MESSAGE) {
+      setSaveError(t3.historyMaxCharsPerMessageError);
       return;
     }
     setSaveError("");
@@ -4211,6 +4299,7 @@ function App() {
         },
         replyFormat: draftReplyFormat,
         reactionEnabled: draftReactionEnabled,
+        cotProgressEnabled: draftCotProgressEnabled,
         replyStyle: draftReplyStyle,
         safetyMode: draftSafetyMode,
         timeoutSec: Math.min(
@@ -4220,8 +4309,14 @@ function App() {
         maxConcurrency: Math.min(10, Math.max(1, Number(draftMaxConcurrency) || 2)),
         maxHistoryTurns: Math.min(50, Math.max(1, Number(draftMaxHistoryTurns) || 10)),
         proactiveAlerts: draftProactiveAlerts,
-        autoFetchThreadContext: draftAutoFetchThreadContext,
-        chatContextMessageLimit,
+        autoFetchThreadContext: draftHistoryContextEnabled,
+        chatContextMessageLimit: historyMaxMessages,
+        historyContextEnabled: draftHistoryContextEnabled,
+        historyMaxMessages,
+        followUpHistoryEnabled: draftFollowUpHistoryEnabled,
+        followUpHistoryMaxMessages,
+        historyMaxCharsPerMessage,
+        ignoreOfflineMessages: draftIgnoreOfflineMessages,
         autoArtifactOnLongReply: draftAutoArtifactOnLongReply,
         plugins: draftPlugins
       };
@@ -4337,6 +4432,53 @@ function App() {
     if (!snapshot || !effectiveAgentId) return void 0;
     return snapshot.agents.find((a3) => a3.id === effectiveAgentId);
   }, [snapshot, effectiveAgentId]);
+  h2(() => {
+    const previous = previousEffectiveAgentRef.current;
+    previousEffectiveAgentRef.current = effectiveAgentId;
+    if (!draftBase || previous === effectiveAgentId) return;
+    setDraftModel(effectiveAgentId === savedHarnessAgentId ? draftBase.model ?? "" : "");
+    setCustomModelMode(false);
+  }, [effectiveAgentId, draftBase, savedHarnessAgentId]);
+  h2(() => {
+    const agentId = effectiveAgentId.trim();
+    if (!agentId) {
+      setOrcaModels([]);
+      setModelsAgentId("");
+      setModelsEnabled(false);
+      setModelsError("");
+      setModelsLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setModelsLoading(true);
+    setModelsError("");
+    void requestWorker("agents.models", {
+      agentId,
+      environment: draftEnvironment || "local",
+      ...modelsRefreshTick > 0 ? { force: true } : {}
+    }).then((res) => {
+      if (cancelled) return;
+      setModelsAgentId(res.agentId || agentId);
+      setOrcaModels(res.models);
+      setModelsEnabled(res.enabled);
+    }).catch((err) => {
+      if (cancelled) return;
+      setModelsAgentId(agentId);
+      setOrcaModels([]);
+      setModelsEnabled(false);
+      setModelsError(err instanceof Error ? err.message : String(err));
+    }).finally(() => {
+      if (!cancelled) setModelsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedBot?.config.id, effectiveAgentId, draftEnvironment, modelsRefreshTick]);
+  const modelsReady = modelsAgentId === effectiveAgentId && modelsEnabled && orcaModels.length > 0;
+  const draftModelInList = draftModel === "" || orcaModels.some((m3) => m3.id === draftModel);
+  const showCustomModelInput = !modelsReady || customModelMode || !draftModelInList;
+  const modelSelectValue = showCustomModelInput ? "__custom_model__" : draftModel;
+  const modelsChecked = modelsAgentId === effectiveAgentId && !modelsLoading;
   const botSessions = T2(() => {
     if (!snapshot || !selectedBot) return [];
     return snapshot.sessions.filter((s3) => s3.botId === selectedBot.config.id);
@@ -4902,8 +5044,56 @@ function App() {
                 /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.followWorkspaceAgentHint })
               ] }),
               /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.modelLabel }),
-                /* @__PURE__ */ u3(
+                /* @__PURE__ */ u3("div", { class: "fab-field-header", children: [
+                  /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.modelLabel }),
+                  /* @__PURE__ */ u3(
+                    "button",
+                    {
+                      type: "button",
+                      class: "fab-btn fab-btn-ghost fab-btn-sm",
+                      disabled: modelsLoading || !effectiveAgentId.trim(),
+                      onClick: () => setModelsRefreshTick((n2) => n2 + 1),
+                      title: modelsError || t3.refreshModels,
+                      children: modelsLoading ? t3.modelRefreshing : t3.refreshModels
+                    }
+                  )
+                ] }),
+                modelsReady ? /* @__PURE__ */ u3(
+                  "select",
+                  {
+                    class: "fab-select",
+                    value: modelSelectValue,
+                    onChange: (e3) => {
+                      const val = e3.currentTarget.value;
+                      if (val === "__custom_model__") {
+                        setCustomModelMode(true);
+                        return;
+                      }
+                      setCustomModelMode(false);
+                      setDraftModel(val);
+                    },
+                    children: [
+                      /* @__PURE__ */ u3("option", { value: "", children: t3.modelInheritDefault }),
+                      orcaModels.map((model) => /* @__PURE__ */ u3("option", { value: model.id, children: [
+                        model.label && model.label !== model.id ? `${model.label} (${model.id})` : model.id,
+                        model.isDefault ? ` \xB7 ${t3.modelDefaultTag}` : ""
+                      ] }, model.id)),
+                      /* @__PURE__ */ u3("option", { value: "__custom_model__", children: t3.modelCustomOption })
+                    ]
+                  }
+                ) : /* @__PURE__ */ u3(
+                  "input",
+                  {
+                    class: "fab-input",
+                    value: draftModel,
+                    placeholder: t3.modelPlaceholder,
+                    onInput: (e3) => {
+                      setCustomModelMode(true);
+                      setDraftModel(e3.currentTarget.value);
+                    }
+                  }
+                ),
+                modelsReady && showCustomModelInput && /* @__PURE__ */ u3(
                   "input",
                   {
                     class: "fab-input",
@@ -4912,7 +5102,8 @@ function App() {
                     onInput: (e3) => setDraftModel(e3.currentTarget.value)
                   }
                 ),
-                /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.modelHint })
+                /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.modelHint }),
+                !modelsLoading && effectiveAgentId.trim() && modelsChecked && !modelsEnabled && /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.modelUnavailableHint })
               ] }),
               selectedAgentInfo && /* @__PURE__ */ u3("div", { class: "fab-alert", children: [
                 /* @__PURE__ */ u3("strong", { children: [
@@ -5075,15 +5266,26 @@ function App() {
                 ),
                 /* @__PURE__ */ u3("span", { class: "fab-hint", children: t3.replyFormatHint })
               ] }),
-              /* @__PURE__ */ u3("div", { class: "fab-setting-list", children: /* @__PURE__ */ u3(
-                CheckboxRow,
-                {
-                  checked: draftReactionEnabled,
-                  onChange: setDraftReactionEnabled,
-                  label: t3.reactionEnabled,
-                  hint: t3.reactionEnabledHint
-                }
-              ) }),
+              /* @__PURE__ */ u3("div", { class: "fab-setting-list", children: [
+                /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: draftReactionEnabled,
+                    onChange: setDraftReactionEnabled,
+                    label: t3.reactionEnabled,
+                    hint: t3.reactionEnabledHint
+                  }
+                ),
+                draftReplyFormat !== "card" && /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: draftCotProgressEnabled,
+                    onChange: setDraftCotProgressEnabled,
+                    label: t3.cotProgressEnabled,
+                    hint: t3.cotProgressEnabledHint
+                  }
+                )
+              ] }),
               /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
                 draftReplyFormat === "card" && /* @__PURE__ */ u3("div", { class: "fab-field", children: [
                   /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.replyStyle }),
@@ -5176,10 +5378,10 @@ function App() {
                   /* @__PURE__ */ u3(
                     CheckboxRow,
                     {
-                      checked: draftAutoFetchThreadContext,
-                      onChange: setDraftAutoFetchThreadContext,
-                      label: t3.autoFetchThreadContext,
-                      hint: t3.autoFetchThreadContextHint
+                      checked: draftHistoryContextEnabled,
+                      onChange: setDraftHistoryContextEnabled,
+                      label: t3.firstTurnHistory,
+                      hint: t3.firstTurnHistoryHint
                     }
                   ),
                   /* @__PURE__ */ u3(
@@ -5190,14 +5392,69 @@ function App() {
                       min: 1,
                       max: MAX_CHAT_CONTEXT_MESSAGE_LIMIT,
                       step: 1,
-                      "aria-label": t3.chatContextMessageLimit,
-                      title: t3.chatContextMessageLimit,
+                      "aria-label": t3.firstTurnHistory,
+                      title: t3.firstTurnHistory,
                       placeholder: String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT),
-                      value: draftChatContextMessageLimit,
-                      onInput: (e3) => setDraftChatContextMessageLimit(e3.currentTarget.value)
+                      value: draftHistoryMaxMessages,
+                      onInput: (e3) => setDraftHistoryMaxMessages(e3.currentTarget.value)
                     }
                   )
                 ] }),
+                /* @__PURE__ */ u3("div", { class: "fab-chat-context-row", children: [
+                  /* @__PURE__ */ u3(
+                    CheckboxRow,
+                    {
+                      checked: draftFollowUpHistoryEnabled,
+                      onChange: setDraftFollowUpHistoryEnabled,
+                      label: t3.followUpHistory,
+                      hint: t3.followUpHistoryHint
+                    }
+                  ),
+                  /* @__PURE__ */ u3(
+                    "input",
+                    {
+                      class: "fab-input fab-chat-context-limit",
+                      type: "number",
+                      min: 1,
+                      max: MAX_CHAT_CONTEXT_MESSAGE_LIMIT,
+                      step: 1,
+                      "aria-label": t3.followUpHistory,
+                      title: t3.followUpHistory,
+                      placeholder: String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT),
+                      value: draftFollowUpHistoryMaxMessages,
+                      onInput: (e3) => setDraftFollowUpHistoryMaxMessages(e3.currentTarget.value)
+                    }
+                  )
+                ] }),
+                /* @__PURE__ */ u3("div", { class: "fab-setting-row", children: [
+                  /* @__PURE__ */ u3("span", { class: "fab-checkbox-text", children: [
+                    /* @__PURE__ */ u3("span", { class: "fab-checkbox-label", children: t3.historyMaxCharsPerMessage }),
+                    /* @__PURE__ */ u3("span", { class: "fab-checkbox-hint", children: t3.historyMaxCharsPerMessageHint })
+                  ] }),
+                  /* @__PURE__ */ u3(
+                    "input",
+                    {
+                      class: "fab-input fab-setting-number",
+                      type: "number",
+                      min: MIN_HISTORY_MAX_CHARS_PER_MESSAGE,
+                      max: MAX_HISTORY_MAX_CHARS_PER_MESSAGE,
+                      step: 1,
+                      "aria-label": t3.historyMaxCharsPerMessage,
+                      title: t3.historyMaxCharsPerMessage,
+                      value: draftHistoryMaxCharsPerMessage,
+                      onInput: (e3) => setDraftHistoryMaxCharsPerMessage(e3.currentTarget.value)
+                    }
+                  )
+                ] }),
+                /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: draftIgnoreOfflineMessages,
+                    onChange: setDraftIgnoreOfflineMessages,
+                    label: t3.ignoreOfflineMessages,
+                    hint: t3.ignoreOfflineMessagesHint
+                  }
+                ),
                 /* @__PURE__ */ u3(
                   CheckboxRow,
                   {

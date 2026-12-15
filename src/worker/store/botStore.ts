@@ -5,6 +5,10 @@ import path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import {
   DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
+  MAX_CHAT_CONTEXT_MESSAGE_LIMIT,
+  DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE,
+  MAX_HISTORY_MAX_CHARS_PER_MESSAGE,
+  MIN_HISTORY_MAX_CHARS_PER_MESSAGE,
   DEFAULT_TASK_TIMEOUT_SEC,
   MAX_TASK_TIMEOUT_SEC,
   MIN_TASK_TIMEOUT_SEC,
@@ -27,6 +31,16 @@ const STATS_STORAGE_KEY = 'fab:stats:v1'
 // worker at a fresh, empty store. Keep a small 0600 mirror in the user's home
 // directory so bot configuration survives that namespacing change.
 const BOTS_MIRROR_FILE = path.join(os.homedir(), '.feishu-agent-bridge', 'bots.json')
+
+function clampHistoryCount(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+  return Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, Math.max(1, num))
+}
+
+function clampHistoryChars(value: unknown): number {
+  const num = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE
+  return Math.min(MAX_HISTORY_MAX_CHARS_PER_MESSAGE, Math.max(MIN_HISTORY_MAX_CHARS_PER_MESSAGE, num))
+}
 
 export interface BotSecrets {
   appSecret: string
@@ -99,11 +113,24 @@ export class BotStore {
       workspaceId: cfg.workspaceId ?? '',
       contextDir: cfg.contextDir ?? '',
       replyFormat: cfg.replyFormat ?? 'card',
+      cotProgressEnabled: cfg.cotProgressEnabled ?? false,
       reactionEnabled: cfg.reactionEnabled ?? true,
       proactiveAlerts: cfg.proactiveAlerts ?? true,
       shareGroupSession: cfg.shareGroupSession === true,
       autoFetchThreadContext: cfg.autoFetchThreadContext ?? true,
       chatContextMessageLimit: cfg.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
+      historyContextEnabled: cfg.historyContextEnabled ?? cfg.autoFetchThreadContext ?? true,
+      historyMaxMessages: clampHistoryCount(
+        cfg.historyMaxMessages ?? cfg.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      ),
+      followUpHistoryEnabled: cfg.followUpHistoryEnabled ?? cfg.autoFetchThreadContext ?? true,
+      followUpHistoryMaxMessages: clampHistoryCount(
+        cfg.followUpHistoryMaxMessages ??
+          cfg.chatContextMessageLimit ??
+          DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      ),
+      historyMaxCharsPerMessage: clampHistoryChars(cfg.historyMaxCharsPerMessage),
+      ignoreOfflineMessages: cfg.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
       timeoutSec,
       triggers: migrated.triggers,
@@ -409,12 +436,25 @@ export class BotStore {
       contextDir: input.contextDir ?? '',
       triggers: migrated.triggers,
       replyFormat: input.replyFormat ?? 'card',
+      cotProgressEnabled: input.cotProgressEnabled ?? false,
       reactionEnabled: input.reactionEnabled ?? true,
       proactiveAlerts: input.proactiveAlerts ?? true,
       shareGroupSession: input.shareGroupSession ?? false,
       imageSshHost: input.imageSshHost,
       autoFetchThreadContext: input.autoFetchThreadContext ?? true,
       chatContextMessageLimit: input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
+      historyContextEnabled: input.historyContextEnabled ?? input.autoFetchThreadContext ?? true,
+      historyMaxMessages: clampHistoryCount(
+        input.historyMaxMessages ?? input.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      ),
+      followUpHistoryEnabled: input.followUpHistoryEnabled ?? input.autoFetchThreadContext ?? true,
+      followUpHistoryMaxMessages: clampHistoryCount(
+        input.followUpHistoryMaxMessages ??
+          input.chatContextMessageLimit ??
+          DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      ),
+      historyMaxCharsPerMessage: clampHistoryChars(input.historyMaxCharsPerMessage),
+      ignoreOfflineMessages: input.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
       ...(migrated.plugins ? { plugins: migrated.plugins } : {}),
       replyStyle: input.replyStyle ?? 'stream',
@@ -471,6 +511,7 @@ export class BotStore {
       contextDir: input.contextDir !== undefined ? input.contextDir : existing.contextDir,
       triggers: migrated.triggers,
       replyFormat: input.replyFormat ?? existing.replyFormat ?? 'card',
+      cotProgressEnabled: input.cotProgressEnabled ?? existing.cotProgressEnabled ?? false,
       reactionEnabled:
         input.reactionEnabled !== undefined ? input.reactionEnabled : (existing.reactionEnabled ?? true),
       proactiveAlerts:
@@ -483,6 +524,36 @@ export class BotStore {
           : (existing.autoFetchThreadContext ?? true),
       chatContextMessageLimit:
         input.chatContextMessageLimit ?? existing.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
+      historyContextEnabled:
+        input.historyContextEnabled ??
+        existing.historyContextEnabled ??
+        existing.autoFetchThreadContext ??
+        true,
+      historyMaxMessages: clampHistoryCount(
+        input.historyMaxMessages ??
+          existing.historyMaxMessages ??
+          existing.chatContextMessageLimit ??
+          DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      ),
+      followUpHistoryEnabled:
+        input.followUpHistoryEnabled ??
+        existing.followUpHistoryEnabled ??
+        existing.autoFetchThreadContext ??
+        true,
+      followUpHistoryMaxMessages: clampHistoryCount(
+        input.followUpHistoryMaxMessages ??
+          existing.followUpHistoryMaxMessages ??
+          existing.chatContextMessageLimit ??
+          DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      ),
+      historyMaxCharsPerMessage:
+        input.historyMaxCharsPerMessage !== undefined
+          ? clampHistoryChars(input.historyMaxCharsPerMessage)
+          : clampHistoryChars(existing.historyMaxCharsPerMessage),
+      ignoreOfflineMessages:
+        input.ignoreOfflineMessages !== undefined
+          ? input.ignoreOfflineMessages
+          : (existing.ignoreOfflineMessages ?? true),
       autoArtifactOnLongReply:
         input.autoArtifactOnLongReply !== undefined
           ? input.autoArtifactOnLongReply

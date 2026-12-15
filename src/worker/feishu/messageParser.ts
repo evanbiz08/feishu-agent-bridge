@@ -32,6 +32,10 @@ export interface ParsedFeishuMessage {
   mentions: FeishuMention[]
   mentionedBot: boolean
   createTime: number
+  /** Normalized message creation timestamp in milliseconds, if provided by Feishu. */
+  createTimeMs?: number
+  /** Event time is a fallback for stale delivery checks, not for ordering messages. */
+  eventTimeMs?: number
 }
 
 interface RawEventMention {
@@ -45,6 +49,11 @@ interface RawEventMention {
 export interface RawFeishuMessageEvent {
   /** Tenant of the app connection that received this event. */
   tenant_key?: string
+  /** SDK v2 event headers are flattened. */
+  create_time?: string | number
+  header?: {
+    create_time?: string | number
+  }
   sender?: {
     sender_id?: { open_id?: string; user_id?: string; union_id?: string }
     sender_type?: string
@@ -59,7 +68,7 @@ export interface RawFeishuMessageEvent {
     chat_type?: string
     message_type?: string
     content?: string
-    create_time?: string
+    create_time?: string | number
     mentions?: RawEventMention[]
   }
 }
@@ -74,6 +83,18 @@ interface PostElement {
   file_key?: string
   file_name?: string
   code?: string
+}
+
+/**
+ * Normalizes a Feishu/Lark timestamp (10-digit seconds or 13-digit milliseconds)
+ * into epoch milliseconds. Returns undefined if missing or invalid.
+ */
+export function normalizeFeishuTimestampMs(rawVal: string | number | undefined | null): number | undefined {
+  if (typeof rawVal === 'string' && !/^\d+$/.test(rawVal.trim())) return undefined
+  const parsed = Number(rawVal)
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return undefined
+  const ms = parsed < 10_000_000_000 ? parsed * 1000 : parsed
+  return Number.isFinite(new Date(ms).getTime()) ? ms : undefined
 }
 
 function extractPostContent(paragraphs: unknown, mentionNames?: ReadonlyMap<string, string>): {
@@ -305,7 +326,9 @@ export function parseFeishuMessageEvent(
   const chatType: FeishuChatType =
     msg.chat_type === 'p2p' ? 'p2p' : threadId ? 'topic' : 'group'
   const senderOpenId = event.sender?.sender_id?.open_id ?? ''
-  const createTime = msg.create_time ? Number(msg.create_time) || Date.now() : Date.now()
+  const createTimeMs = normalizeFeishuTimestampMs(msg.create_time)
+  const eventTimeMs = normalizeFeishuTimestampMs(event.create_time ?? event.header?.create_time)
+  const createTime = createTimeMs ?? eventTimeMs ?? Date.now()
 
   return {
     messageId: msg.message_id,
@@ -322,6 +345,8 @@ export function parseFeishuMessageEvent(
     isMergeForward,
     mentions,
     mentionedBot,
-    createTime
+    createTime,
+    ...(createTimeMs !== undefined ? { createTimeMs } : {}),
+    ...(eventTimeMs !== undefined ? { eventTimeMs } : {})
   }
 }

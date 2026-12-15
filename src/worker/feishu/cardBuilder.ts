@@ -248,7 +248,7 @@ export function buildReplyCard(params: ReplyCardOptions): string {
     })
   }
 
-  // Interactive workspace switcher dropdown (used on /start status card)
+  // Interactive workspace switcher dropdown (used on status cards)
   if (params.workspaceSwitcher && params.workspaceSwitcher.workspaces.length > 0) {
     const wsCtx = params.workspaceSwitcher
     elements.push({
@@ -639,6 +639,25 @@ export class StreamingCardSession {
 
   get sentMessageId(): string | undefined {
     return this.messageId
+  }
+
+  get cardRef(): { cardId?: string; messageId?: string } {
+    return {
+      ...(this.cardId ? { cardId: this.cardId } : {}),
+      ...(this.messageId ? { messageId: this.messageId } : {})
+    }
+  }
+
+  static resume(
+    params: { client: Lark.Client; logs: LogStore; botId: string; sessionKey?: string },
+    ref: { cardId?: string; messageId?: string }
+  ): StreamingCardSession {
+    const session = new StreamingCardSession(params)
+    session.cardId = ref.cardId
+    session.messageId = ref.messageId
+    session.sessionKey = params.sessionKey
+    session.seq = 1_000_000
+    return session
   }
 
   async start(params: {

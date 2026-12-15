@@ -221,7 +221,7 @@ export default {
 beforeMessageParse（原始事件）
 → 用户消息解析与规则/白名单检查
 → resolveReplyTarget
-→ 内置 /new、/stop、/start
+→ 内置 /new、/stop
 → onMessage
 → onCommand
 → 多模态与历史消息处理
@@ -276,7 +276,7 @@ beforeMessageParse（原始事件）
 
 ### \`onCommand\`
 
-字段：\`command\`、\`args\`、\`rawText\`。\`command\` 已转小写且不含斜杠。插件收不到内置 \`/new\`、\`/stop\`、\`/start\`。
+字段：\`command\`、\`args\`、\`rawText\`。\`command\` 已转小写且不含斜杠。插件收不到内置 \`/new\`、\`/stop\`。
 
 \`onMessage\` 与 \`onCommand\` 返回：
 
@@ -444,7 +444,7 @@ The \`id\` must be unique. A later plugin with the same ID replaces the earlier 
 beforeMessageParse (raw event)
 → user parsing and trigger / allow-list checks
 → resolveReplyTarget
-→ built-in /new, /stop, /start
+→ built-in /new, /stop
 → onMessage
 → onCommand
 → multimodal and history enrichment
@@ -499,7 +499,7 @@ Fields: \`rawText\`, \`messageType\`, and \`attachmentCount\`. Attachment conten
 
 ### \`onCommand\`
 
-Fields: \`command\`, \`args\`, and \`rawText\`. The command is lowercase without \`/\`. Plugins do not receive built-in \`/new\`, \`/stop\`, or \`/start\`.
+Fields: \`command\`, \`args\`, and \`rawText\`. The command is lowercase without \`/\`. Plugins do not receive built-in \`/new\` or \`/stop\`.
 
 \`onMessage\` and \`onCommand\` return:
 

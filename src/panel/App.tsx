@@ -3,10 +3,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import '../shared/protocol'
 import {
   DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT,
+  DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE,
   DEFAULT_TASK_TIMEOUT_SEC,
   MAX_CHAT_CONTEXT_MESSAGE_LIMIT,
+  MAX_HISTORY_MAX_CHARS_PER_MESSAGE,
+  MIN_HISTORY_MAX_CHARS_PER_MESSAGE,
   MAX_TASK_TIMEOUT_SEC,
   MIN_TASK_TIMEOUT_SEC,
+  type AgentModelOption,
   type BotConfig,
   type BotConnectionState,
   type BotCreateInput,
@@ -114,6 +118,14 @@ export function App() {
   const [draftSystemPrompt, setDraftSystemPrompt] = useState('')
   const [draftAgentId, setDraftAgentId] = useState('')
   const [draftModel, setDraftModel] = useState('')
+  const [savedHarnessAgentId, setSavedHarnessAgentId] = useState('')
+  const [orcaModels, setOrcaModels] = useState<AgentModelOption[]>([])
+  const [modelsAgentId, setModelsAgentId] = useState('')
+  const [modelsEnabled, setModelsEnabled] = useState(false)
+  const [modelsLoading, setModelsLoading] = useState(false)
+  const [modelsError, setModelsError] = useState('')
+  const [customModelMode, setCustomModelMode] = useState(false)
+  const [modelsRefreshTick, setModelsRefreshTick] = useState(0)
   const [draftImageSshHost, setDraftImageSshHost] = useState('')
   const [draftShareGroupSession, setDraftShareGroupSession] = useState(false)
   const [draftEnvironment, setDraftEnvironment] = useState('local')
@@ -130,16 +142,25 @@ export function App() {
   const [draftAdminUsers, setDraftAdminUsers] = useState('')
   const [draftReplyFormat, setDraftReplyFormat] = useState<ReplyFormat>('card')
   const [draftReactionEnabled, setDraftReactionEnabled] = useState(true)
+  const [draftCotProgressEnabled, setDraftCotProgressEnabled] = useState(false)
   const [draftReplyStyle, setDraftReplyStyle] = useState<ReplyStyle>('stream')
   const [draftSafetyMode, setDraftSafetyMode] = useState<SafetyMode>('confirm')
   const [draftTimeoutSec, setDraftTimeoutSec] = useState(DEFAULT_TASK_TIMEOUT_SEC)
   const [draftMaxConcurrency, setDraftMaxConcurrency] = useState(2)
   const [draftMaxHistoryTurns, setDraftMaxHistoryTurns] = useState(10)
   const [draftProactiveAlerts, setDraftProactiveAlerts] = useState(true)
-  const [draftAutoFetchThreadContext, setDraftAutoFetchThreadContext] = useState(true)
-  const [draftChatContextMessageLimit, setDraftChatContextMessageLimit] = useState(
+  const [draftHistoryContextEnabled, setDraftHistoryContextEnabled] = useState(true)
+  const [draftHistoryMaxMessages, setDraftHistoryMaxMessages] = useState(
     String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
   )
+  const [draftFollowUpHistoryEnabled, setDraftFollowUpHistoryEnabled] = useState(true)
+  const [draftFollowUpHistoryMaxMessages, setDraftFollowUpHistoryMaxMessages] = useState(
+    String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
+  )
+  const [draftHistoryMaxCharsPerMessage, setDraftHistoryMaxCharsPerMessage] = useState(
+    String(DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE)
+  )
+  const [draftIgnoreOfflineMessages, setDraftIgnoreOfflineMessages] = useState(true)
   const [draftAutoArtifactOnLongReply, setDraftAutoArtifactOnLongReply] = useState(true)
   const [draftPlugins, setDraftPlugins] = useState<Record<string, BotPluginSetting>>({})
 
@@ -151,6 +172,7 @@ export function App() {
   const [draftBase, setDraftBase] = useState<BotConfig | null>(null)
 
   const logBoxRef = useRef<HTMLDivElement | null>(null)
+  const previousEffectiveAgentRef = useRef('')
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -176,6 +198,18 @@ export function App() {
     setDraftSystemPrompt(c.systemPrompt)
     setDraftAgentId(c.agentId)
     setDraftModel(c.model ?? '')
+    setCustomModelMode(false)
+    {
+      const env = c.environment || 'local'
+      const workspaces = snapshot?.workspaces ?? []
+      const envWorkspacesForSaved = workspaces.filter((w) => (w.environment || 'local') === env)
+      const wanted =
+        c.workspaceId || (env === 'local' ? snapshot?.defaultWorkspaceId ?? '' : '')
+      const workspaceForSaved =
+        envWorkspacesForSaved.find((w) => w.id === wanted) ??
+        workspaces.find((w) => w.id === wanted)
+      setSavedHarnessAgentId(c.agentId || workspaceForSaved?.defaultAgentId || '')
+    }
     setDraftImageSshHost(c.imageSshHost ?? '')
     setDraftShareGroupSession(c.shareGroupSession ?? false)
     setDraftEnvironment(c.environment || 'local')
@@ -192,14 +226,25 @@ export function App() {
     setDraftAdminUsers(formatIdList(c.triggers.adminUsers))
     setDraftReplyFormat(c.replyFormat ?? 'card')
     setDraftReactionEnabled(c.reactionEnabled ?? true)
+    setDraftCotProgressEnabled(c.cotProgressEnabled ?? false)
     setDraftReplyStyle(c.replyStyle)
     setDraftSafetyMode(c.safetyMode)
     setDraftTimeoutSec(c.timeoutSec)
     setDraftMaxConcurrency(c.maxConcurrency)
     setDraftMaxHistoryTurns(c.maxHistoryTurns)
     setDraftProactiveAlerts(c.proactiveAlerts ?? true)
-    setDraftAutoFetchThreadContext(c.autoFetchThreadContext ?? true)
-    setDraftChatContextMessageLimit(String(c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT))
+    setDraftHistoryContextEnabled(c.historyContextEnabled ?? c.autoFetchThreadContext ?? true)
+    setDraftHistoryMaxMessages(
+      String(c.historyMaxMessages ?? c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)
+    )
+    setDraftFollowUpHistoryEnabled(c.followUpHistoryEnabled ?? c.autoFetchThreadContext ?? true)
+    setDraftFollowUpHistoryMaxMessages(
+      String(
+        c.followUpHistoryMaxMessages ?? c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      )
+    )
+    setDraftHistoryMaxCharsPerMessage(String(c.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE))
+    setDraftIgnoreOfflineMessages(c.ignoreOfflineMessages ?? true)
     setDraftAutoArtifactOnLongReply(c.autoArtifactOnLongReply ?? true)
     setDraftPlugins(c.plugins ? JSON.parse(JSON.stringify(c.plugins)) : {})
     setBotTestResult(null)
@@ -236,14 +281,25 @@ export function App() {
       draftAdminUsers !== formatIdList(c.triggers.adminUsers) ||
       draftReplyFormat !== (c.replyFormat ?? 'card') ||
       draftReactionEnabled !== (c.reactionEnabled ?? true) ||
+      draftCotProgressEnabled !== (c.cotProgressEnabled ?? false) ||
       draftReplyStyle !== c.replyStyle ||
       draftSafetyMode !== c.safetyMode ||
       draftTimeoutSec !== c.timeoutSec ||
       draftMaxConcurrency !== c.maxConcurrency ||
       draftMaxHistoryTurns !== c.maxHistoryTurns ||
       draftProactiveAlerts !== (c.proactiveAlerts ?? true) ||
-      draftAutoFetchThreadContext !== (c.autoFetchThreadContext ?? true) ||
-      draftChatContextMessageLimit !== String(c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) ||
+      draftHistoryContextEnabled !== (c.historyContextEnabled ?? c.autoFetchThreadContext ?? true) ||
+      draftHistoryMaxMessages !==
+        String(c.historyMaxMessages ?? c.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) ||
+      draftFollowUpHistoryEnabled !== (c.followUpHistoryEnabled ?? c.autoFetchThreadContext ?? true) ||
+      draftFollowUpHistoryMaxMessages !==
+        String(
+          c.followUpHistoryMaxMessages ??
+            c.chatContextMessageLimit ??
+            DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+        ) ||
+      draftHistoryMaxCharsPerMessage !== String(c.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE) ||
+      draftIgnoreOfflineMessages !== (c.ignoreOfflineMessages ?? true) ||
       draftAutoArtifactOnLongReply !== (c.autoArtifactOnLongReply ?? true) ||
       JSON.stringify(draftPlugins) !== JSON.stringify(c.plugins ?? {})
     )
@@ -275,14 +331,19 @@ export function App() {
     draftAdminUsers,
     draftReplyFormat,
     draftReactionEnabled,
+    draftCotProgressEnabled,
     draftReplyStyle,
     draftSafetyMode,
     draftTimeoutSec,
     draftMaxConcurrency,
     draftMaxHistoryTurns,
     draftProactiveAlerts,
-    draftAutoFetchThreadContext,
-    draftChatContextMessageLimit,
+    draftHistoryContextEnabled,
+    draftHistoryMaxMessages,
+    draftFollowUpHistoryEnabled,
+    draftFollowUpHistoryMaxMessages,
+    draftHistoryMaxCharsPerMessage,
+    draftIgnoreOfflineMessages,
     draftAutoArtifactOnLongReply,
     draftPlugins
   ])
@@ -441,15 +502,32 @@ export function App() {
       setSaveError(t.errRequired)
       return
     }
-    const chatContextMessageLimit = draftChatContextMessageLimit === ''
+    const historyMaxMessages = draftHistoryMaxMessages === ''
       ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
-      : Number(draftChatContextMessageLimit)
+      : Number(draftHistoryMaxMessages)
+    const followUpHistoryMaxMessages = draftFollowUpHistoryMaxMessages === ''
+      ? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
+      : Number(draftFollowUpHistoryMaxMessages)
     if (
-      !Number.isInteger(chatContextMessageLimit) ||
-      chatContextMessageLimit < 1 ||
-      chatContextMessageLimit > MAX_CHAT_CONTEXT_MESSAGE_LIMIT
+      !Number.isInteger(historyMaxMessages) ||
+      historyMaxMessages < 1 ||
+      historyMaxMessages > MAX_CHAT_CONTEXT_MESSAGE_LIMIT ||
+      !Number.isInteger(followUpHistoryMaxMessages) ||
+      followUpHistoryMaxMessages < 1 ||
+      followUpHistoryMaxMessages > MAX_CHAT_CONTEXT_MESSAGE_LIMIT
     ) {
       setSaveError(t.chatContextMessageLimitError)
+      return
+    }
+    const historyMaxCharsPerMessage = draftHistoryMaxCharsPerMessage === ''
+      ? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE
+      : Number(draftHistoryMaxCharsPerMessage)
+    if (
+      !Number.isInteger(historyMaxCharsPerMessage) ||
+      historyMaxCharsPerMessage < MIN_HISTORY_MAX_CHARS_PER_MESSAGE ||
+      historyMaxCharsPerMessage > MAX_HISTORY_MAX_CHARS_PER_MESSAGE
+    ) {
+      setSaveError(t.historyMaxCharsPerMessageError)
       return
     }
     setSaveError('')
@@ -485,6 +563,7 @@ export function App() {
         },
         replyFormat: draftReplyFormat,
         reactionEnabled: draftReactionEnabled,
+        cotProgressEnabled: draftCotProgressEnabled,
         replyStyle: draftReplyStyle,
         safetyMode: draftSafetyMode,
         timeoutSec: Math.min(
@@ -494,8 +573,14 @@ export function App() {
         maxConcurrency: Math.min(10, Math.max(1, Number(draftMaxConcurrency) || 2)),
         maxHistoryTurns: Math.min(50, Math.max(1, Number(draftMaxHistoryTurns) || 10)),
         proactiveAlerts: draftProactiveAlerts,
-        autoFetchThreadContext: draftAutoFetchThreadContext,
-        chatContextMessageLimit,
+        autoFetchThreadContext: draftHistoryContextEnabled,
+        chatContextMessageLimit: historyMaxMessages,
+        historyContextEnabled: draftHistoryContextEnabled,
+        historyMaxMessages,
+        followUpHistoryEnabled: draftFollowUpHistoryEnabled,
+        followUpHistoryMaxMessages,
+        historyMaxCharsPerMessage,
+        ignoreOfflineMessages: draftIgnoreOfflineMessages,
         autoArtifactOnLongReply: draftAutoArtifactOnLongReply,
         plugins: draftPlugins
       }
@@ -623,6 +708,61 @@ export function App() {
     if (!snapshot || !effectiveAgentId) return undefined
     return snapshot.agents.find((a) => a.id === effectiveAgentId)
   }, [snapshot, effectiveAgentId])
+
+  useEffect(() => {
+    const previous = previousEffectiveAgentRef.current
+    previousEffectiveAgentRef.current = effectiveAgentId
+    if (!draftBase || previous === effectiveAgentId) return
+    // The model belongs to the harness. Switching to another harness clears the
+    // draft model; switching back without saving restores the saved model.
+    setDraftModel(effectiveAgentId === savedHarnessAgentId ? (draftBase.model ?? '') : '')
+    setCustomModelMode(false)
+  }, [effectiveAgentId, draftBase, savedHarnessAgentId])
+
+  useEffect(() => {
+    const agentId = effectiveAgentId.trim()
+    if (!agentId) {
+      setOrcaModels([])
+      setModelsAgentId('')
+      setModelsEnabled(false)
+      setModelsError('')
+      setModelsLoading(false)
+      return
+    }
+    let cancelled = false
+    setModelsLoading(true)
+    setModelsError('')
+    void requestWorker('agents.models', {
+      agentId,
+      environment: draftEnvironment || 'local',
+      ...(modelsRefreshTick > 0 ? { force: true } : {})
+    })
+      .then((res) => {
+        if (cancelled) return
+        setModelsAgentId(res.agentId || agentId)
+        setOrcaModels(res.models)
+        setModelsEnabled(res.enabled)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setModelsAgentId(agentId)
+        setOrcaModels([])
+        setModelsEnabled(false)
+        setModelsError(err instanceof Error ? err.message : String(err))
+      })
+      .finally(() => {
+        if (!cancelled) setModelsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selectedBot?.config.id, effectiveAgentId, draftEnvironment, modelsRefreshTick])
+
+  const modelsReady = modelsAgentId === effectiveAgentId && modelsEnabled && orcaModels.length > 0
+  const draftModelInList = draftModel === '' || orcaModels.some((m) => m.id === draftModel)
+  const showCustomModelInput = !modelsReady || customModelMode || !draftModelInList
+  const modelSelectValue = showCustomModelInput ? '__custom_model__' : draftModel
+  const modelsChecked = modelsAgentId === effectiveAgentId && !modelsLoading
 
   const botSessions = useMemo(() => {
     if (!snapshot || !selectedBot) return []
@@ -1274,14 +1414,64 @@ export function App() {
                     </div>
 
                     <div class="fab-field">
-                      <label class="fab-label">{t.modelLabel}</label>
-                      <input
-                        class="fab-input"
-                        value={draftModel}
-                        placeholder={t.modelPlaceholder}
-                        onInput={(e) => setDraftModel(e.currentTarget.value)}
-                      />
+                      <div class="fab-field-header">
+                        <label class="fab-label">{t.modelLabel}</label>
+                        <button
+                          type="button"
+                          class="fab-btn fab-btn-ghost fab-btn-sm"
+                          disabled={modelsLoading || !effectiveAgentId.trim()}
+                          onClick={() => setModelsRefreshTick((n) => n + 1)}
+                          title={modelsError || t.refreshModels}
+                        >
+                          {modelsLoading ? t.modelRefreshing : t.refreshModels}
+                        </button>
+                      </div>
+                      {modelsReady ? (
+                        <select
+                          class="fab-select"
+                          value={modelSelectValue}
+                          onChange={(e) => {
+                            const val = e.currentTarget.value
+                            if (val === '__custom_model__') {
+                              setCustomModelMode(true)
+                              return
+                            }
+                            setCustomModelMode(false)
+                            setDraftModel(val)
+                          }}
+                        >
+                          <option value="">{t.modelInheritDefault}</option>
+                          {orcaModels.map((model) => (
+                            <option key={model.id} value={model.id}>
+                              {model.label && model.label !== model.id ? `${model.label} (${model.id})` : model.id}
+                              {model.isDefault ? ` · ${t.modelDefaultTag}` : ''}
+                            </option>
+                          ))}
+                          <option value="__custom_model__">{t.modelCustomOption}</option>
+                        </select>
+                      ) : (
+                        <input
+                          class="fab-input"
+                          value={draftModel}
+                          placeholder={t.modelPlaceholder}
+                          onInput={(e) => {
+                            setCustomModelMode(true)
+                            setDraftModel(e.currentTarget.value)
+                          }}
+                        />
+                      )}
+                      {modelsReady && showCustomModelInput && (
+                        <input
+                          class="fab-input"
+                          value={draftModel}
+                          placeholder={t.modelPlaceholder}
+                          onInput={(e) => setDraftModel(e.currentTarget.value)}
+                        />
+                      )}
                       <span class="fab-hint">{t.modelHint}</span>
+                      {!modelsLoading && effectiveAgentId.trim() && modelsChecked && !modelsEnabled && (
+                        <span class="fab-hint">{t.modelUnavailableHint}</span>
+                      )}
                     </div>
 
                     {selectedAgentInfo && (
@@ -1445,6 +1635,14 @@ export function App() {
                         label={t.reactionEnabled}
                         hint={t.reactionEnabledHint}
                       />
+                      {draftReplyFormat !== 'card' && (
+                        <CheckboxRow
+                          checked={draftCotProgressEnabled}
+                          onChange={setDraftCotProgressEnabled}
+                          label={t.cotProgressEnabled}
+                          hint={t.cotProgressEnabledHint}
+                        />
+                      )}
                     </div>
                     <div class="fab-field-row">
                       {draftReplyFormat === 'card' && (
@@ -1517,10 +1715,10 @@ export function App() {
                         />
                         <div class="fab-chat-context-row">
                           <CheckboxRow
-                            checked={draftAutoFetchThreadContext}
-                            onChange={setDraftAutoFetchThreadContext}
-                            label={t.autoFetchThreadContext}
-                            hint={t.autoFetchThreadContextHint}
+                            checked={draftHistoryContextEnabled}
+                            onChange={setDraftHistoryContextEnabled}
+                            label={t.firstTurnHistory}
+                            hint={t.firstTurnHistoryHint}
                           />
                           <input
                             class="fab-input fab-chat-context-limit"
@@ -1528,13 +1726,56 @@ export function App() {
                             min={1}
                             max={MAX_CHAT_CONTEXT_MESSAGE_LIMIT}
                             step={1}
-                            aria-label={t.chatContextMessageLimit}
-                            title={t.chatContextMessageLimit}
+                            aria-label={t.firstTurnHistory}
+                            title={t.firstTurnHistory}
                             placeholder={String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)}
-                            value={draftChatContextMessageLimit}
-                            onInput={(e) => setDraftChatContextMessageLimit(e.currentTarget.value)}
+                            value={draftHistoryMaxMessages}
+                            onInput={(e) => setDraftHistoryMaxMessages(e.currentTarget.value)}
                           />
                         </div>
+                        <div class="fab-chat-context-row">
+                          <CheckboxRow
+                            checked={draftFollowUpHistoryEnabled}
+                            onChange={setDraftFollowUpHistoryEnabled}
+                            label={t.followUpHistory}
+                            hint={t.followUpHistoryHint}
+                          />
+                          <input
+                            class="fab-input fab-chat-context-limit"
+                            type="number"
+                            min={1}
+                            max={MAX_CHAT_CONTEXT_MESSAGE_LIMIT}
+                            step={1}
+                            aria-label={t.followUpHistory}
+                            title={t.followUpHistory}
+                            placeholder={String(DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT)}
+                            value={draftFollowUpHistoryMaxMessages}
+                            onInput={(e) => setDraftFollowUpHistoryMaxMessages(e.currentTarget.value)}
+                          />
+                        </div>
+                        <div class="fab-setting-row">
+                          <span class="fab-checkbox-text">
+                            <span class="fab-checkbox-label">{t.historyMaxCharsPerMessage}</span>
+                            <span class="fab-checkbox-hint">{t.historyMaxCharsPerMessageHint}</span>
+                          </span>
+                          <input
+                            class="fab-input fab-setting-number"
+                            type="number"
+                            min={MIN_HISTORY_MAX_CHARS_PER_MESSAGE}
+                            max={MAX_HISTORY_MAX_CHARS_PER_MESSAGE}
+                            step={1}
+                            aria-label={t.historyMaxCharsPerMessage}
+                            title={t.historyMaxCharsPerMessage}
+                            value={draftHistoryMaxCharsPerMessage}
+                            onInput={(e) => setDraftHistoryMaxCharsPerMessage(e.currentTarget.value)}
+                          />
+                        </div>
+                        <CheckboxRow
+                          checked={draftIgnoreOfflineMessages}
+                          onChange={setDraftIgnoreOfflineMessages}
+                          label={t.ignoreOfflineMessages}
+                          hint={t.ignoreOfflineMessagesHint}
+                        />
                         <CheckboxRow
                           checked={draftAutoArtifactOnLongReply}
                           onChange={setDraftAutoArtifactOnLongReply}
