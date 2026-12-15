@@ -3,6 +3,8 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { deliverChatMail } from './orcaChatRelay'
+import { FeishuTurnStop, feishuRunHeader, ownsFeishuPrompt } from './feishuTurn'
+import { stopLocalChatTurn } from './orcaChatStop'
 import type { OrcaEnvironmentOption, SafetyMode, WorkspaceOption } from '../../shared/types'
 import { findBinary, spawnCli } from './cliRunner'
 import type { AgentProcessStep, AgentRunResult, AgentStreamUpdate } from './types'
@@ -11,6 +13,23 @@ export interface OrcaInstalledAgent {
   id: string
   name: string
   default: boolean
+}
+
+export interface OrcaModelEffort {
+  value: string
+  label?: string
+  description?: string
+}
+
+export interface OrcaAgentModel {
+  id: string
+  label?: string
+  name?: string
+  description?: string
+  default?: boolean
+  isDefault?: boolean
+  efforts?: Array<string | OrcaModelEffort>
+  defaultEffort?: string
 }
 
 export interface OrcaSessionBinding {
@@ -22,7 +41,7 @@ export interface OrcaSessionBinding {
 interface OrcaCliEnvelope<T = unknown> {
   ok?: boolean
   result?: T
-  error?: { code?: string; message?: string }
+  error?: { code?: string; message?: string; data?: Record<string, unknown> }
 }
 
 interface OrcaReadEntry {
@@ -200,6 +219,43 @@ async function runOrcaJson<T>(
       ok: false,
       error: { message: res.stderr.trim() || raw.slice(0, 300) }
     }
+  }
+}
+
+export async function listOrcaAgentModels(
+  agentId: string,
+  options?: { worktree?: string; environment?: string; signal?: AbortSignal }
+): Promise<OrcaAgentModel[] | null> {
+  const trimmedAgent = agentId.trim()
+  if (!trimmedAgent) return null
+  const orcaBin = await resolveOrcaBinary()
+  if (!orcaBin) return null
+  const envName = options?.environment?.trim() || 'local'
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 15000)
+  const signal = options?.signal ? AbortSignal.any([options.signal, ctrl.signal]) : ctrl.signal
+  try {
+    const args = ['agent', 'models', '--agent', trimmedAgent, '--environment', envName]
+    if (options?.worktree?.trim()) {
+      args.push('--worktree', options.worktree.trim())
+    }
+    const env = await runOrcaJson<{ models?: OrcaAgentModel[] }>(orcaBin, args, signal)
+    const fromResult = env.result?.models
+    const fromError = (env.error?.data as { models?: unknown } | undefined)?.models
+    const models = Array.isArray(fromResult)
+      ? fromResult
+      : Array.isArray(fromError)
+        ? (fromError as OrcaAgentModel[])
+        : null
+    if (!models) return null
+    return models.filter(
+      (model): model is OrcaAgentModel =>
+        Boolean(model) && typeof model.id === 'string' && model.id.trim().length > 0
+    )
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -702,7 +758,163 @@ export async function listSelectableChats(
 
 // Keep this extremely short: it is re-injected on every relayed turn.
 const FEISHU_RULES =
-  '[FEISHU_BRIDGE] Answer here; ignore Orca botRequest/handoff JSON; no orchestration reply. Image: `![alt](/abs/path)`. Quick replies: only when 2–3 topic-specific next steps fit, end with `<followups>a|b|c</followups>` (≤12 chars each); else omit. [/FEISHU_BRIDGE]'
+  '[FEISHU_BRIDGE] Answer here; ignore Orca botRequest/handoff JSON; no orchestration reply. Quick replies: only when 2–3 topic-specific next steps fit, end with `<followups>a|b|c</followups>` (≤12 chars each); else omit. [/FEISHU_BRIDGE]'
+
+function markFeishuTurn(prompt: string, taskId?: string): string {
+  return taskId ? `${feishuRunHeader(taskId)}\n\n${prompt}` : prompt
+}
+
+function ownedTurnEntries(read: OrcaReadResult | null, taskId: string): OrcaReadEntry[] | undefined {
+  const entries = read?.entries ?? []
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (entry.kind !== 'message' || entry.role !== 'user') continue
+    if (ownsFeishuPrompt(entry.text ?? '', taskId)) return entries.slice(i + 1)
+    break
+  }
+  return undefined
+}
+
+export type OrcaResumeOutcome =
+  | { kind: 'result'; result: AgentRunResult }
+  | { kind: 'lost'; reason: string }
+
+export async function resumeOrcaTurn(params: {
+  binding: OrcaSessionBinding
+  environment?: string
+  /** Journal task id carried in the Feishu run header of the user entry. */
+  promptMarker: string
+  signal: AbortSignal
+  pollMs?: number
+  maxMissingPolls?: number
+  onChunk?: (text: string, update?: AgentStreamUpdate) => void
+}): Promise<OrcaResumeOutcome> {
+  const orcaBin = await resolveOrcaBinary()
+  if (!orcaBin) return { kind: 'lost', reason: '本机找不到 Orca CLI。' }
+  const envName = params.environment?.trim() || 'local'
+  const sessionId = normalizeUuid(params.binding.orcaSessionId)
+  if (!sessionId) return { kind: 'lost', reason: '没有记录到对应的 Orca 会话。' }
+  const pollMs = params.pollMs ?? 1500
+  const maxMissing = params.maxMissingPolls ?? 30
+  let missing = 0
+  let lastSettledOwned: boolean | undefined
+  let lastStreamKey = ''
+  let lastText = ''
+  let steps: AgentProcessStep[] = []
+  let notes: string[] = []
+
+  while (!params.signal.aborted) {
+    const { show, read } = await inspectSession(orcaBin, sessionId, params.signal, envName)
+    if (params.signal.aborted) break
+    const place = show?.places?.find(
+      (p) => p.orcaSessionId && normalizeUuid(p.orcaSessionId) === sessionId
+    )
+    if (!place && !read) {
+      lastSettledOwned = undefined
+      missing += 1
+      if (missing >= maxMissing) return { kind: 'lost', reason: 'Orca 中找不到对应的会话。' }
+      await sleep(pollMs, params.signal)
+      continue
+    }
+    missing = 0
+
+    const readState = read?.state
+    // show may no longer list a closed tab; the transcript state still settles.
+    const placeState = place?.state ?? readState
+    const owned = ownedTurnEntries(read, params.promptMarker)
+    const turnEntries = owned ?? []
+
+    steps = turnEntries
+      .filter((e) => e.kind === 'tool' && typeof e.name === 'string')
+      .map((e) => ({ name: e.name!, state: typeof e.state === 'string' ? e.state : 'running' }))
+    const assistantTexts = turnEntries
+      .filter((e) => e.kind === 'message' && e.role === 'assistant' && typeof e.text === 'string')
+      .map((e) => e.text!.trim())
+      .filter(Boolean)
+    lastText = assistantTexts.length > 0 ? assistantTexts[assistantTexts.length - 1]! : ''
+    notes = assistantTexts.slice(0, -1)
+
+    const isWaiting = placeState === 'blocked' || placeState === 'waiting'
+    const working = placeState === 'working' || readState === 'working'
+    const streamKey =
+      lastText + '::' + notes.join('\u001f') + '::' + (isWaiting ? 'wait' : 'run') +
+      '::' + steps.map((s) => s.name + ':' + s.state).join(',')
+    if (owned && streamKey !== lastStreamKey) {
+      lastStreamKey = streamKey
+      params.onChunk?.(lastText, { text: lastText, steps, notes, waitingForInput: isWaiting })
+    }
+
+    if (working || isWaiting || placeState !== 'done') {
+      lastSettledOwned = undefined
+      await sleep(pollMs, params.signal)
+      continue
+    }
+    // Require two settled polls so a turn Orca has queued but not yet flipped to
+    // working is not read as finished.
+    if (lastSettledOwned !== Boolean(owned)) {
+      lastSettledOwned = Boolean(owned)
+      await sleep(pollMs, params.signal)
+      continue
+    }
+
+    if (owned) {
+      const errEntry = turnEntries.find((e) => e.kind === 'error' && typeof e.text === 'string')
+      if (errEntry) {
+        return {
+          kind: 'result',
+          result: { ok: false, text: lastText, steps, processNotes: notes, error: errEntry.text }
+        }
+      }
+      if (lastText) {
+        return { kind: 'result', result: { ok: true, text: lastText, steps, processNotes: notes } }
+      }
+      return { kind: 'lost', reason: 'Orca 会话已结束，但没有读到本轮答复。' }
+    }
+    return { kind: 'lost', reason: 'Orca 会话中未能确认本轮任务 ID。' }
+  }
+
+  return {
+    kind: 'result',
+    result: {
+      ok: false,
+      aborted: true,
+      text: lastText,
+      steps,
+      processNotes: notes,
+      error: 'Task cancelled.'
+    }
+  }
+}
+
+export async function interruptFeishuTurn(
+  bin: string,
+  env: string,
+  binding: OrcaSessionBinding,
+  taskId: string
+): Promise<string> {
+  if (binding.orcaSurface === 'chat') {
+    if (env !== 'local') return '未向远程 Orca Chat 发送停止请求，请在对应 Orca 中停止本轮。'
+    return stopLocalChatTurn(normalizeUuid(binding.orcaSessionId), taskId)
+  }
+  if (binding.orcaSessionId && binding.orcaHandle.startsWith('term_')) {
+    const signal = AbortSignal.timeout(5_000)
+    const { read, show } = await inspectSession(bin, binding.orcaSessionId, signal, env)
+    const place = show?.places?.find(
+      (p) => p.kind === 'terminal' && p.orcaSessionId &&
+        normalizeUuid(p.orcaSessionId) === normalizeUuid(binding.orcaSessionId)
+    )
+    if (place && ownedTurnEntries(read, taskId)) {
+      if (place.state === 'done') return '对应 Orca 轮次已结束。'
+      if (place.state === 'working') {
+        const result = await runOrcaJson<{ send?: { accepted?: boolean } }>(bin, [
+          'terminal', 'send', '--environment', env, '--terminal', binding.orcaHandle, '--text', '\x1b'
+        ], signal)
+        if (result.ok && result.result?.send?.accepted) return '已向对应 Orca 终端发送停止键，未确认本轮已结束。'
+      }
+    }
+  }
+  return '未能确认 Orca 已停止，请检查对应会话。'
+}
 
 export async function runViaOrcaWorkspaceSession(params: {
   /** Explicit agentId override, or empty ('') to inherit the workspace's default agent. */
@@ -723,6 +935,7 @@ export async function runViaOrcaWorkspaceSession(params: {
   model?: string
   safetyMode: SafetyMode
   existingBinding?: OrcaSessionBinding
+  feishuTaskId?: string
   signal: AbortSignal
   onBinding: (binding: OrcaSessionBinding) => Promise<void>
   onChunk?: (text: string, update?: AgentStreamUpdate) => void
@@ -762,12 +975,24 @@ export async function runViaOrcaWorkspaceSession(params: {
       ? '[STRICT_READ_ONLY_MODE]\nOnly inspect/read files and explain; do NOT edit files or run mutating commands.\n[/STRICT_READ_ONLY_MODE]\n\n'
       : ''
 
+  let dispatched: OrcaSessionBinding | undefined
+  let interruption: Promise<void> | undefined
+  const interruptStoppedTurn = () => {
+    const stop = params.signal.reason
+    if (!(stop instanceof FeishuTurnStop) || !dispatched || !params.feishuTaskId || interruption) return
+    interruption = interruptFeishuTurn(orcaBin, envName, dispatched, params.feishuTaskId)
+      .then((notice) => { stop.outcome = notice })
+      .catch(() => { stop.outcome = '未能确认 Orca 已停止，请检查对应会话。' })
+  }
+  params.signal.addEventListener('abort', interruptStoppedTurn, { once: true })
+  try {
   let activeBinding = params.existingBinding
     ? {
         ...params.existingBinding,
         orcaSessionId: normalizeUuid(params.existingBinding.orcaSessionId)
       }
     : undefined
+  if (activeBinding) dispatched = activeBinding
   let resolvedAgentForPoll = effectiveAgentId
   let mailSubject: string | undefined
   let terminalBaseline: OrcaReadEntry[] = []
@@ -803,7 +1028,7 @@ export async function runViaOrcaWorkspaceSession(params: {
       firstTurnParts.push(params.systemPrompt.trim())
     }
     firstTurnParts.push(FEISHU_RULES)
-    firstTurnParts.push(`${readOnlyPrefix}${params.userPrompt}`)
+    firstTurnParts.push(`${readOnlyPrefix}${markFeishuTurn(params.userPrompt, params.feishuTaskId)}`)
     const fullFirstPrompt = firstTurnParts.join('\n\n')
 
     const launchArgs = [
@@ -901,6 +1126,7 @@ export async function runViaOrcaWorkspaceSession(params: {
       orcaSurface: extracted.surface
     }
     await params.onBinding(activeBinding)
+    dispatched = activeBinding
   } else {
     // Follow-up turn into the existing Orca session:
     // 1. Do NOT re-inject systemPrompt (already sent on session creation / context).
@@ -910,7 +1136,7 @@ export async function runViaOrcaWorkspaceSession(params: {
       params.injectSystemPrompt && params.systemPrompt?.trim()
         ? `${params.systemPrompt.trim()}\n\n`
         : ''
-    const body = `${readOnlyPrefix}${contextPrefix}${params.userPrompt}\n\n${FEISHU_RULES}`
+    const body = markFeishuTurn(`${readOnlyPrefix}${contextPrefix}${params.userPrompt}\n\n${FEISHU_RULES}`, params.feishuTaskId)
     // Send only agent mail: raw PTY input could reach a shell if the agent exits.
     const subject = `Feishu ${randomUUID()}`
     if (activeBinding.orcaSurface === 'chat') mailSubject = subject
@@ -1063,5 +1289,9 @@ export async function runViaOrcaWorkspaceSession(params: {
       processNotes: latestNotes,
       error: params.signal.aborted ? 'Task stopped or timed out.' : 'Task timed out.'
     }
+  }
+  } finally {
+    params.signal.removeEventListener('abort', interruptStoppedTurn)
+    await interruption
   }
 }

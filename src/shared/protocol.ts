@@ -1,5 +1,7 @@
 import type {
   AgentInfo,
+  AgentModelsInput,
+  AgentModelsResult,
   BotCreateInput,
   BotRuntimeStatus,
   BotStats,
@@ -21,6 +23,8 @@ import type {
 
 export type {
   AgentInfo,
+  AgentModelsInput,
+  AgentModelsResult,
   BotCreateInput,
   BotRuntimeStatus,
   BotStats,
@@ -85,6 +89,10 @@ declare module 'orca' {
     'agents.refresh': {
       input: undefined
       output: { agents: AgentInfo[] }
+    }
+    'agents.models': {
+      input: AgentModelsInput
+      output: AgentModelsResult
     }
     'sessions.options': {
       input: { botId: string; sessionKey: string }

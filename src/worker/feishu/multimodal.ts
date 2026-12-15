@@ -10,6 +10,13 @@ import type { LogStore } from '../store/logStore'
 import { parseContentPayload, type FeishuInboundAttachment, type ParsedFeishuMessage } from './messageParser'
 import { extractInteractiveCardText, MAX_MERGED_CARD_TEXT_CHARS } from './cardText'
 import { sendImageToSshHost } from './remoteImage'
+import { ContextAttachmentError } from './contextFetcher'
+import { escapeHostTags } from '../../shared/hostTags'
+import {
+  formatFeishuDocSections,
+  readFeishuDocs,
+  type FeishuDocClient
+} from './docReader'
 
 const MEDIA_ROOT = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
 const MEDIA_TTL_MS = 24 * 60 * 60 * 1000
@@ -20,6 +27,8 @@ export interface EnrichedInboundResult {
   voiceTranscript?: string
   downloadedImages: string[]
   downloadedFiles: string[]
+  docImages: string[]
+  docCount: number
   mergedCount?: number
   warnings: string[]
 }
@@ -155,8 +164,7 @@ export function createContextImageReader(client: Lark.Client, botId: string, log
 const MAX_TOPIC_FILE_BYTES = 100 * 1024 * 1024
 const FILE_BUDGET_EXCEEDED = '超出本轮 100 MiB 下载上限'
 
-/** One reader per mention, shared by history and the explicitly quoted parent. */
-export function createContextFileReader(client: Lark.Client, botId: string, logs: LogStore, target: MediaTarget) {
+function createContextFileReader(client: Lark.Client, botId: string, logs: LogStore, target: MediaTarget) {
   const turn = new Map<string, Promise<string>>()
   const remote = target.environment && target.environment !== 'local'
   let remaining = MAX_TOPIC_FILE_BYTES
@@ -170,9 +178,9 @@ export function createContextFileReader(client: Lark.Client, botId: string, logs
     const cached = await stat(finalPath).catch(() => undefined)
     if (cached?.isFile() && cached.size && Date.now() - cached.mtimeMs < MEDIA_TTL_MS) return finalPath
 
-    if (remaining <= 0) return FILE_BUDGET_EXCEEDED
+    if (remaining <= 0) throw new ContextAttachmentError(FILE_BUDGET_EXCEEDED)
     timeout ??= AbortSignal.timeout(60_000)
-    if (timeout.aborted) return '本轮附件下载超时'
+    if (timeout.aborted) throw new ContextAttachmentError('本轮附件下载超时')
     const tmp = path.join(dir, `file_${randomUUID()}.tmp`)
     try {
       const resource = await client.im.v1.messageResource.get({
@@ -182,13 +190,13 @@ export function createContextFileReader(client: Lark.Client, botId: string, logs
       const stream = resource.getReadableStream()
       if (Number(resource.headers?.['content-length']) > remaining) {
         stream.destroy()
-        return FILE_BUDGET_EXCEEDED
+        throw new ContextAttachmentError(FILE_BUDGET_EXCEEDED)
       }
       let bytes = 0
       await streamToFile(stream, async function* (chunks) {
         for await (const chunk of chunks) {
           remaining -= chunk.length
-          if (remaining < 0) throw new Error(FILE_BUDGET_EXCEEDED)
+          if (remaining < 0) throw new ContextAttachmentError(FILE_BUDGET_EXCEEDED)
           bytes += chunk.length
           yield chunk
         }
@@ -202,19 +210,48 @@ export function createContextFileReader(client: Lark.Client, botId: string, logs
   }
 
   return async (messageId: string, file: FeishuInboundAttachment): Promise<string> => {
-    if (!file.fileKey) return '缺少文件标识，无法下载'
+    if (!file.fileKey) throw new ContextAttachmentError('缺少文件标识，无法下载')
     // The existing SSH destination is authorized for images only.
-    if (remote) return '远程环境暂不支持历史文件传输'
+    if (remote) throw new ContextAttachmentError('远程环境暂不支持历史文件传输')
     const key = JSON.stringify(['file', botId, target.domain, target.appId, messageId, file.fileKey])
     const cached = turn.get(key)
     if (cached) return cached
     const task = coalesce(key, () => download(messageId, file, key)).catch(err => {
+      if (err instanceof ContextAttachmentError) throw err
       logs.warn('feishu', `Failed to prepare topic file (${messageId}): ${err?.name ?? 'Error'}`, botId)
-      if (err?.message === FILE_BUDGET_EXCEEDED) return FILE_BUDGET_EXCEEDED
-      return timeout?.aborted ? '本轮附件下载超时' : '下载失败，请检查消息资源权限或文件是否可用'
+      throw new ContextAttachmentError(timeout?.aborted ? '本轮附件下载超时' : '下载失败，请检查消息资源权限或文件是否可用')
     })
     turn.set(key, task)
     return task
+  }
+}
+
+export interface ContextMediaReader {
+  readImage: (messageId: string, fileKey: string) => Promise<string>
+  readAttachment: (messageId: string, att: FeishuInboundAttachment) => Promise<string>
+  mediaDir: () => Promise<string>
+}
+
+/**
+ * Shared reader for history attachments: images keep the existing cache/SSH
+ * handling, while files and voice notes are downloaded once into the bot's
+ * media directory and reused by later history turns.
+ */
+export function createContextMediaReader(
+  client: Lark.Client,
+  botId: string,
+  logs: LogStore,
+  target: ImageTarget = {}
+): ContextMediaReader {
+  const readImage = createContextImageReader(client, botId, logs, target)
+  const readFile = createContextFileReader(client, botId, logs, target)
+  return {
+    readImage,
+    mediaDir: () => ensureMediaDir(botId),
+    readAttachment: async (messageId, att) => {
+      if (att.kind === 'image') return readImage(messageId, att.fileKey)
+      return readFile(messageId, att)
+    }
   }
 }
 
@@ -387,6 +424,8 @@ export async function enrichIncomingMessage(params: {
   msg: ParsedFeishuMessage
   logs: LogStore
   imageTarget?: ImageTarget
+  /** Read linked Feishu docs into the prompt (default true). */
+  readDocs?: boolean
 }): Promise<EnrichedInboundResult> {
   const { client, botId, msg, logs } = params
   const downloadedImages: string[] = []
@@ -394,16 +433,20 @@ export async function enrichIncomingMessage(params: {
   const warnings: string[] = []
   let voiceTranscript: string | undefined
   let mergedCount: number | undefined
+  const docImages: string[] = []
+  let docCount = 0
 
   const sections: string[] = []
   const baseText = msg.cleanText.trim()
+  let mergedTranscript = ''
 
   // 1. Expand merge_forward chat records (up to 100 messages)
   if (msg.isMergeForward) {
     const expanded = await expandMergeForward(client, msg.messageId, logs, botId)
     if (expanded) {
       mergedCount = expanded.count
-      sections.push(expanded.transcript)
+      mergedTranscript = expanded.transcript
+      sections.push(escapeHostTags(mergedTranscript))
       if (!baseText) {
         sections.push(
           '请仔细阅读以上合并转发的群聊讨论记录，提炼核心背景、关键结论与待处理事项；如果涉及具体代码或工作区问题，请直接结合当前工作区定位分析。'
@@ -472,10 +515,29 @@ export async function enrichIncomingMessage(params: {
   }
 
   if (voiceTranscript) {
-    sections.push(voiceTranscript)
+    sections.push(escapeHostTags(voiceTranscript))
   }
   if (baseText) {
-    sections.push(baseText)
+    sections.push(escapeHostTags(baseText))
+  }
+
+  // Read linked Feishu docs (docx / wiki) as the bot's app, so the agent never needs credentials.
+  const linkSource = [voiceTranscript, baseText, mergedTranscript].filter(Boolean).join('\n')
+  if (params.readDocs !== false && /\/(docx|wiki)\//.test(linkSource)) {
+    try {
+      const docs = await readFeishuDocs({
+        client: client as unknown as FeishuDocClient,
+        text: linkSource,
+        dir: await ensureMediaDir(botId),
+        onLog: (level, message) => logs[level]('feishu', message, botId)
+      })
+      docCount = docs.docs.length
+      docImages.push(...docs.images.map((img) => img.path))
+      sections.push(...formatFeishuDocSections(docs))
+    } catch (err) {
+      logs.warn('feishu', `Failed to read linked Feishu docs: ${String(err)}`, botId)
+      sections.push('[飞书文档读取说明：消息中的飞书文档未能读取。不要自行获取，请在回答中告知用户并请其粘贴相关内容]')
+    }
   }
 
   if (downloadedImages.length > 0) {
@@ -500,6 +562,8 @@ export async function enrichIncomingMessage(params: {
     ...(voiceTranscript ? { voiceTranscript } : {}),
     downloadedImages,
     downloadedFiles,
+    docImages,
+    docCount,
     ...(mergedCount !== undefined ? { mergedCount } : {}),
     warnings
   }

@@ -9,7 +9,6 @@ export interface RuleEvalResult {
 export type BuiltinCommand =
   | { kind: 'new' }
   | { kind: 'stop' }
-  | { kind: 'start' }
 
 export function evaluateTriggerRules(bot: BotConfig, msg: ParsedFeishuMessage): RuleEvalResult {
   const { triggers } = bot
@@ -57,6 +56,5 @@ export function parseBuiltinCommand(text: string): BuiltinCommand | null {
   const cmd = trimmed.split(/\s+/)[0]?.toLowerCase()
   if (cmd === '/new') return { kind: 'new' }
   if (cmd === '/stop') return { kind: 'stop' }
-  if (cmd === '/start') return { kind: 'start' }
   return null
 }

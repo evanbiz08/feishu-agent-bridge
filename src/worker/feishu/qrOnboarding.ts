@@ -55,7 +55,7 @@ export class QrOnboardingManager {
           },
           events: {
             items: {
-              tenant: ['im.message.receive_v1']
+              tenant: ['im.message.receive_v1', 'im.message.recalled_v1']
             }
           },
           callbacks: {

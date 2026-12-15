@@ -163,10 +163,10 @@ beforeMessageParse（原始事件；早于用户解析器）
 → 用户消息解析
 → 触发规则 / 白名单 / @ 检查
 → resolveReplyTarget
-→ 内置 /new、/stop、/start（命中后直接结束，不进入插件命令 Hook）
+→ 内置 /new、/stop（命中后直接结束，不进入插件命令 Hook）
 → onMessage
 → onCommand
-→ 暂停状态检查、多模态与历史消息处理
+→ 多模态与历史消息处理
 → beforePrompt
 → 进入 Agent 调度
 → beforeConfirm（仅任务需要确认时）
@@ -251,7 +251,7 @@ beforeMessageParse（原始事件；早于用户解析器）
 
 当当前文本能解析成 `/command` 时触发。`command` 已转为小写且不含 `/`，`args` 已去除首尾空白，`rawText` 是当前插件链处理后的文本。
 
-内置 `/new`、`/stop`、`/start` 在此之前处理，因此插件收不到这三个命令。`commands` 只是展示信息，必须自行判断 `ctx.command`。
+内置 `/new`、`/stop` 在此之前处理，因此插件收不到这两个命令。`commands` 只是展示信息，必须自行判断 `ctx.command`。
 
 `onMessage` 与 `onCommand` 共用返回协议：
 

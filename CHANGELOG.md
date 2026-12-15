@@ -2,7 +2,22 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-15
+
+### Added
+- File and image attachments produced by the Agent via `<files>` blocks, constrained to the per-session output directory.
+- Linked Feishu docx/wiki reading as the bot app, including embedded images and user-readable failure notes.
+- Richer group/topic history: sender names, mention identities, follow-up windows, noise filtering, bounded attachment downloads and per-message char limits.
+- Native Feishu progress for Markdown/text replies (opt-in `cotProgressEnabled`).
+- Model discovery in the panel through Orca's `agent models` command, with default-following, dropdown selection, manual override and a manual fallback when the catalog is unavailable.
+- Switching harness/workspace clears the draft model selection in the panel; switching back without saving restores the saved model.
+- First-turn and follow-up history can now be enabled and counted separately; the context/rules directory resolves `~` and workspace-relative paths and injects the actual Markdown rule-file list.
+- Message recall handling, offline-message filtering, targeted Orca turn cancellation and restart recovery for open runs.
+
+### Changed
+- `/stop` cancels the current task without pausing the conversation; `/start` was removed.
+- Prompt boundary tags are escaped in untrusted message, history, quote, forward and document text.
+- Outbound media is no longer discovered from Markdown image syntax or bare paths; use `<files>`.
 
 ## [0.7.1] - 2026-12-14
 

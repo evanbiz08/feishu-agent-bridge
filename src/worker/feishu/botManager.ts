@@ -55,11 +55,13 @@ export interface CardActionResponse {
 interface ManagedConnection {
   client?: Lark.Client
   wsClient?: Lark.WSClient
+  startedAtMs: number
   stopped: boolean
 }
 
 export interface BotManagerHandlers {
   onMessage: (bot: BotConfig, client: Lark.Client, msg: ParsedFeishuMessage) => Promise<void>
+  onMessageRecalled?: (botId: string, messageId: string, chatId?: string) => Promise<void> | void
   onCardAction: (
     bot: BotConfig,
     client: Lark.Client,
@@ -97,6 +99,7 @@ wsHttpInstance.request = async <T = unknown, R = T, D = unknown>(opts: Lark.Http
 
 export class FeishuBotManager {
   private readonly connections = new Map<string, ManagedConnection>()
+  private readonly botStartedAtMs = new Map<string, number>()
   private readonly runtimes = new Map<string, BotRuntimeStatus>()
   private readonly deduper = new MessageDeduper()
   private readonly orca: OrcaWorkerApi
@@ -132,6 +135,10 @@ export class FeishuBotManager {
     return this.connections.get(botId)?.client
   }
 
+  getBotStartedAtMs(botId: string): number | undefined {
+    return this.connections.get(botId)?.startedAtMs ?? this.botStartedAtMs.get(botId)
+  }
+
   adjustActiveTasks(botId: string, delta: number): void {
     const rt = this.getRuntime(botId)
     rt.activeTasks = Math.max(0, rt.activeTasks + delta)
@@ -151,7 +158,9 @@ export class FeishuBotManager {
       return
     }
 
-    const managed: ManagedConnection = { stopped: false }
+    const startedAtMs = Date.now()
+    const managed: ManagedConnection = { startedAtMs, stopped: false }
+    this.botStartedAtMs.set(botId, startedAtMs)
     this.connections.set(botId, managed)
     this.emitRuntime(botId, {
       state: 'connecting',
@@ -239,7 +248,7 @@ export class FeishuBotManager {
 
         const parsed = parseFeishuMessageEvent(raw, latestCfg.botOpenId, latestCfg.name)
         if (!parsed) return
-        if (!this.deduper.markIfNew(parsed.messageId)) {
+        if (!this.deduper.markIfNew(`${botId}::${parsed.messageId}`)) {
           this.logs.info('feishu', `Duplicate message ignored (${parsed.messageId})`, botId)
           return
         }
@@ -257,6 +266,23 @@ export class FeishuBotManager {
       // handlers so the SDK does not warn about these events on every task.
       'im.message.reaction.created_v1': async () => {},
       'im.message.reaction.deleted_v1': async () => {},
+      'im.message.recalled_v1': async (rawData: unknown) => {
+        if (managed.stopped) return
+        const evt = rawData as
+          | { message_id?: string; chat_id?: string; event?: { message_id?: string; chat_id?: string } }
+          | null
+          | undefined
+        const messageId = (evt?.message_id ?? evt?.event?.message_id ?? '').trim()
+        const chatId = (evt?.chat_id ?? evt?.event?.chat_id ?? '').trim() || undefined
+        if (!messageId) return
+        // A retried receive may arrive after its recall. Never start it in that case.
+        this.deduper.markIfNew(`${botId}::${messageId}`)
+        try {
+          await this.handlers.onMessageRecalled?.(botId, messageId, chatId)
+        } catch (err) {
+          this.logs.error('feishu', `Unhandled error handling recalled message ${messageId}: ${String(err)}`, botId)
+        }
+      },
       'card.action.trigger': async (rawData: unknown) => {
         if (managed.stopped) return {}
         const latestCfg = this.botStore.getConfig(botId)
@@ -380,6 +406,7 @@ export class FeishuBotManager {
 
   stopBot(botId: string): void {
     this.closeConnection(botId)
+    this.botStartedAtMs.delete(botId)
     this.emitRuntime(botId, {
       state: 'stopped',
       reconnectAttempt: 0,

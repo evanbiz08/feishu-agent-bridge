@@ -17,6 +17,7 @@ import type {
 export interface OrcaRunContext {
   sessionTitle?: string
   existingBinding?: OrcaSessionBinding
+  feishuTaskId?: string
   onBinding: (binding: OrcaSessionBinding) => Promise<void>
 }
 
@@ -74,6 +75,7 @@ export class OrcaAgentAdapter implements AgentAdapter {
       model: task.model,
       safetyMode: task.safetyMode,
       existingBinding: task.orcaContext?.existingBinding,
+      feishuTaskId: task.orcaContext?.feishuTaskId,
       signal: task.signal,
       onBinding: task.orcaContext?.onBinding ?? (async () => undefined),
       onChunk

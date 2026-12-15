@@ -1,4 +1,6 @@
 import * as Lark from '@larksuiteoapi/node-sdk'
+import os from 'node:os'
+import path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import '../shared/protocol'
 import type {
@@ -17,6 +19,7 @@ import {
   validateToggleInput
 } from '../shared/validation'
 import { AgentRegistry } from './agents/adapters'
+import { listOrcaAgentModels } from './agents/orcaSessionRunner'
 import { getCachedBotIdentity } from './feishu/avatarCache'
 import { FeishuBotManager } from './feishu/botManager'
 import { getGroupName, listBotChats, type ChatListClient } from './feishu/chatDirectory'
@@ -37,6 +40,7 @@ import {
   updateStatusBar
 } from './store/hostCall'
 import { LogStore } from './store/logStore'
+import { FeishuRunJournal } from './store/runJournal'
 
 let activeTeardown: (() => Promise<void>) | null = null
 
@@ -73,7 +77,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     sessions: sessionStore,
     agents: agentRegistry,
     logs,
-    plugins: pluginManager
+    plugins: pluginManager,
+    dataDir: path.join(os.homedir(), '.feishu-agent-bridge'),
+    runJournal: new FeishuRunJournal(path.join(os.homedir(), '.feishu-agent-bridge', 'open-runs.json'))
   })
 
   const syncStatusBar = async (): Promise<void> => {
@@ -103,6 +109,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
 
   const botManager = new FeishuBotManager(orca, botStore, logs, pluginManager, {
     onMessage: (bot, client, msg) => pipeline.handleIncomingMessage(bot, client, msg),
+    onMessageRecalled: (botId, messageId) => {
+      pipeline.handleMessageRecalled(botId, messageId)
+    },
     onCardAction: (bot, client, payload) => pipeline.handleCardAction(bot, client, payload),
     onRuntimeChange: (botId, runtime) => {
       try {
@@ -413,6 +422,45 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return { agents }
   })
 
+  const modelCache = new Map<
+    string,
+    { fetchedAt: number; models: import('../shared/types').AgentModelOption[] }
+  >()
+  const MODEL_CACHE_TTL_MS = 30 * 1000
+  orca.panels.handle('agents.models', async (raw) => {
+    const input = (raw && typeof raw === 'object' ? raw : {}) as {
+      agentId?: unknown
+      environment?: unknown
+      force?: unknown
+    }
+    const environment =
+      typeof input.environment === 'string' && input.environment.trim()
+        ? input.environment.trim()
+        : 'local'
+    const force = input.force === true
+    let agentId = typeof input.agentId === 'string' ? input.agentId.trim() : ''
+    if (!agentId) agentId = agentRegistry.getDefaultAvailableId()
+    if (!agentId) return { agentId: '', enabled: false, models: [] }
+
+    const key = `${environment}::${agentId}`
+    const cached = modelCache.get(key)
+    if (!force && cached && Date.now() - cached.fetchedAt < MODEL_CACHE_TTL_MS) {
+      return { agentId, enabled: true, models: jsonClean(cached.models) }
+    }
+    const rawModels = await listOrcaAgentModels(agentId, { environment })
+    if (!rawModels) {
+      modelCache.delete(key)
+      return { agentId, enabled: false, models: [] }
+    }
+    const models = rawModels.map((model) => ({
+      id: model.id.trim(),
+      label: (model.label || model.name || model.id).trim(),
+      ...((model.isDefault ?? model.default) ? { isDefault: true } : {})
+    }))
+    modelCache.set(key, { fetchedAt: Date.now(), models })
+    return { agentId, enabled: true, models: jsonClean(models) }
+  })
+
   function panelSession(raw: unknown) {
     const p = raw as { botId?: string; sessionKey?: string } | undefined
     const bot = p?.botId && botStore.getConfig(p.botId)
@@ -551,6 +599,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   )
   await botManager.syncAllEnabled()
   await syncStatusBar()
+  void pipeline.resumeOpenRuns().catch((err) => {
+    logs.warn('pipeline', `Failed to resume open runs: ${String(err)}`)
+  })
 
   activeTeardown = async () => {
     logs.info('worker', 'Worker shutting down, closing Feishu sockets...')
