@@ -27,7 +27,7 @@ import { newSessionTitle } from './feishu/chatDirectory'
 import { fetchQuotedMessageContext, fetchRecentChatContext } from './feishu/contextFetcher'
 import { extractAiFollowUps, pushFeishuFollowUps } from './feishu/followUp'
 import type { ParsedFeishuMessage } from './feishu/messageParser'
-import { createContextImageReader, enrichIncomingMessage } from './feishu/multimodal'
+import { createContextFileReader, createContextImageReader, enrichIncomingMessage } from './feishu/multimodal'
 import {
   extractAndUploadAgentMedia,
   type UploadedReplyImage
@@ -478,16 +478,23 @@ export class MessagePipeline {
         : basePromptText
     const topicMentionOnly = !promptText && incoming.chatType === 'topic' && incoming.mentionedBot
     const readImage = createContextImageReader(client, bot.id, this.logs, bot)
+    // Use the event's original topic, never the synthesized reply target or shared session.
+    const context = {
+      client,
+      chatId: incoming.chatId,
+      threadId: incoming.threadId,
+      rootMessageId: incoming.rootMessageId,
+      currentMessageId: incoming.messageId,
+      currentMessageTime: incoming.createTime,
+      readImage,
+      readFile: bot.autoFetchThreadContext !== false && incoming.chatType === 'topic' && incoming.mentionedBot
+        ? createContextFileReader(client, bot.id, this.logs, bot) : undefined
+    }
     let recentChatContext: string | undefined
     if (bot.autoFetchThreadContext !== false && msg.chatType !== 'p2p' && (promptText || topicMentionOnly)) {
       recentChatContext = await fetchRecentChatContext({
-        client,
-        chatId: msg.chatId,
-        threadId: incoming.threadId,
-        rootMessageId: incoming.rootMessageId,
-        currentMessageId: msg.messageId,
-        limit: bot.chatContextMessageLimit,
-        readImage
+        ...context,
+        limit: bot.chatContextMessageLimit
       })
     }
 
@@ -540,12 +547,10 @@ export class MessagePipeline {
     let quotedMessageContext: string | undefined
     if (promptText && msg.parentMessageId) {
       const quoted = await fetchQuotedMessageContext({
-        client,
-        chatId: msg.chatId,
+        ...context,
         parentMessageId: msg.parentMessageId,
         ownBotOpenId: bot.botOpenId,
-        ownAppId: bot.appId,
-        readImage
+        ownAppId: bot.appId
       })
       if (quoted) quotedMessageContext = quoted
     }

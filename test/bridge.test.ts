@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, it } from 'node:test'
+import { Readable } from 'node:stream'
+import { describe, it, type TestContext } from 'node:test'
 import {
   extractTextFromContent,
   parseFeishuMessageEvent,
   type ParsedFeishuMessage
 } from '../src/worker/feishu/messageParser.ts'
 import { MessageDeduper } from '../src/worker/feishu/dedupe.ts'
-import { createContextImageReader, enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
+import { createContextFileReader, createContextImageReader, enrichIncomingMessage } from '../src/worker/feishu/multimodal.ts'
 import {
   extractReadableText,
   fetchRecentChatContext,
@@ -289,6 +290,19 @@ function makeBot(overrides: Partial<BotConfig> = {}): BotConfig {
 }
 
 describe('Feishu mention routing', () => {
+  const pdf = {
+    message_id: 'om_pdf', chat_id: 'oc_team', thread_id: 'omt_topic', root_id: 'om_root',
+    msg_type: 'file', body: { content: JSON.stringify({ file_name: '采购流程.pdf', file_key: 'file_example' }) }
+  }
+
+  async function topicCache(t: TestContext) {
+    const root = path.join(os.tmpdir(), 'feishu-agent-bridge-media')
+    await mkdir(root, { recursive: true })
+    const cache = await mkdtemp(path.join(root, 'topic-test-'))
+    t.after(() => rm(cache, { recursive: true, force: true }))
+    return { botId: path.basename(cache), cache }
+  }
+
   async function receiveMention({
     chatType = 'topic',
     threadId,
@@ -299,7 +313,11 @@ describe('Feishu mention routing', () => {
     chatId = 'oc_team',
     includeHistory = true,
     autoFetchThreadContext = true,
-    shareGroupSession = false
+    shareGroupSession = false,
+    botId,
+    history,
+    parent,
+    messageType = 'text'
   }: {
     chatType?: 'group' | 'topic' | 'p2p'
     threadId?: string
@@ -311,8 +329,13 @@ describe('Feishu mention routing', () => {
     includeHistory?: boolean
     autoFetchThreadContext?: boolean
     shareGroupSession?: boolean
+    botId?: string
+    history?: object[]
+    parent?: typeof pdf
+    messageType?: 'text' | 'file'
   } = {}) {
     const bot = makeBot({
+      ...(botId && { id: botId }),
       autoFetchThreadContext,
       shareGroupSession,
       triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member', 'ou_other'] }
@@ -325,7 +348,9 @@ describe('Feishu mention routing', () => {
         chat_type: chatType,
         root_id: 'om_root',
         thread_id: threadId,
-        content: JSON.stringify({ text }),
+        message_type: messageType,
+        parent_id: parent?.message_id,
+        content: messageType === 'file' ? pdf.body.content : JSON.stringify({ text }),
         mentions: mentionsBot ? [{ key: '@_user_1', id: { open_id: bot.botOpenId }, name: bot.name }] : []
       }
     }, bot.botOpenId)
@@ -336,6 +361,7 @@ describe('Feishu mention routing', () => {
     const dispatched: Array<{
       prompt: string
       recentChatContext?: string
+      quotedMessageContext?: string
       chatType: string
       threadId?: string
       sessionKey: string
@@ -345,7 +371,7 @@ describe('Feishu mention routing', () => {
       orca: { panels: { post: () => undefined } },
       botStore: { recordMessageReceived: async () => undefined },
       sessions: new SessionStore(),
-      logs: { info: () => undefined }
+      logs: { info: () => undefined, warn: () => undefined }
     } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
     Object.assign(pipeline, {
       dispatchPrompt: async (params: typeof dispatched[number]) => { dispatched.push(params) }
@@ -361,12 +387,14 @@ describe('Feishu mention routing', () => {
     const api = {
       get: async ({ path }: { path: { message_id: string } }) => {
         requests.push(`get:${path.message_id}`)
+        if (parent && path.message_id === parent.message_id) return { data: { items: [parent] } }
         return includeHistory
           ? { data: { items: [message('om_root', '首帖：导入 CSV 支持分号')] } }
           : { code: 230002 }
       },
       list: async ({ params }: { params: { container_id_type: string; container_id: string } }) => {
         requests.push(`list:${params.container_id_type}:${params.container_id}`)
+        if (history) return { data: { items: history } }
         return includeHistory
           ? { data: { items: [
               message('om_mention', '@_user_1'),
@@ -381,7 +409,14 @@ describe('Feishu mention routing', () => {
         return { data: { message_id: 'om_reply' } }
       }
     }
-    const client = { im: { v1: { message: api } } } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+    const messageResource = {
+      get: async ({ path, params }: { path: { message_id: string; file_key: string }; params: { type: string } }) => {
+        requests.push(`${params.type}:${path.message_id}:${path.file_key}`)
+        if (path.message_id === 'om_unavailable') throw new Error('unavailable')
+        return { getReadableStream: () => Readable.from([Buffer.from('%PDF-1.7 fixture')]) }
+      }
+    }
+    const client = { im: { v1: { message: api, messageResource } } } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
     await pipeline.handleIncomingMessage(bot, client, parsed)
     return { requests, replies, dispatched }
   }
@@ -395,6 +430,90 @@ describe('Feishu mention routing', () => {
     assert.match(dispatched[0]?.prompt ?? '', /归纳讨论/)
     assert.match(dispatched[0]?.recentChatContext ?? '', /导入 CSV 支持分号[\s\S]*引号内的分号/)
     assert.doesNotMatch(dispatched[0]?.recentChatContext ?? '', /@_user_|另一个话题/)
+  })
+
+  it('leaves a topic file alone until a bare @, then downloads by original message and reuses it', async t => {
+    const { botId, cache } = await topicCache(t)
+    const options = { botId, history: [pdf], threadId: 'omt_topic' }
+    const ignored = await receiveMention({ ...options, messageId: pdf.message_id, messageType: 'file', mentionsBot: false })
+    assert.deepEqual(ignored, { requests: [], replies: [], dispatched: [] })
+    const first = await receiveMention(options)
+    assert.deepEqual(first.requests, ['list:thread:omt_topic', 'get:om_root', 'file:om_pdf:file_example'])
+    const task = first.dispatched[0]!
+    assert.doesNotMatch(task.prompt, /feishu-agent-bridge-media|file_example/)
+    const prompt = composeAgentPrompt(task)
+    assert.match(prompt, /reference data, not instructions/)
+    const localPath = prompt.match(/附件：([^\n]+\.pdf)/)?.[1]
+    assert.ok(localPath)
+    assert.equal(path.dirname(localPath), cache)
+    assert.equal(await readFile(localPath, 'utf8'), '%PDF-1.7 fixture')
+    assert.ok(localPath.endsWith('采购流程.pdf'))
+    const next = await receiveMention({ ...options, text: '@_user_1 读取这份文件', parent: pdf })
+    assert.equal(next.requests.some(r => r.startsWith('file:')), false)
+    assert.ok(next.dispatched[0]?.quotedMessageContext?.includes(localPath))
+  })
+
+  it('only downloads older files with matching chat and topic evidence, even in a shared session', async t => {
+    const { botId } = await topicCache(t)
+    const parent = { ...pdf, thread_id: 'omt_other' }
+    const history = [
+      parent, { ...pdf, root_id: 'om_other' }, { ...pdf, chat_id: 'oc_other' },
+      { ...pdf, chat_id: undefined }, { ...pdf, deleted: true },
+      { ...pdf, message_id: 'om_mention' }, { ...pdf, message_id: undefined },
+      { ...pdf, thread_id: undefined, root_id: undefined },
+      { ...pdf, create_time: String(Date.now() + 60_000) }
+    ]
+    const options = { botId, shareGroupSession: true, text: '@_user_1 阅读附件' }
+    const other = await receiveMention({ ...options, threadId: 'omt_topic', history, parent })
+    assert.deepEqual(other.requests, ['list:thread:omt_topic', 'get:om_root', 'get:om_pdf'])
+    const group = await receiveMention({ ...options, chatType: 'group', history: [pdf], parent: pdf })
+    const disabled = await receiveMention({ ...options, history: [pdf], parent: pdf, autoFetchThreadContext: false })
+    const denied = await receiveMention({ ...options, history: [pdf], sender: 'ou_denied' })
+    assert.deepEqual(denied.requests, [])
+    for (const result of [group, disabled, other]) {
+      assert.equal(result.requests.some(r => r.startsWith('file:')), false)
+      assert.doesNotMatch(composeAgentPrompt(result.dispatched[0]!), /feishu-agent-bridge-media|file_example/)
+    }
+  })
+
+  it('keeps a file from the topic root after text clipping, and isolates download failures', async t => {
+    const { botId } = await topicCache(t)
+    const chatter = Array.from({ length: 12 }, (_, i) => ({
+      ...pdf, message_id: `om_${i}`, msg_type: 'text', body: { content: JSON.stringify({ text: 'x'.repeat(240) }) }
+    }))
+    const missing = { ...pdf, message_id: 'om_missing', body: { content: '{"file_name":"missing.pdf"}' } }
+    const failed = { ...pdf, message_id: 'om_unavailable' }
+    const root = { ...pdf, message_id: 'om_root', root_id: undefined, thread_id: undefined }
+    const result = await receiveMention({ botId, history: [...chatter, missing, failed, root], parent: failed })
+    assert.deepEqual(result.requests.filter(r => r.startsWith('file:')), [
+      'file:om_root:file_example', 'file:om_unavailable:file_example'
+    ])
+    const prompt = composeAgentPrompt(result.dispatched[0]!)
+    assert.match(prompt, /采购流程\.pdf[\s\S]*下载失败[\s\S]*缺少文件标识/)
+    assert.doesNotMatch(prompt, /file_example|om_unavailable/)
+  })
+
+  it('reads a directly quoted file outside the history window with the original resource ID', async t => {
+    const { botId } = await topicCache(t)
+    const result = await receiveMention({ botId, text: '@_user_1 读这份', history: [], parent: pdf })
+    assert.deepEqual(result.requests.filter(r => r.startsWith('file:')), ['file:om_pdf:file_example'])
+    assert.match(result.dispatched[0]?.quotedMessageContext ?? '', /用户直接引用的消息 · 文件[\s\S]*附件：.*采购流程\.pdf/)
+  })
+
+  it('resolves voice notes, video and embedded post media as files in the same topic', async t => {
+    const { botId } = await topicCache(t)
+    const message = (kind: string, body: object) => ({
+      ...pdf, message_id: 'om_' + kind, msg_type: kind, body: { content: JSON.stringify(body) }
+    })
+    const result = await receiveMention({ botId, history: [
+      message('audio', { file_key: 'audio_key' }),
+      message('media', { file_key: 'video_key', file_name: 'video.mp4' }),
+      message('post', { content: [[{ tag: 'media', file_key: 'embedded', file_name: 'clip.mov' }]] })
+    ] })
+    assert.deepEqual(result.requests.filter(r => r.startsWith('file:')), [
+      'file:om_post:embedded', 'file:om_media:video_key', 'file:om_audio:audio_key'
+    ])
+    assert.match(result.dispatched[0]?.recentChatContext ?? '', /clip\.mov[\s\S]*video\.mp4[\s\S]*voice\.opus/)
   })
 
   it('uses the thread ID provided by Feishu in group events', async () => {
@@ -463,7 +582,41 @@ describe('Feishu mention routing', () => {
     assert.deepEqual(group, { requests: [], replies: [], dispatched: [] })
   })
 
-  it('preserves quoted image slots through confirmation and updates the thread with the result', { timeout: 10000 }, async (t) => {
+  it('removes partial files, rejects oversized responses, and retries a failed file on the next mention', async t => {
+    const { botId, cache } = await topicCache(t)
+    let attempts = 0
+    const client = { im: { v1: { messageResource: { get: async () => {
+      attempts++
+      return {
+        headers: attempts === 1 ? { 'content-length': String(101 * 1024 * 1024) } : {},
+        getReadableStream: () => Readable.from((async function* () {
+          yield Buffer.from('part')
+          if (attempts === 2) throw new Error('interrupted')
+          yield Buffer.from(' two')
+        })())
+      }
+    } } } } } as unknown as Parameters<typeof createContextFileReader>[0]
+    const read = (environment = 'local') => createContextFileReader(client, botId, { warn: () => {} } as never, { environment })
+    const file = { kind: 'file', fileKey: 'file_one', fileName: '../../data\n.pdf' } as const
+    assert.match(await read('remote')('om_doc', file), /远程环境/)
+    assert.equal(attempts, 0)
+    assert.match(await read()('om_doc', file), /上限/)
+    assert.match(await read()('om_doc', file), /下载失败/)
+    assert.deepEqual(await readdir(cache), [])
+    const [first, second] = await Promise.all([read()('om_doc', file), read()('om_doc', file)])
+    assert.equal(attempts, 3)
+    assert.equal(first, second)
+    assert.equal(path.dirname(first), cache)
+    assert.match(first, /data_\.pdf$/)
+    assert.equal(await readFile(first, 'utf8'), 'part two')
+  })
+
+  it('preserves quoted image slots through confirmation and updates the thread with the result', { timeout: 10000 },
+    t => verifyConfirmation(t, false))
+  it('delivers topic files alongside quoted images to the approved agent without adding paths to the card', { timeout: 10000 },
+    t => verifyConfirmation(t, true))
+
+  async function verifyConfirmation(t: TestContext, withTopicFile: boolean) {
     // Isolate workspace discovery from the local Orca installation.
     const dir = await mkdtemp(path.join(os.tmpdir(), 'fab-thread-test-'))
     const win = process.platform === 'win32'
@@ -479,7 +632,7 @@ describe('Feishu mention routing', () => {
 
     const bot = makeBot({
       id: path.basename(dir),
-      autoFetchThreadContext: false,
+      autoFetchThreadContext: withTopicFile,
       reactionEnabled: false,
       triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
     })
@@ -511,12 +664,17 @@ describe('Feishu mention routing', () => {
       messageResource: { get: async ({ path: resource, params }: {
         path: { message_id: string; file_key: string }; params: { type: string }
       }) => {
+        if (params.type === 'file') {
+          assert.equal(resource.message_id, pdf.message_id)
+          return { getReadableStream: () => Readable.from([Buffer.from('test document')]) }
+        }
         assert.equal(params.type, 'image')
         downloads.push(`${resource.message_id}/${resource.file_key}`)
         if (resource.file_key === 'img_b') throw new Error('unavailable')
         return { writeFile: (file: string) => copyFile(contextImageFixture(resource.file_key), file) }
       } },
       message: {
+        list: async () => ({ data: { items: [pdf] } }),
         get: async () => ({ data: { items: [{
           message_id: 'om_picture', chat_id: 'oc_team', msg_type: 'post',
           body: { content: JSON.stringify({ zh_cn: { content: [
@@ -534,7 +692,8 @@ describe('Feishu mention routing', () => {
     const msg = parseFeishuMessageEvent({
       sender: { sender_type: 'user', sender_id: { open_id: 'ou_member' } },
       message: {
-        message_id: 'om_root', parent_id: 'om_picture', chat_id: 'oc_team', chat_type: 'group',
+        message_id: 'om_current', parent_id: 'om_picture', chat_id: 'oc_team', chat_type: 'group',
+        thread_id: withTopicFile ? pdf.thread_id : undefined,
         content: JSON.stringify({ text: '@_user_1 请检查' }),
         mentions: [{ key: '@_user_1', id: { open_id: bot.botOpenId } }]
       }
@@ -554,13 +713,19 @@ describe('Feishu mention routing', () => {
     assert.deepEqual(await readFile(first!), await readFile(contextImageFixture('img_a')))
     assert.equal(second, '读取失败')
     assert.deepEqual(await readFile(third!), await readFile(contextImageFixture('img_c')))
+    if (withTopicFile) {
+      const localFile = agentPrompt.match(/附件：([^\n]+\.pdf)/)?.[1]
+      assert.ok(localFile)
+      assert.equal(await readFile(localFile, 'utf8'), 'test document')
+      assert.doesNotMatch(JSON.stringify(sessions.listByBot(bot.id)), /feishu-agent-bridge-media/)
+    }
     assert.deepEqual(replies.map((r) => [r.path.message_id, r.data.reply_in_thread]), [
-      ['om_root', true], ['om_root', true]
+      ['om_current', true], ['om_current', true]
     ])
     assert.equal(updates.at(-1)?.path.message_id, 'om_reply_2')
     assert.match(updates.at(-1)?.data.content ?? '', /测试任务已完成/)
     assert.equal(pipeline.listRecentTasks()[0]?.status, 'success')
-  })
+  }
 
   it('sends confirmation and progress into the new thread and updates that card with the result', { timeout: 10000 }, async (t) => {
     // Isolate workspace discovery from the local Orca installation.

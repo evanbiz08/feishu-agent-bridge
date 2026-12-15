@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
 import { mkdir, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { pipeline as streamToFile } from 'node:stream/promises'
 import type * as Lark from '@larksuiteoapi/node-sdk'
 import { findBinary, spawnCli } from '../agents/cliRunner'
 import type { LogStore } from '../store/logStore'
-import { parseContentPayload, type ParsedFeishuMessage } from './messageParser'
+import { parseContentPayload, type FeishuInboundAttachment, type ParsedFeishuMessage } from './messageParser'
 import { extractInteractiveCardText, MAX_MERGED_CARD_TEXT_CHARS } from './cardText'
 import { sendImageToSshHost } from './remoteImage'
 
@@ -23,8 +25,9 @@ export interface EnrichedInboundResult {
 }
 
 function sanitizeFileName(raw: string): string {
-  const base = path.basename(raw).replace(/[^a-zA-Z0-9._-\u4e00-\u9fa5]/g, '_')
-  return base.slice(0, 96) || 'attachment.bin'
+  const base = path.basename(raw).replace(/[^a-zA-Z0-9._\u4e00-\u9fa5-]/g, '_')
+  // Keep the extension and leave space for the cache digest with multibyte names.
+  return base.slice(Buffer.byteLength(base) > 180 ? -60 : -96) || 'attachment.bin'
 }
 
 function detectImageExt(buf: Buffer): string {
@@ -101,7 +104,8 @@ async function downloadMessageImage(client: Lark.Client, dir: string, messageId:
   }
 }
 
-type ImageTarget = { environment?: string; imageSshHost?: string; appId?: string; domain?: string }
+type MediaTarget = { environment?: string; appId?: string; domain?: string }
+type ImageTarget = MediaTarget & { imageSshHost?: string }
 const inFlight = new Map<string, Promise<string>>()
 const remoteFiles = new Map<string, { path: string; expires: number }>()
 
@@ -145,6 +149,72 @@ export function createContextImageReader(client: Lark.Client, botId: string, log
     })
     turn.set(key, result)
     return result
+  }
+}
+
+const MAX_TOPIC_FILE_BYTES = 100 * 1024 * 1024
+const FILE_BUDGET_EXCEEDED = '超出本轮 100 MiB 下载上限'
+
+/** One reader per mention, shared by history and the explicitly quoted parent. */
+export function createContextFileReader(client: Lark.Client, botId: string, logs: LogStore, target: MediaTarget) {
+  const turn = new Map<string, Promise<string>>()
+  const remote = target.environment && target.environment !== 'local'
+  let remaining = MAX_TOPIC_FILE_BYTES
+  let timeout: AbortSignal | undefined
+
+  async function download(messageId: string, file: FeishuInboundAttachment, key: string) {
+    const dir = await ensureMediaDir(botId)
+    const id = createHash('sha256').update(key).digest('hex')
+    const name = sanitizeFileName(file.fileName || (file.kind === 'audio' ? 'voice.opus' : 'attachment.bin'))
+    const finalPath = path.join(dir, `file_${id}_${name}`)
+    const cached = await stat(finalPath).catch(() => undefined)
+    if (cached?.isFile() && cached.size && Date.now() - cached.mtimeMs < MEDIA_TTL_MS) return finalPath
+
+    if (remaining <= 0) return FILE_BUDGET_EXCEEDED
+    timeout ??= AbortSignal.timeout(60_000)
+    if (timeout.aborted) return '本轮附件下载超时'
+    const tmp = path.join(dir, `file_${randomUUID()}.tmp`)
+    try {
+      const resource = await client.im.v1.messageResource.get({
+        path: { message_id: messageId, file_key: file.fileKey },
+        params: { type: 'file' }
+      })
+      const stream = resource.getReadableStream()
+      if (Number(resource.headers?.['content-length']) > remaining) {
+        stream.destroy()
+        return FILE_BUDGET_EXCEEDED
+      }
+      let bytes = 0
+      await streamToFile(stream, async function* (chunks) {
+        for await (const chunk of chunks) {
+          remaining -= chunk.length
+          if (remaining < 0) throw new Error(FILE_BUDGET_EXCEEDED)
+          bytes += chunk.length
+          yield chunk
+        }
+      }, createWriteStream(tmp, { flags: 'wx', mode: 0o600 }), { signal: timeout })
+      if (!bytes) throw new Error('Empty file')
+      await rename(tmp, finalPath)
+      return finalPath
+    } finally {
+      await rm(tmp, { force: true }).catch(() => undefined)
+    }
+  }
+
+  return async (messageId: string, file: FeishuInboundAttachment): Promise<string> => {
+    if (!file.fileKey) return '缺少文件标识，无法下载'
+    // The existing SSH destination is authorized for images only.
+    if (remote) return '远程环境暂不支持历史文件传输'
+    const key = JSON.stringify(['file', botId, target.domain, target.appId, messageId, file.fileKey])
+    const cached = turn.get(key)
+    if (cached) return cached
+    const task = coalesce(key, () => download(messageId, file, key)).catch(err => {
+      logs.warn('feishu', `Failed to prepare topic file (${messageId}): ${err?.name ?? 'Error'}`, botId)
+      if (err?.message === FILE_BUDGET_EXCEEDED) return FILE_BUDGET_EXCEEDED
+      return timeout?.aborted ? '本轮附件下载超时' : '下载失败，请检查消息资源权限或文件是否可用'
+    })
+    turn.set(key, task)
+    return task
   }
 }
 
