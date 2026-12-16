@@ -808,7 +808,7 @@ export function topicReplies(entries: OrcaReadEntry[], cursor: string) {
       active = true
       continue
     }
-    if (!/^──── From: (?:STRUCTWORKER_[\w-]+|ORCA:ITEMS) .* ────\r?\n/.test(source)) {
+    if (!/^──── From: (?:STRUCTWORKER_[\w-]+|DISPATCH:CTX_[\w-]+|ORCA:ITEMS) .* ────\r?\n/.test(source)) {
       if (active) break // a local prompt or another Feishu run owns the rest
       continue
     }
