@@ -464,7 +464,8 @@ export async function sendCardReply(
   const res = await withFeishuRetry(() =>
     client.im.v1.message.create({
       params: { receive_id_type: 'chat_id' },
-      data: { receive_id: params.chatId, msg_type: 'interactive', content: params.cardJson }
+      data: { receive_id: params.chatId, msg_type: 'interactive', content: params.cardJson,
+        ...(params.uuid ? { uuid: params.uuid } : {}) }
     })
   )
   return res?.data?.message_id

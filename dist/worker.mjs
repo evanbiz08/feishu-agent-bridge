@@ -138203,7 +138203,12 @@ async function sendCardReply(client, params) {
   const res = await withFeishuRetry(
     () => client.im.v1.message.create({
       params: { receive_id_type: "chat_id" },
-      data: { receive_id: params.chatId, msg_type: "interactive", content: params.cardJson }
+      data: {
+        receive_id: params.chatId,
+        msg_type: "interactive",
+        content: params.cardJson,
+        ...params.uuid ? { uuid: params.uuid } : {}
+      }
     })
   );
   return res?.data?.message_id;
@@ -139538,7 +139543,7 @@ var SessionStore = class {
       orcaSurface: existing?.orcaSurface,
       lastFeishuTriggerId: existing?.lastFeishuTriggerId,
       lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
-      topicCursor: params.chatType === "topic" ? params.taskId : void 0,
+      topicCursor: params.chatType === "group" ? void 0 : params.taskId,
       turns: trimmed,
       updatedAt: now
     };
@@ -140613,11 +140618,11 @@ ${enriched.warnings.join("\n")}` : "";
     );
     const chatId = event2.paneKey?.startsWith("structured-agent-session-") ? normalizeUuid(event2.paneKey) : void 0;
     if (targetIds.size === 0) return;
-    const matchedSessions = this.sessions.listAll().filter((rec) => rec.orcaSessionId && (targetIds.has(rec.orcaSessionId) || rec.chatType === "topic" && chatId === rec.orcaSessionId));
+    const matchedSessions = this.sessions.listAll().filter((rec) => rec.orcaSessionId && (targetIds.has(rec.orcaSessionId) || rec.chatType !== "group" && chatId === rec.orcaSessionId));
     for (const rec of matchedSessions) {
       const bot = this.botStore.getConfig(rec.botId);
       if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue;
-      const topicDone = state === "done" && rec.chatType === "topic" && rec.orcaSurface === "chat";
+      const topicDone = state === "done" && rec.chatType !== "group" && rec.orcaSurface === "chat";
       const running = this.runningChats.get(`${bot.id}::${rec.sessionKey}`);
       if (running && topicDone) {
         running.topicDone = event2;
@@ -140630,7 +140635,7 @@ ${enriched.warnings.join("\n")}` : "";
         const anchor = rec.threadId?.startsWith("om_") ? rec.threadId : fallback;
         if (rec.chatType === "topic" && !anchor?.startsWith("om_")) continue;
         if (topicDone) {
-          if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || bot.shareGroupSession) continue;
+          if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || rec.chatType === "topic" && bot.shareGroupSession) continue;
           let current = rec;
           for (const { id, text } of await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment)) {
             if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) break;
@@ -140639,13 +140644,13 @@ ${enriched.warnings.join("\n")}` : "";
             const messageId = await sendCardReply(client, {
               chatId: rec.chatId,
               replyToMessageId: anchor,
-              replyInThread: true,
+              replyInThread: rec.chatType === "topic",
               uuid: id,
               cardJson: buildReplyCard({
                 title: bot.name,
                 status: "done",
                 body: cleanText,
-                groupFollowUps: {
+                groupFollowUps: rec.chatType === "p2p" ? void 0 : {
                   botId: bot.id,
                   chatId: rec.chatId,
                   chatType: rec.chatType,
@@ -140656,6 +140661,7 @@ ${enriched.warnings.join("\n")}` : "";
               })
             });
             if (!messageId) throw new Error("No Feishu receipt for topic reply");
+            if (rec.chatType === "p2p") void pushFeishuFollowUps(client, messageId, suggestions);
             current = await this.sessions.advanceTopic(current, id);
           }
           continue;
@@ -141082,7 +141088,7 @@ ${enriched.warnings.join("\n")}` : "";
         recentChatContext: params.recentChatContext,
         quotedMessageContext: params.quotedMessageContext
       });
-      const topicRules = recordChatType === "topic" && params.bot.proactiveAlerts !== false ? "On later worker reports, reply here for this Feishu topic with progress, blockers or delivery. Use NO_REPLY only for internal updates. Ask business questions here with choices and wait for the Feishu reply instead of an Orca-only ask. Native permissions still require Orca approval." : void 0;
+      const topicRules = recordChatType !== "group" && params.bot.proactiveAlerts !== false ? "On later worker reports, reply here for this Feishu conversation with progress, blockers or delivery. Use NO_REPLY only for internal updates. Ask business questions here with choices and wait for the Feishu reply instead of an Orca-only ask. Native permissions still require Orca approval." : void 0;
       const result = await adapter.run(
         {
           prompt: [topicRules, fileOutputContext, agentPrompt].filter(Boolean).join("\n\n"),
