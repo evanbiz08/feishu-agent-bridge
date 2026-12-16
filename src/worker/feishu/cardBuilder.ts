@@ -46,6 +46,7 @@ export interface FollowUpButtonContext {
   chatType: FeishuChatType
   threadId?: string
   suggestions: string[]
+  topicCursor?: string
 }
 
 export interface StopButtonContext {
@@ -201,6 +202,7 @@ export function buildReplyCard(params: ReplyCardOptions): string {
                 type: 'callback',
                 value: {
                   action: 'followup',
+                  ...(gf.topicCursor ? { topicCursor: gf.topicCursor } : {}),
                   botId: gf.botId,
                   chatId: gf.chatId,
                   chatType: gf.chatType,
@@ -443,7 +445,7 @@ export async function sendTextReply(
 
 export async function sendCardReply(
   client: Lark.Client,
-  params: { chatId: string; replyToMessageId?: string; replyInThread?: boolean; cardJson: string }
+  params: { chatId: string; replyToMessageId?: string; replyInThread?: boolean; cardJson: string; uuid?: string }
 ): Promise<string | undefined> {
   if (params.replyToMessageId) {
     const res = await withFeishuRetry(() =>
@@ -452,6 +454,7 @@ export async function sendCardReply(
         data: {
           msg_type: 'interactive',
           content: params.cardJson,
+          ...(params.uuid ? { uuid: params.uuid } : {}),
           ...(params.replyInThread ? { reply_in_thread: true } : {})
         }
       })

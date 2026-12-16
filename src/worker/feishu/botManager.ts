@@ -25,6 +25,7 @@ export type CardActionPayload =
   | {
       botId: string
       action: 'followup'
+      topicCursor?: string
       prompt: string
       chatId: string
       chatType: FeishuChatType
@@ -342,6 +343,7 @@ export class FeishuBotManager {
               botId,
               action: 'followup',
               prompt: val.prompt,
+              ...(typeof val.topicCursor === 'string' ? { topicCursor: val.topicCursor } : {}),
               chatId,
               chatType,
               ...(typeof val.threadId === 'string' && val.threadId ? { threadId: val.threadId } : {}),

@@ -10,7 +10,10 @@ export type BuiltinCommand =
   | { kind: 'new' }
   | { kind: 'stop' }
 
-export function evaluateTriggerRules(bot: BotConfig, msg: ParsedFeishuMessage): RuleEvalResult {
+export function evaluateTriggerRules(
+  bot: BotConfig,
+  msg: Pick<ParsedFeishuMessage, 'senderOpenId' | 'chatId' | 'chatType' | 'mentionedBot'>
+): RuleEvalResult {
   const { triggers } = bot
 
   if (msg.senderOpenId && triggers.denyUsers.includes(msg.senderOpenId)) {
