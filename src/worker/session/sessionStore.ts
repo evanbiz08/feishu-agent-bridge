@@ -153,7 +153,7 @@ export class SessionStore {
       orcaSurface: existing?.orcaSurface,
       lastFeishuTriggerId: existing?.lastFeishuTriggerId,
       lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
-      topicCursor: params.chatType === 'topic' ? params.taskId : undefined,
+      topicCursor: params.chatType === 'group' ? undefined : params.taskId,
       turns: trimmed,
       updatedAt: now
     }
