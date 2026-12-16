@@ -150,6 +150,7 @@ export class SessionStore {
       orcaSessionId: existing?.orcaSessionId,
       orcaHandle: existing?.orcaHandle,
       orcaSurface: existing?.orcaSurface,
+      deliveredQuestionKeys: existing?.deliveredQuestionKeys,
       lastFeishuTriggerId: existing?.lastFeishuTriggerId,
       lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
       turns: trimmed,
@@ -240,6 +241,13 @@ export class SessionStore {
     if (changed) {
       await this.persist()
     }
+  }
+
+  async markQuestionDelivered(rec: SessionRecord, key: string) {
+    const current = this.get(rec.botId, rec.sessionKey)
+    if (!current || current.orcaSessionId !== rec.orcaSessionId) return
+    current.deliveredQuestionKeys = [...(current.deliveredQuestionKeys ?? []), key].slice(-100)
+    await this.persist()
   }
 
   async markContextSynced(botId: string, sessionKey: string): Promise<void> {

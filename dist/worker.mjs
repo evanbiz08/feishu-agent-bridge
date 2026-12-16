@@ -139281,6 +139281,82 @@ async function sendFeishuFileAttachment(params) {
 }
 __name(sendFeishuFileAttachment, "sendFeishuFileAttachment");
 
+// src/worker/plugins/builtins/orcaQuestions.ts
+var orcaQuestions = {
+  meta: {
+    id: "orca-topic-questions",
+    name: "Orca \u4EFB\u52A1\u5F85\u786E\u8BA4\u63D0\u9192",
+    nameEn: "Orca item questions",
+    version: "1.0.0",
+    author: "Feishu Agent Bridge",
+    description: "\u5C06\u672C\u673A Orca \u4EFB\u52A1\u7684\u5F85\u786E\u8BA4\u95EE\u9898\u548C\u9009\u9879\u53D1\u56DE\u7ED1\u5B9A\u7684\u98DE\u4E66\u8BDD\u9898\u3002\u8BF7\u5728 Orca \u4E2D\u786E\u8BA4\u3002",
+    descriptionEn: "Send pending questions and options to the linked Feishu topic. Answer in Orca.",
+    category: "event",
+    builtin: true,
+    defaultEnabled: false,
+    hooks: [],
+    configSchema: [
+      { key: "bot", label: "\u672C\u673A Orca \u673A\u5668\u4EBA\u540D\u79F0", labelEn: "Local Orca bot name", type: "string" },
+      {
+        key: "chat",
+        label: "\u4EC5\u9650\u6B64 Orca \u4F1A\u8BDD ID\uFF08\u7559\u7A7A\u9002\u7528\u4E8E\u5DF2\u7ED1\u5B9A\u8BDD\u9898\uFF09",
+        labelEn: "Only this Orca chat ID (blank for all linked topics)",
+        type: "string"
+      }
+    ]
+  }
+};
+function questionSource(bot) {
+  const setting = bot.plugins?.[orcaQuestions.meta.id];
+  const name = setting?.config?.bot;
+  const chat = setting?.config?.chat;
+  if (!bot.enabled || !bot.proactiveAlerts || bot.shareGroupSession || bot.environment !== "local" || !setting?.enabled || typeof name !== "string" || !name.trim() || name.trim().startsWith("-")) return;
+  if (chat != null && (typeof chat !== "string" || chat.trim() && !/^[\da-f-]{36}$/i.test(chat.trim()))) return;
+  return { name: name.trim(), chat: typeof chat === "string" ? chat.trim() : "" };
+}
+__name(questionSource, "questionSource");
+function topicAnchor(rec) {
+  return [rec.threadId, rec.lastFeishuTriggerId].find((id) => id?.startsWith("om_"));
+}
+__name(topicAnchor, "topicAnchor");
+async function pendingQuestions(source, sessions, signal) {
+  const binary = await resolveOrcaBinary();
+  if (!binary) return [];
+  const args = ["bot", "item", "list", "--bot", source.name, "--status", "needs_you", "--limit", "100"];
+  if (source.chat) args.push("--chat", source.chat);
+  const found = await runOrcaJson(binary, [...args, "--environment", "local"], signal);
+  if (!found.ok) throw new Error("Orca item list unavailable");
+  const pending = [];
+  for (const item of found.result?.items ?? []) {
+    const id = item.chat?.id;
+    const topic = sessions.find((s) => s.orcaSessionId === id);
+    if (!topic || !id || source.chat && source.chat !== id || item.owner?.name !== source.name || item.status !== "needs_you") continue;
+    const detail = await runOrcaJson(
+      binary,
+      ["bot", "item", "show", String(item.number), "--environment", "local"],
+      signal
+    );
+    const current = detail.result?.item;
+    if (!detail.ok || current?.status !== "needs_you" || current.uid !== item.uid || current.chat?.id !== id) continue;
+    const event2 = detail.result?.events.slice().reverse().find((e) => e.data.ask);
+    if (!event2?.data.ask || event2.actor.kind !== "bot" || event2.actor.chatId !== id) continue;
+    if (!topic.lastFeishuTriggerTimeMs || !(event2.at >= topic.lastFeishuTriggerTimeMs)) continue;
+    const lines = event2.data.ask.questions.map((q) => [q.prompt, ...(q.options ?? []).map((o) => "\xB7 " + o.label)].join("\n"));
+    if (!lines.length) continue;
+    const body = lines.join("\n\n").replaceAll("<", "\uFF1C").slice(0, 1500);
+    pending.push({
+      id,
+      key: item.uid + "/" + event2.id,
+      text: `Orca \u4EFB\u52A1 #${item.number} \u5F85\u786E\u8BA4
+${body}
+
+\u8BF7\u5728 Orca \u4EFB\u52A1 #${item.number} \u4E2D\u7B54\u590D\u3002`
+    });
+  }
+  return pending;
+}
+__name(pendingQuestions, "pendingQuestions");
+
 // src/worker/rules/ruleEngine.ts
 function evaluateTriggerRules(bot, msg) {
   const { triggers } = bot;
@@ -139479,6 +139555,7 @@ var SessionStore = class {
       orcaSessionId: existing?.orcaSessionId,
       orcaHandle: existing?.orcaHandle,
       orcaSurface: existing?.orcaSurface,
+      deliveredQuestionKeys: existing?.deliveredQuestionKeys,
       lastFeishuTriggerId: existing?.lastFeishuTriggerId,
       lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
       turns: trimmed,
@@ -139552,6 +139629,12 @@ var SessionStore = class {
     if (changed) {
       await this.persist();
     }
+  }
+  async markQuestionDelivered(rec, key) {
+    const current = this.get(rec.botId, rec.sessionKey);
+    if (!current || current.orcaSessionId !== rec.orcaSessionId) return;
+    current.deliveredQuestionKeys = [...current.deliveredQuestionKeys ?? [], key].slice(-100);
+    await this.persist();
   }
   async markContextSynced(botId, sessionKey) {
     const key = this.mapKey(botId, sessionKey);
@@ -140532,6 +140615,52 @@ ${enriched.warnings.join("\n")}` : "";
       cardJson
     });
   }
+  questionChecks = /* @__PURE__ */ new Map();
+  async checkTopicQuestions(signal) {
+    for (const bot of this.botStore.listConfigs()) {
+      if (signal.aborted) return;
+      await this.checkQuestionsForBot(bot, signal);
+    }
+  }
+  checkQuestionsForBot(bot, signal) {
+    const running = this.questionChecks.get(bot.id);
+    if (running) return running;
+    const check = this.deliverQuestions(bot, signal).catch(() => {
+      this.logs.warn("pipeline", "Could not check or deliver an Orca question. Will retry.", bot.id);
+      return /* @__PURE__ */ new Set();
+    }).finally(() => this.questionChecks.delete(bot.id));
+    this.questionChecks.set(bot.id, check);
+    return check;
+  }
+  async deliverQuestions(bot, signal) {
+    const waiting = /* @__PURE__ */ new Set();
+    const source = questionSource(bot);
+    if (!source || !this.botManager.getClient(bot.id)) return waiting;
+    const topics = this.sessions.listByBot(bot.id).filter((rec) => rec.chatType === "topic" && rec.orcaSurface === "chat" && rec.orcaSessionId && rec.contextSynced && !rec.paused && (!source.chat || rec.orcaSessionId === source.chat) && topicAnchor(rec));
+    if (!topics.length) return waiting;
+    const questions = await pendingQuestions(source, topics, AbortSignal.any([signal, AbortSignal.timeout(1e4)]));
+    for (const ask of questions) {
+      const rec = topics.find((t) => t.orcaSessionId === ask.id);
+      if (!rec) continue;
+      waiting.add(rec.sessionKey);
+      if (signal.aborted || rec.deliveredQuestionKeys?.includes(ask.key) || this.sessions.get(bot.id, rec.sessionKey) !== rec || this.sessions.isBoundElsewhere(ask.id, bot.id, rec.sessionKey) || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot) continue;
+      const anchor = topicAnchor(rec);
+      const client = this.botManager.getClient(bot.id);
+      if (!anchor || !client) continue;
+      try {
+        const sent = await sendTextReply(client, {
+          chatId: rec.chatId,
+          replyToMessageId: anchor,
+          replyInThread: true,
+          text: ask.text
+        });
+        if (sent) await this.sessions.markQuestionDelivered(rec, ask.key);
+      } catch {
+        this.logs.warn("pipeline", "Orca question delivery failed. Will retry in the same topic.", bot.id);
+      }
+    }
+    return waiting;
+  }
   async handleOrcaAgentStatusChanged(event2) {
     const state = event2.mainAgent?.state ?? event2.state;
     if (state !== "blocked" && state !== "waiting" && state !== "done") {
@@ -140542,13 +140671,20 @@ ${enriched.warnings.join("\n")}` : "";
         (v) => typeof v === "string" && v.trim().length > 0
       )
     );
+    const chatId = /^structured-agent-session-([\da-f-]{36}):/i.exec(event2.paneKey)?.[1];
+    if (chatId) targetIds.add(chatId);
     if (targetIds.size === 0) return;
     const matchedSessions = this.sessions.listAll().filter((rec) => rec.orcaSessionId && targetIds.has(rec.orcaSessionId));
     for (const rec of matchedSessions) {
       const bot = this.botStore.getConfig(rec.botId);
-      if (!bot || !bot.enabled || bot.proactiveAlerts === false) continue;
-      const chatKey = `${bot.id}::${rec.sessionKey}`;
-      if (this.runningChats.has(chatKey)) continue;
+      if (!bot || !bot.enabled || bot.proactiveAlerts === false || rec.paused) continue;
+      const anchor = rec.chatType === "topic" ? topicAnchor(rec) : rec.threadId?.startsWith("om_") ? rec.threadId : void 0;
+      if (rec.chatType === "topic" && (!anchor || !rec.contextSynced)) continue;
+      if (this.isChatBusy(bot.id, rec.sessionKey)) continue;
+      if (rec.chatType === "topic" && questionSource(bot)) {
+        const waiting = await this.checkQuestionsForBot(bot, AbortSignal.timeout(1e4));
+        if (waiting.has(rec.sessionKey) || this.sessions.get(bot.id, rec.sessionKey) !== rec || this.botStore.getConfig(bot.id) !== bot || this.isChatBusy(bot.id, rec.sessionKey)) continue;
+      }
       const client = this.botManager?.getClient(bot.id);
       if (!client) continue;
       try {
@@ -140557,7 +140693,7 @@ ${enriched.warnings.join("\n")}` : "";
         const summary = state === "done" ? `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002` : `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5F53\u524D\u5904\u4E8E **${state}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`;
         await sendCardReply(client, {
           chatId: rec.chatId,
-          ...rec.chatType !== "p2p" && rec.threadId?.startsWith("om_") ? { replyToMessageId: rec.threadId, replyInThread: true } : {},
+          ...rec.chatType !== "p2p" && anchor ? { replyToMessageId: anchor, replyInThread: true } : {},
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,
@@ -143131,6 +143267,7 @@ var trustedSourceNotificationPlugin = {
 // src/worker/plugins/index.ts
 function createPluginManager(logs) {
   const manager = new PluginManager(logs);
+  manager.register(orcaQuestions);
   manager.register(slashCustomPlugin);
   manager.register(approvalCardPrivacyPlugin);
   manager.register(groupReplyPositionPlugin);
@@ -144260,7 +144397,13 @@ async function activate(orca) {
   void pipeline2.resumeOpenRuns().catch((err) => {
     logs.warn("pipeline", `Failed to resume open runs: ${String(err)}`);
   });
+  const questions = new AbortController();
+  const timer = setInterval(() => {
+    void pipeline2.checkTopicQuestions(questions.signal);
+  }, 15e3);
   activeTeardown = /* @__PURE__ */ __name(async () => {
+    clearInterval(timer);
+    questions.abort();
     logs.info("worker", "Worker shutting down, closing Feishu sockets...");
     try {
       agentStatusSub?.dispose();

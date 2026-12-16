@@ -603,7 +603,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     logs.warn('pipeline', `Failed to resume open runs: ${String(err)}`)
   })
 
+  const questions = new AbortController()
+  const timer = setInterval(() => {
+    void pipeline.checkTopicQuestions(questions.signal)
+  }, 15_000)
   activeTeardown = async () => {
+    clearInterval(timer)
+    questions.abort()
     logs.info('worker', 'Worker shutting down, closing Feishu sockets...')
     try {
       agentStatusSub?.dispose()
