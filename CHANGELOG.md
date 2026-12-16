@@ -2,6 +2,12 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.1] - 2026-12-16
+
+### Fixed
+- Use only the public Orca CLI and Plugin Host API for Orca integration (#21).
+- Feishu cancellation stops the bridge task and directs users to Orca to stop a running Chat turn. Follow-ups to a closed Chat tab preserve the binding and ask users to reopen the tab before retrying.
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

@@ -3,9 +3,7 @@ import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { deliverChatMail } from './orcaChatRelay'
-import { reopenMissingChatTab } from './orcaChatTab'
 import { FeishuTurnStop, feishuRunHeader, ownsFeishuPrompt } from './feishuTurn'
-import { stopLocalChatTurn } from './orcaChatStop'
 import type { OrcaEnvironmentOption, SafetyMode, WorkspaceOption } from '../../shared/types'
 import { findBinary, spawnCli } from './cliRunner'
 import type { AgentProcessStep, AgentRunResult, AgentStreamUpdate } from './types'
@@ -1042,8 +1040,7 @@ export async function interruptFeishuTurn(
   taskId: string
 ): Promise<string> {
   if (binding.orcaSurface === 'chat') {
-    if (env !== 'local') return '未向远程 Orca Chat 发送停止请求，请在对应 Orca 中停止本轮。'
-    return stopLocalChatTurn(normalizeUuid(binding.orcaSessionId), taskId)
+    return '飞书任务已取消。如本轮仍在运行，请在对应的 Orca Chat 中手动停止。'
   }
   if (binding.orcaSessionId && binding.orcaHandle.startsWith('term_')) {
     const signal = AbortSignal.timeout(5_000)
@@ -1143,7 +1140,6 @@ export async function runViaOrcaWorkspaceSession(params: {
       }
     : undefined
   let resolvedAgentForPoll = effectiveAgentId
-  let chatWithoutPlace = false
   let sendRequestId: string | undefined
   let waitOutcome: OrcaWaitResult | undefined
   let terminalBaseline: OrcaReadEntry[] = []
@@ -1175,8 +1171,8 @@ export async function runViaOrcaWorkspaceSession(params: {
           (!params.agentId.trim() || p.agent === params.agentId.trim()) &&
           (!p.worktreeId || !wt.id || p.worktreeId === wt.id)
       )
-    // A chat without a reported place is reachable only after both lookups agree.
-    chatWithoutPlace =
+    // Both lookups must identify the bound chat before prompting the user to reopen it.
+    const chatWithoutPlace =
       activeBinding.orcaSurface === 'chat' &&
       check.show?.kind === 'chat' &&
       check.show.places?.length === 0 &&
@@ -1184,10 +1180,13 @@ export async function runViaOrcaWorkspaceSession(params: {
       normalizeUuid(check.show.orcaSessionId ?? '') === activeBinding.orcaSessionId &&
       normalizeUuid(check.read.orcaSessionId ?? '') === activeBinding.orcaSessionId &&
       (!params.agentId || params.agentId === check.read.agent)
-    if ((!place && !chatWithoutPlace) || (!check.read && place?.kind !== 'terminal')) {
+    if (chatWithoutPlace) {
+      return failedTurn('原 Orca Chat 标签页已关闭。请在对应的 Orca 中打开原会话，再重新发送消息。')
+    }
+    if (!place || (!check.read && place.kind !== 'terminal')) {
       return failedTurn('Bound Orca session unavailable in this workspace. Select another session or send /new.')
     }
-    if ((place ? place.state : check.read?.state) !== 'done' || check.read?.state === 'working') {
+    if (place.state !== 'done' || check.read?.state === 'working') {
       return failedTurn('Orca session is busy or waiting for input.')
     }
     resolvedAgentForPoll = place?.agent || check.read?.agent || effectiveAgentId
@@ -1295,22 +1294,6 @@ export async function runViaOrcaWorkspaceSession(params: {
         : `orca_session_id:${activeBinding.orcaSessionId}`
     try {
       if (activeBinding.orcaSurface === 'chat') {
-        // Only touch the runtime tab APIs when the transcript shows a chat that
-        // still exists but has no visible place/tab.
-        if (chatWithoutPlace) {
-          const tab = await reopenMissingChatTab(
-            orcaBin,
-            envName,
-            targetAddress,
-            wt.id,
-            params.signal
-          )
-          if (tab === 'unsupported') {
-            return failedTurn(
-              'This Orca installation cannot reopen chat tabs. Open the original chat and retry.'
-            )
-          }
-        }
         const sent = await sendOrcaChatMessage(
           orcaBin,
           activeBinding.orcaSessionId,

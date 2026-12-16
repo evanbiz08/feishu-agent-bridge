@@ -24407,7 +24407,7 @@ var require_websocket = __commonJS({
     var net = __require("net");
     var querystring = __require("querystring");
     var tls = __require("tls");
-    var { randomBytes, createHash: createHash5 } = __require("crypto");
+    var { randomBytes, createHash: createHash4 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate = require_permessage_deflate();
@@ -25107,7 +25107,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash5("sha1").update(key + GUID).digest("base64");
+        const digest = createHash4("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -25518,7 +25518,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = __require("events");
     var http = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash5 } = __require("crypto");
+    var { createHash: createHash4 } = __require("crypto");
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
@@ -25831,7 +25831,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash5("sha1").update(key + GUID).digest("base64");
+        const digest = createHash4("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -124934,13 +124934,13 @@ var require_lib2 = __commonJS({
           this.fireSoon(wait);
         }
       }
-      fireSoon(delay3) {
+      fireSoon(delay2) {
         if (this.timer)
           clearTimeout(this.timer);
         this.timer = setTimeout(() => {
           this.timer = void 0;
           void this.doFire();
-        }, delay3);
+        }, delay2);
       }
       /**
        * Force-flush everything accumulated so far, including any content that
@@ -125988,8 +125988,8 @@ ${block}
             if (attempt >= max || !isRetryable(err)) {
               throw err;
             }
-            const delay3 = base * Math.pow(3, attempt - 1);
-            yield sleep4(delay3);
+            const delay2 = base * Math.pow(3, attempt - 1);
+            yield sleep4(delay2);
           }
         }
         throw lastErr;
@@ -126438,11 +126438,11 @@ ${block}
           return;
         }
         this.clearTimer();
-        const delay3 = this.bufferChars >= this.config.longThresholdChars ? this.config.longDelayMs : this.config.delayMs;
+        const delay2 = this.bufferChars >= this.config.longThresholdChars ? this.config.longDelayMs : this.config.delayMs;
         this.timer = setTimeout(() => {
           this.timer = void 0;
           this.enqueueFlush();
-        }, delay3);
+        }, delay2);
       }
       run(task) {
         if (this.buffer.length > 0) {
@@ -128443,7 +128443,7 @@ var require_index_min = __commonJS({
 var require_lib3 = __commonJS({
   "node_modules/which/lib/index.js"(exports, module) {
     var { isexe, sync: isexeSync } = require_index_min();
-    var { join: join3, delimiter, sep, posix } = __require("path");
+    var { join: join2, delimiter, sep, posix } = __require("path");
     var isWindows = process.platform === "win32";
     var rSlash = new RegExp(`[${posix.sep}${sep === posix.sep ? "" : sep}]`.replace(/(\\)/g, "\\$1"));
     var rRel = new RegExp(`^\\.${rSlash.source}`);
@@ -128472,7 +128472,7 @@ var require_lib3 = __commonJS({
     var getPathPart = /* @__PURE__ */ __name((raw, cmd) => {
       const pathPart = /^".*"$/.test(raw) ? raw.slice(1, -1) : raw;
       const prefix = !pathPart && rRel.test(cmd) ? cmd.slice(0, 2) : "";
-      return prefix + join3(pathPart, cmd);
+      return prefix + join2(pathPart, cmd);
     }, "getPathPart");
     var which2 = /* @__PURE__ */ __name(async (cmd, opt = {}) => {
       const { pathEnv, pathExt, pathExtExe } = getPathInfo(cmd, opt);
@@ -134037,10 +134037,10 @@ async function probeVersion(binaryPath) {
 __name(probeVersion, "probeVersion");
 
 // src/worker/agents/orcaSessionRunner.ts
-import { randomUUID as randomUUID2 } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
-import { homedir as homedir2 } from "node:os";
-import { dirname as dirname2, isAbsolute as isAbsolute2, join as join2 } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 
 // src/worker/agents/orcaChatRelay.ts
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -134154,77 +134154,6 @@ mv ${quote(file("pending"))} ${quote(file("receipt"))}
 }
 __name(deliverChatMail, "deliverChatMail");
 
-// src/worker/agents/orcaChatTab.ts
-import fsPromises from "node:fs/promises";
-import { createRequire } from "node:module";
-import nodePath from "node:path";
-var TIMEOUT_MS = 5e3;
-async function tabRequests(binary, environment, signal) {
-  const resources = nodePath.resolve(await fsPromises.realpath(binary), "..", "..");
-  const load = createRequire(nodePath.join(resources, "app.asar.unpacked", "out", "cli", "runtime", "client.js"));
-  if (environment === "local") {
-    const { RuntimeClient } = load("./client.js");
-    const client = new RuntimeClient(void 0, TIMEOUT_MS, null, null);
-    return async (method, params) => (await client.call(method, params, { signal })).result;
-  }
-  const { getDefaultUserDataPath } = load("./profile/metadata.js");
-  const { resolveRemoteConnection } = load("./pairing/runtime-remote-pairing.js");
-  const { sendRemoteRuntimeRequestOnSocket } = load("../../shared/remote-runtime/requests/remote-runtime-request-socket.js");
-  const { CLI_CLIENT_CAPABILITIES } = load("./connection/websocket-transport.js");
-  const connection = await resolveRemoteConnection(getDefaultUserDataPath(), null, environment);
-  if (!connection) throw new Error("Orca environment unavailable.");
-  const capabilities = [
-    ...CLI_CLIENT_CAPABILITIES,
-    "agent-session.structured.v1",
-    "agent-session.structured.claude.v1",
-    "agent-session.structured.registered-agents.v1",
-    "agent-session.structured.pi-dialogs.v1"
-  ];
-  return async (method, params) => {
-    const response = await sendRemoteRuntimeRequestOnSocket(
-      connection,
-      method,
-      params,
-      TIMEOUT_MS,
-      void 0,
-      void 0,
-      signal,
-      capabilities
-    );
-    if (!response.ok) throw new Error(response.error?.message || "Orca tab request failed.");
-    return response.result;
-  };
-}
-__name(tabRequests, "tabRequests");
-async function reopenMissingChatTab(binary, environment, address, workspaceId, signal) {
-  signal.throwIfAborted();
-  const request = await tabRequests(binary, environment, signal).catch((error) => {
-    if (error.code === "MODULE_NOT_FOUND") return null;
-    throw error;
-  });
-  if (!request) return "unsupported";
-  const { location } = await request("orchestration.partyLocation", { address });
-  if (location?.kind !== "chat" || !location.sessionId || !location.worktreeId || workspaceId && location.worktreeId !== workspaceId.replace(/^id:/, "")) {
-    throw new Error("Could not locate the bound Orca chat in this workspace.");
-  }
-  const { sessionId, worktreeId } = location;
-  const { tabs } = await request(
-    "session.tabs.list",
-    { worktree: `id:${worktreeId}` }
-  );
-  if (tabs.some((tab) => tab.type === "agent-session" && tab.sessionId === sessionId)) return "already-open";
-  signal.throwIfAborted();
-  const opened = await request(
-    "agentSession.reveal",
-    environment === "local" ? { sessionId } : { sessionId, navigation: "caller" }
-  );
-  if (!opened.ok || opened.sessionId !== sessionId || opened.workspaceId !== worktreeId || !opened.readable) {
-    throw new Error("Orca could not reopen the bound chat. Open it manually and retry.");
-  }
-  return "reopened";
-}
-__name(reopenMissingChatTab, "reopenMissingChatTab");
-
 // src/worker/agents/feishuTurn.ts
 var FeishuTurnStop = class extends Error {
   constructor(recalled) {
@@ -134252,110 +134181,6 @@ function ownsFeishuPrompt(raw, taskId) {
 }
 __name(ownsFeishuPrompt, "ownsFeishuPrompt");
 
-// src/worker/agents/orcaChatStop.ts
-import { createHash, randomUUID } from "node:crypto";
-import { lstat, readFile as readFile2 } from "node:fs/promises";
-import { createConnection } from "node:net";
-import { homedir } from "node:os";
-import { dirname, isAbsolute, join } from "node:path";
-import { setTimeout as delay2 } from "node:timers/promises";
-async function localRuntime() {
-  const profile = process.env.ORCA_USER_DATA_PATH || (process.platform === "darwin" ? join(homedir(), "Library/Application Support/orca") : join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "orca"));
-  const metadata = join(profile, "orca-runtime.json");
-  const uid = process.getuid?.();
-  const trustedDir = /* @__PURE__ */ __name(async (path15) => {
-    const st = await lstat(path15);
-    return st.isDirectory() && st.uid === uid && !(st.mode & 18);
-  }, "trustedDir");
-  const file = await lstat(metadata);
-  if (uid === void 0 || !await trustedDir(profile) || !file.isFile() || file.uid !== uid || file.mode & 18) throw Error("runtime unavailable");
-  const meta = JSON.parse(await readFile2(metadata, "utf8"));
-  const endpoint2 = (meta.transports ?? [meta.transport]).find((t) => t?.kind === "unix")?.endpoint;
-  if (typeof endpoint2 !== "string" || !isAbsolute(endpoint2) || !await trustedDir(dirname(endpoint2)) || !meta.authToken) throw Error("runtime unavailable");
-  const socketFile = await lstat(endpoint2);
-  if (!socketFile.isSocket() || socketFile.uid !== uid) throw Error("runtime unavailable");
-  return /* @__PURE__ */ __name(async function rpc(method, params) {
-    return new Promise((resolve, reject) => {
-      const id = randomUUID();
-      const socket = createConnection(endpoint2);
-      const fail = /* @__PURE__ */ __name(() => {
-        socket.destroy();
-        reject(Error("Orca runtime request failed"));
-      }, "fail");
-      const timer = setTimeout(fail, 3e3);
-      socket.once("connect", () => socket.write(JSON.stringify({ id, method, params, authToken: meta.authToken }) + "\n"));
-      socket.once("error", fail).once("close", () => {
-        clearTimeout(timer);
-        reject(Error("Orca runtime closed"));
-      });
-      socket.setEncoding("utf8");
-      let pending = "";
-      socket.on("data", (data) => {
-        pending += data;
-        if (pending.length > 8 * 1024 * 1024) return fail();
-        let end;
-        while ((end = pending.indexOf("\n")) >= 0) {
-          try {
-            const frame = JSON.parse(pending.slice(0, end));
-            pending = pending.slice(end + 1);
-            if ("_keepalive" in frame) continue;
-            if (frame.id !== id || frame.ok !== true) return fail();
-            resolve(frame.result);
-            socket.destroy();
-            return;
-          } catch {
-            return fail();
-          }
-        }
-      });
-    });
-  }, "rpc");
-}
-__name(localRuntime, "localRuntime");
-async function stopLocalChatTurn(sessionId, taskId) {
-  let submitted = false;
-  try {
-    const rpc = await localRuntime();
-    const history = /* @__PURE__ */ __name(async (limit) => {
-      const result = await rpc("agentSession.history", { sessionId, direction: "tail", limit });
-      if (!result.ok || result.page.sessionId !== sessionId) throw Error("no matching session");
-      return result.page;
-    }, "history");
-    for (let attempt = 0; attempt < 5; attempt++) {
-      if (attempt) await delay2(300);
-      const page = await history(20);
-      const turn = page.latestTurn?.turn;
-      if (!turn?.turnId || !turn.userItemId) continue;
-      const opener = page.items.find((i) => i.itemId === turn.userItemId) ?? (await rpc("agentSession.item", { sessionId, itemId: turn.userItemId })).item;
-      const text = opener?.body.blocks?.find((b) => b.type === "text")?.text;
-      if (!opener || opener.agentId || opener.body.kind !== "message" || opener.body.role !== "user" || !text || !ownsFeishuPrompt(text, taskId)) continue;
-      if (turn.state === "interrupted" || turn.state === "completed") return "\u5BF9\u5E94 Orca \u8F6E\u6B21\u5DF2\u7ED3\u675F\u3002";
-      if (turn.state !== "running" || !Number.isSafeInteger(page.fence)) break;
-      const fields = { turnId: turn.turnId };
-      const method = "agentSession.cancel";
-      const payloadFingerprint = createHash("sha256").update(JSON.stringify({ fields, method, sessionId })).digest("hex");
-      submitted = true;
-      const receipt = await rpc(method, {
-        envelope: { sessionId, expectedRuntimeFence: page.fence, clientOperationId: `${Date.now()}-${randomUUID().replaceAll("-", "")}`, payloadFingerprint },
-        ...fields
-      });
-      if (!receipt.ok) return "Orca \u672A\u63A5\u53D7\u672C\u8F6E\u505C\u6B62\u8BF7\u6C42\uFF0C\u8BF7\u5728 Orca \u4E2D\u68C0\u67E5\u3002";
-      if (receipt.value?.turnId !== turn.turnId) break;
-      for (let poll = 0; poll < 6; poll++) {
-        if (poll) await delay2(350);
-        const latest = (await history(1)).latestTurn?.turn;
-        if (latest?.turnId !== turn.turnId) break;
-        if (latest.state === "interrupted") return "Orca \u5DF2\u786E\u8BA4\u672C\u8F6E\u5DF2\u505C\u6B62\u3002";
-        if (latest.state === "completed") return "\u5BF9\u5E94 Orca \u8F6E\u6B21\u5DF2\u7ED3\u675F\u3002";
-      }
-      break;
-    }
-  } catch {
-  }
-  return submitted ? "\u5DF2\u8BF7\u6C42\u505C\u6B62\uFF0C\u672A\u786E\u8BA4 Orca \u672C\u8F6E\u5DF2\u7ED3\u675F\uFF0C\u8BF7\u5728 Orca \u4E2D\u68C0\u67E5\u3002" : "\u672A\u80FD\u6838\u5B9E\u5BF9\u5E94 Orca \u8F6E\u6B21\uFF0C\u672A\u53D1\u9001\u505C\u6B62\u8BF7\u6C42\uFF0C\u8BF7\u5728 Orca \u4E2D\u68C0\u67E5\u3002";
-}
-__name(stopLocalChatTurn, "stopLocalChatTurn");
-
 // src/worker/agents/orcaSessionRunner.ts
 function sleep(ms, signal) {
   return new Promise((resolve) => {
@@ -134382,7 +134207,7 @@ function normalizeWorkspacePath(raw) {
 __name(normalizeWorkspacePath, "normalizeWorkspacePath");
 async function findSiblingLinuxOrcaCli(binaryPath) {
   const resolved = await realpath(binaryPath).catch(() => binaryPath);
-  const siblingCli = join2(dirname2(resolved), "resources", "bin", "orca-ide");
+  const siblingCli = join(dirname(resolved), "resources", "bin", "orca-ide");
   return findBinary(siblingCli);
 }
 __name(findSiblingLinuxOrcaCli, "findSiblingLinuxOrcaCli");
@@ -134391,13 +134216,13 @@ async function resolveLinuxOrcaCliPath(binaryPath) {
 }
 __name(resolveLinuxOrcaCliPath, "resolveLinuxOrcaCliPath");
 async function findSiblingWindowsOrcaCli(binaryPath) {
-  let dir = dirname2(await realpath(binaryPath).catch(() => binaryPath));
+  let dir = dirname(await realpath(binaryPath).catch(() => binaryPath));
   for (let depth = 0; depth < 5; depth += 1) {
     for (const name of ["orca.exe", "orca.cmd", "orca"]) {
-      const found = await findBinary(join2(dir, "resources", "bin", name));
+      const found = await findBinary(join(dir, "resources", "bin", name));
       if (found) return found;
     }
-    const parent = dirname2(dir);
+    const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
@@ -134424,10 +134249,10 @@ async function resolveOrcaBinary() {
     const candidates = [
       process.execPath,
       ...localAppData ? [
-        join2(localAppData, "Programs", "orca", "Orca.exe"),
-        join2(localAppData, "Programs", "orca", "Orca Agents.exe")
+        join(localAppData, "Programs", "orca", "Orca.exe"),
+        join(localAppData, "Programs", "orca", "Orca Agents.exe")
       ] : [],
-      ...programFiles ? [join2(programFiles, "Orca", "Orca.exe")] : []
+      ...programFiles ? [join(programFiles, "Orca", "Orca.exe")] : []
     ];
     for (const candidate of candidates) {
       const sibling = await findSiblingWindowsOrcaCli(candidate);
@@ -134438,8 +134263,8 @@ async function resolveOrcaBinary() {
   }
   if (process.platform === "linux") {
     const configHome = process.env.XDG_CONFIG_HOME;
-    const configDir = configHome && isAbsolute2(configHome) ? configHome : join2(homedir2(), ".config");
-    const found = await findBinary("orca-ide") ?? await findBinary("/opt/stably-orca/resources/bin/orca-ide") ?? await findBinary(join2(configDir, "orca", "linux-orca-cli-shim", "orca")) ?? await findSiblingLinuxOrcaCli(process.execPath);
+    const configDir = configHome && isAbsolute(configHome) ? configHome : join(homedir(), ".config");
+    const found = await findBinary("orca-ide") ?? await findBinary("/opt/stably-orca/resources/bin/orca-ide") ?? await findBinary(join(configDir, "orca", "linux-orca-cli-shim", "orca")) ?? await findSiblingLinuxOrcaCli(process.execPath);
     return found ? resolveLinuxOrcaCliPath(found) : null;
   }
   return findBinary("orca");
@@ -135051,8 +134876,7 @@ async function resumeOrcaTurn(params) {
 __name(resumeOrcaTurn, "resumeOrcaTurn");
 async function interruptFeishuTurn(bin, env, binding, taskId) {
   if (binding.orcaSurface === "chat") {
-    if (env !== "local") return "\u672A\u5411\u8FDC\u7A0B Orca Chat \u53D1\u9001\u505C\u6B62\u8BF7\u6C42\uFF0C\u8BF7\u5728\u5BF9\u5E94 Orca \u4E2D\u505C\u6B62\u672C\u8F6E\u3002";
-    return stopLocalChatTurn(normalizeUuid(binding.orcaSessionId), taskId);
+    return "\u98DE\u4E66\u4EFB\u52A1\u5DF2\u53D6\u6D88\u3002\u5982\u672C\u8F6E\u4ECD\u5728\u8FD0\u884C\uFF0C\u8BF7\u5728\u5BF9\u5E94\u7684 Orca Chat \u4E2D\u624B\u52A8\u505C\u6B62\u3002";
   }
   if (binding.orcaSessionId && binding.orcaHandle.startsWith("term_")) {
     const signal = AbortSignal.timeout(5e3);
@@ -135127,7 +134951,6 @@ async function runViaOrcaWorkspaceSession(params) {
       orcaSessionId: normalizeUuid(params.existingBinding.orcaSessionId)
     } : void 0;
     let resolvedAgentForPoll = effectiveAgentId;
-    let chatWithoutPlace = false;
     let sendRequestId;
     let waitOutcome;
     let terminalBaseline = [];
@@ -135149,11 +134972,14 @@ async function runViaOrcaWorkspaceSession(params) {
       ) ?? places.find(
         (p) => p.kind === activeBinding.orcaSurface && (!params.agentId.trim() || p.agent === params.agentId.trim()) && (!p.worktreeId || !wt.id || p.worktreeId === wt.id)
       );
-      chatWithoutPlace = activeBinding.orcaSurface === "chat" && check.show?.kind === "chat" && check.show.places?.length === 0 && check.read?.kind === "chat" && normalizeUuid(check.show.orcaSessionId ?? "") === activeBinding.orcaSessionId && normalizeUuid(check.read.orcaSessionId ?? "") === activeBinding.orcaSessionId && (!params.agentId || params.agentId === check.read.agent);
-      if (!place && !chatWithoutPlace || !check.read && place?.kind !== "terminal") {
+      const chatWithoutPlace = activeBinding.orcaSurface === "chat" && check.show?.kind === "chat" && check.show.places?.length === 0 && check.read?.kind === "chat" && normalizeUuid(check.show.orcaSessionId ?? "") === activeBinding.orcaSessionId && normalizeUuid(check.read.orcaSessionId ?? "") === activeBinding.orcaSessionId && (!params.agentId || params.agentId === check.read.agent);
+      if (chatWithoutPlace) {
+        return failedTurn("\u539F Orca Chat \u6807\u7B7E\u9875\u5DF2\u5173\u95ED\u3002\u8BF7\u5728\u5BF9\u5E94\u7684 Orca \u4E2D\u6253\u5F00\u539F\u4F1A\u8BDD\uFF0C\u518D\u91CD\u65B0\u53D1\u9001\u6D88\u606F\u3002");
+      }
+      if (!place || !check.read && place.kind !== "terminal") {
         return failedTurn("Bound Orca session unavailable in this workspace. Select another session or send /new.");
       }
-      if ((place ? place.state : check.read?.state) !== "done" || check.read?.state === "working") {
+      if (place.state !== "done" || check.read?.state === "working") {
         return failedTurn("Orca session is busy or waiting for input.");
       }
       resolvedAgentForPoll = place?.agent || check.read?.agent || effectiveAgentId;
@@ -135241,20 +135067,6 @@ async function runViaOrcaWorkspaceSession(params) {
       const targetAddress = activeBinding.orcaSurface === "terminal" && activeBinding.orcaHandle?.startsWith("term_") ? activeBinding.orcaHandle : `orca_session_id:${activeBinding.orcaSessionId}`;
       try {
         if (activeBinding.orcaSurface === "chat") {
-          if (chatWithoutPlace) {
-            const tab = await reopenMissingChatTab(
-              orcaBin,
-              envName,
-              targetAddress,
-              wt.id,
-              params.signal
-            );
-            if (tab === "unsupported") {
-              return failedTurn(
-                "This Orca installation cannot reopen chat tabs. Open the original chat and retry."
-              );
-            }
-          }
           const sent = await sendOrcaChatMessage(
             orcaBin,
             activeBinding.orcaSessionId,
@@ -135277,7 +135089,7 @@ async function runViaOrcaWorkspaceSession(params) {
             waitOutcome = { ok: false, error: String(err) };
           });
         } else {
-          const subject = `Feishu ${params.feishuTaskId ?? randomUUID2()}`;
+          const subject = `Feishu ${params.feishuTaskId ?? randomUUID()}`;
           await deliverChatMail(
             orcaBin,
             wt.selector,
@@ -135632,8 +135444,8 @@ async function callHostWithRetry(fn, maxAttempts = 4) {
       attempt += 1;
       const e = err;
       if (e?.code === "rate_limited" && attempt < maxAttempts) {
-        const delay3 = typeof e.retryAfterMs === "number" && e.retryAfterMs > 0 ? Math.min(e.retryAfterMs, 15e3) : 500 * attempt;
-        await sleep2(delay3);
+        const delay2 = typeof e.retryAfterMs === "number" && e.retryAfterMs > 0 ? Math.min(e.retryAfterMs, 15e3) : 500 * attempt;
+        await sleep2(delay2);
         continue;
       }
       throw err;
@@ -136450,7 +136262,7 @@ function escapeHostTags(text) {
 __name(escapeHostTags, "escapeHostTags");
 
 // src/worker/feishu/docReader.ts
-import { createHash as createHash2 } from "node:crypto";
+import { createHash } from "node:crypto";
 import { writeFile as writeFile2 } from "node:fs/promises";
 import path5 from "node:path";
 var FEISHU_DOC_LIMITS = {
@@ -136602,7 +136414,7 @@ async function readFeishuDocs(params) {
       title ||= text.split("\n").find((l) => l.trim())?.trim().slice(0, 60) || link.token;
       const doc = { title, url: link.url, text, truncated: false };
       if (text.length > limits.maxInlineChars) {
-        const hash = createHash2("sha1").update(link.token).digest("hex").slice(0, 8);
+        const hash = createHash("sha1").update(link.token).digest("hex").slice(0, 8);
         const file = path5.join(params.dir, `feishu_doc_${safeName(title)}_${hash}.txt`);
         await writeFile2(file, text, { encoding: "utf8", mode: 384 });
         doc.text = text.slice(0, limits.maxInlineChars);
@@ -136771,11 +136583,11 @@ function belongsToTopic(scope, item) {
   );
 }
 __name(belongsToTopic, "belongsToTopic");
-async function formatContextFiles(readFile6, messageId, files) {
+async function formatContextFiles(readFile5, messageId, files) {
   const lines = [];
   for (const file of files) {
     const label = file.kind === "audio" ? "\u8BED\u97F3" : "\u9644\u4EF6";
-    const result = await readFile6(messageId, file);
+    const result = await readFile5(messageId, file);
     lines.push(`  ${label}\uFF1A${result}`);
   }
   return lines;
@@ -137194,11 +137006,11 @@ async function fetchQuotedMessageContext(params) {
     }
     if (isContextType(item.msg_type)) {
       const fileOnly = item.msg_type === "file" || item.msg_type === "media" || item.msg_type === "audio";
-      const readFile6 = belongsToTopic(params, item) ? params.readFile : void 0;
-      if (fileOnly && !readFile6) return "";
+      const readFile5 = belongsToTopic(params, item) ? params.readFile : void 0;
+      if (fileOnly && !readFile5) return "";
       const parsed = JSON.parse(item.body?.content ?? "");
       const { text, imageKeys, files } = readContextBody(item.msg_type, parsed, item.mentions);
-      const fileLines = readFile6 ? await formatContextFiles(readFile6, parentId, files) : [];
+      const fileLines = readFile5 ? await formatContextFiles(readFile5, parentId, files) : [];
       if (!text.trim() && !imageKeys.length && !fileLines.length) return QUOTE_UNAVAILABLE;
       const images = await formatContextImages(params.readImage, parentId, imageKeys, 1);
       return [
@@ -137725,7 +137537,7 @@ __name(newSessionTitle, "newSessionTitle");
 // src/worker/feishu/qrOnboarding.ts
 var Lark3 = __toESM(require_lib2(), 1);
 var import_qrcode = __toESM(require_lib4(), 1);
-import { randomUUID as randomUUID3 } from "node:crypto";
+import { randomUUID as randomUUID2 } from "node:crypto";
 var QrOnboardingManager = class {
   static {
     __name(this, "QrOnboardingManager");
@@ -137738,7 +137550,7 @@ var QrOnboardingManager = class {
     this.emitUpdate = emitUpdate;
   }
   async start(input) {
-    const sessionId = randomUUID3();
+    const sessionId = randomUUID2();
     const controller = new AbortController();
     this.sessions.set(sessionId, controller);
     const accountDomain = input.domain === "lark" ? "accounts.larksuite.com" : "accounts.feishu.cn";
@@ -137860,13 +137672,13 @@ var QrOnboardingManager = class {
 };
 
 // src/worker/pipeline.ts
-import { createHash as createHash4, randomUUID as randomUUID8 } from "node:crypto";
+import { createHash as createHash3, randomUUID as randomUUID7 } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import os6 from "node:os";
 import path11 from "node:path";
 
 // src/worker/agents/orcaArtifacts.ts
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { unlink, writeFile as writeFile3 } from "node:fs/promises";
 import os3 from "node:os";
 import path6 from "node:path";
@@ -137908,7 +137720,7 @@ ${body}
 `;
   const tmpFile = path6.join(
     os3.tmpdir(),
-    `fab-artifact-${sanitizeFilename(title)}-${randomUUID4().slice(0, 8)}.md`
+    `fab-artifact-${sanitizeFilename(title)}-${randomUUID3().slice(0, 8)}.md`
   );
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), DEFAULT_SHARE_TIMEOUT_MS);
@@ -138619,7 +138431,7 @@ var StreamingCardSession = class _StreamingCardSession {
 };
 
 // src/worker/feishu/cotProgress.ts
-import { randomUUID as randomUUID5 } from "node:crypto";
+import { randomUUID as randomUUID4 } from "node:crypto";
 var endpoint = "/open-apis/im/v1/message_cot";
 function event(event_type, content) {
   return { event_type, content: JSON.stringify(content), timestamp: Date.now() };
@@ -138669,7 +138481,7 @@ var FeishuCotProgress = class {
       if (!data?.cot_id || !data.message_id) throw new Error("\u54CD\u5E94\u7F3A\u5C11\u8FDB\u5EA6\u6D88\u606F ID");
       this.ref = { cot_id: data.cot_id, message_id: data.message_id };
       this.save(this.ref);
-      const step = { stepId: randomUUID5(), stepName: "\u5F00\u59CB\u5904\u7406" };
+      const step = { stepId: randomUUID4(), stepName: "\u5F00\u59CB\u5904\u7406" };
       await this.sendEvents([event("RUN_STARTED", this.run), event("STEP_STARTED", step)]);
       this.ref = { ...this.ref, step };
       this.save(this.ref);
@@ -138685,7 +138497,7 @@ var FeishuCotProgress = class {
     this.pending = this.pending.then(async () => {
       if (!this.ref) return;
       const previous = this.ref.step;
-      const next = { stepId: randomUUID5(), stepName: label };
+      const next = { stepId: randomUUID4(), stepName: label };
       const events = previous ? [event("STEP_FINISHED", previous)] : [];
       events.push(event("STEP_STARTED", next));
       await this.sendEvents(events);
@@ -138699,7 +138511,7 @@ var FeishuCotProgress = class {
     const { step, cot_id, message_id } = this.ref;
     const events = step ? [event("STEP_FINISHED", step)] : [];
     if (status === "done") {
-      const completed = { stepId: randomUUID5(), stepName: "\u5B8C\u6210\u5904\u7406" };
+      const completed = { stepId: randomUUID4(), stepName: "\u5B8C\u6210\u5904\u7406" };
       events.push(event("STEP_STARTED", completed), event("STEP_FINISHED", completed));
     }
     events.push(event("RUN_FINISHED", { ...this.run, status }));
@@ -138713,15 +138525,15 @@ var FeishuCotProgress = class {
 };
 
 // src/worker/feishu/multimodal.ts
-import { createHash as createHash3, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash2, randomUUID as randomUUID6 } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, readdir as readdir2, readFile as readFile3, rename, rm as rm2, stat as stat2 } from "node:fs/promises";
+import { mkdir, open, readdir as readdir2, readFile as readFile2, rename, rm as rm2, stat as stat2 } from "node:fs/promises";
 import os4 from "node:os";
 import path8 from "node:path";
 import { pipeline as streamToFile } from "node:stream/promises";
 
 // src/worker/feishu/remoteImage.ts
-import { randomUUID as randomUUID6 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 import path7 from "node:path";
 async function sendImageToSshHost(host, localPath) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(host)) throw new Error("Invalid SSH host alias");
@@ -138729,7 +138541,7 @@ async function sendImageToSshHost(host, localPath) {
   if (!/^\.(png|jpg|webp|gif|bmp)$/.test(ext)) throw new Error("Invalid image extension");
   const ssh = await findBinary("ssh");
   if (!ssh) throw new Error("OpenSSH client unavailable");
-  const name = `screenshot_${randomUUID6()}${ext}`;
+  const name = `screenshot_${randomUUID5()}${ext}`;
   const script = [
     "set -eu",
     "umask 077",
@@ -138808,13 +138620,13 @@ async function pruneOldMedia(dir, now) {
 __name(pruneOldMedia, "pruneOldMedia");
 async function downloadMessageImage(client, dir, messageId, fileKey, identity) {
   if (!fileKey) throw new Error("Missing image key");
-  const id = createHash3("sha256").update(JSON.stringify([identity, messageId, fileKey])).digest("hex");
+  const id = createHash2("sha256").update(JSON.stringify([identity, messageId, fileKey])).digest("hex");
   const base = path8.join(dir, `screenshot_${id}`);
   for (const ext of [".png", ".jpg", ".webp", ".gif", ".bmp"]) {
     const cached = await stat2(base + ext).catch(() => void 0);
     if (cached?.isFile() && cached.size && Date.now() - cached.mtimeMs < MEDIA_TTL_MS) return base + ext;
   }
-  const tmpPath = path8.join(dir, `img_${randomUUID7()}.tmp`);
+  const tmpPath = path8.join(dir, `img_${randomUUID6()}.tmp`);
   try {
     const resource = await client.im.v1.messageResource.get({
       path: { message_id: messageId, file_key: fileKey },
@@ -138887,7 +138699,7 @@ function createContextFileReader(client, botId, logs, target = {}) {
   let timeout;
   async function download(messageId, file, key) {
     const dir = await ensureMediaDir(botId);
-    const id = createHash3("sha256").update(key).digest("hex").slice(0, 24);
+    const id = createHash2("sha256").update(key).digest("hex").slice(0, 24);
     const name = sanitizeFileName(file.fileName || (file.kind === "audio" ? "voice.opus" : "attachment.bin"));
     const finalPath = path8.join(dir, `file_${id}_${name}`);
     const cached = await stat2(finalPath).catch(() => void 0);
@@ -138895,7 +138707,7 @@ function createContextFileReader(client, botId, logs, target = {}) {
     if (remaining <= 0) return FILE_BUDGET_EXCEEDED;
     timeout ??= AbortSignal.timeout(6e4);
     if (timeout.aborted) return "\u672C\u8F6E\u9644\u4EF6\u4E0B\u8F7D\u8D85\u65F6";
-    const tmp = path8.join(dir, `file_${randomUUID7()}.tmp`);
+    const tmp = path8.join(dir, `file_${randomUUID6()}.tmp`);
     try {
       const resource = await client.im.v1.messageResource.get({
         path: { message_id: messageId, file_key: file.fileKey },
@@ -138946,19 +138758,19 @@ function createContextFileReader(client, botId, logs, target = {}) {
 __name(createContextFileReader, "createContextFileReader");
 function createContextMediaReader(client, botId, logs, target = {}) {
   const readImage = createContextImageReader(client, botId, logs, target);
-  const readFile6 = createContextFileReader(client, botId, logs, target);
+  const readFile5 = createContextFileReader(client, botId, logs, target);
   return {
     readImage,
     mediaDir: /* @__PURE__ */ __name(() => ensureMediaDir(botId), "mediaDir"),
     readAttachment: /* @__PURE__ */ __name(async (messageId, att) => {
       if (att.kind === "image") return readImage(messageId, att.fileKey);
-      return readFile6(messageId, att);
+      return readFile5(messageId, att);
     }, "readAttachment")
   };
 }
 __name(createContextMediaReader, "createContextMediaReader");
 async function transcribeFeishuAudio(client, opusPath, dir, logs, botId) {
-  const id = randomUUID7().replace(/-/g, "").slice(0, 16);
+  const id = randomUUID6().replace(/-/g, "").slice(0, 16);
   const ffmpeg = await findBinary("ffmpeg");
   let pcmBase64;
   let wavPath;
@@ -138982,7 +138794,7 @@ async function transcribeFeishuAudio(client, opusPath, dir, logs, botId) {
       wavPath = candidateWav;
     }
     if (pcmRes.exitCode === 0) {
-      const pcmBuf = await readFile3(pcmPath).catch(() => null);
+      const pcmBuf = await readFile2(pcmPath).catch(() => null);
       await rm2(pcmPath, { force: true }).catch(() => void 0);
       if (pcmBuf && pcmBuf.length > 0) {
         pcmBase64 = pcmBuf.toString("base64");
@@ -138990,7 +138802,7 @@ async function transcribeFeishuAudio(client, opusPath, dir, logs, botId) {
     }
   }
   try {
-    const speechBase64 = pcmBase64 ?? (await readFile3(opusPath)).toString("base64");
+    const speechBase64 = pcmBase64 ?? (await readFile2(opusPath)).toString("base64");
     const format = pcmBase64 ? "pcm" : "opus";
     const res = await client.speech_to_text.v1.speech.fileRecognize({
       data: {
@@ -139109,7 +138921,7 @@ async function enrichIncomingMessage(params) {
     const dir = await ensureMediaDir(botId);
     for (let i = 0; i < msg.attachments.length; i++) {
       const att = msg.attachments[i];
-      const shortId = `${Date.now()}_${i + 1}_${randomUUID7().slice(0, 6)}`;
+      const shortId = `${Date.now()}_${i + 1}_${randomUUID6().slice(0, 6)}`;
       if (att.kind === "image") {
         try {
           downloadedImages.push(await resolveImage(client, botId, params.imageTarget ?? {}, msg.messageId, att.fileKey));
@@ -139923,7 +139735,7 @@ Before acting, read and follow the rules in ${resolvedDir}.${fileHint} Read only
 }
 __name(buildContextPrompt, "buildContextPrompt");
 function sessionOutputDir(dataDir, botId, sessionKey) {
-  const shortKey = createHash4("sha256").update(`${botId}::${sessionKey}`).digest("hex").slice(0, 12);
+  const shortKey = createHash3("sha256").update(`${botId}::${sessionKey}`).digest("hex").slice(0, 12);
   return path11.join(dataDir, "out", shortKey);
 }
 __name(sessionOutputDir, "sessionOutputDir");
@@ -140629,8 +140441,8 @@ ${enriched.warnings.join("\n")}` : "";
   }
   async requestUserConfirmation(params) {
     this.pruneExpiredConfirms();
-    const token = randomUUID8();
-    const taskId = randomUUID8();
+    const token = randomUUID7();
+    const taskId = randomUUID7();
     const preview = params.prompt.length > 160 ? `${params.prompt.slice(0, 160)}\u2026` : params.prompt;
     const replyInThread = params.replyInThread ?? params.chatType === "topic";
     const confirm = this.plugins ? await this.plugins.runBeforeConfirmHooks({
@@ -140782,7 +140594,7 @@ ${enriched.warnings.join("\n")}` : "";
       return {
         toast: {
           type: stopped ? "info" : "warning",
-          content: stopped ? "\u{1F6D1} \u5DF2\u53D1\u9001\u505C\u6B62\u6307\u4EE4" : "\u5F53\u524D\u6CA1\u6709\u8FD0\u884C\u4E2D\u7684\u4EFB\u52A1"
+          content: stopped ? "\u{1F6D1} \u5DF2\u8BF7\u6C42\u53D6\u6D88\u98DE\u4E66\u4EFB\u52A1" : "\u5F53\u524D\u6CA1\u6709\u8FD0\u884C\u4E2D\u7684\u4EFB\u52A1"
         }
       };
     }
@@ -141014,7 +140826,7 @@ ${enriched.warnings.join("\n")}` : "";
       });
       return;
     }
-    const taskId = params.existingTaskId ?? randomUUID8();
+    const taskId = params.existingTaskId ?? randomUUID7();
     const startedAt = Date.now();
     const controller = new AbortController();
     const triggerMessageId = params.triggerTimeMs !== void 0 ? params.replyToMessageId : void 0;
@@ -141943,7 +141755,7 @@ ${footer}`;
 };
 
 // src/worker/plugins/manager.ts
-import { copyFile, mkdir as mkdir2, readdir as readdir3, readFile as readFile4, unlink as unlink2, writeFile as writeFile4 } from "node:fs/promises";
+import { copyFile, mkdir as mkdir2, readdir as readdir3, readFile as readFile3, unlink as unlink2, writeFile as writeFile4 } from "node:fs/promises";
 import os7 from "node:os";
 import path12 from "node:path";
 import { pathToFileURL } from "node:url";
@@ -142022,7 +141834,7 @@ function createPluginStorage(pluginId) {
   const filePath = path12.join(PLUGIN_DATA_DIR, `${safeId}.json`);
   const readStore = /* @__PURE__ */ __name(async () => {
     try {
-      const raw = await readFile4(filePath, "utf8");
+      const raw = await readFile3(filePath, "utf8");
       const parsed = JSON.parse(raw);
       return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch {
@@ -143328,8 +143140,8 @@ function createPluginManager(logs) {
 __name(createPluginManager, "createPluginManager");
 
 // src/worker/store/botStore.ts
-import { randomUUID as randomUUID9 } from "node:crypto";
-import { mkdir as mkdir3, readFile as readFile5, rename as rename2, writeFile as writeFile5 } from "node:fs/promises";
+import { randomUUID as randomUUID8 } from "node:crypto";
+import { mkdir as mkdir3, readFile as readFile4, rename as rename2, writeFile as writeFile5 } from "node:fs/promises";
 import os8 from "node:os";
 import path13 from "node:path";
 var BOTS_STORAGE_KEY = "fab:bots:v1";
@@ -143496,7 +143308,7 @@ var BotStore = class {
   }
   async readBotsMirror() {
     try {
-      const raw = await readFile5(BOTS_MIRROR_FILE, "utf8");
+      const raw = await readFile4(BOTS_MIRROR_FILE, "utf8");
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed.bots)) return null;
       return {
@@ -143665,7 +143477,7 @@ var BotStore = class {
   }
   async create(input) {
     const now = Date.now();
-    const id = randomUUID9();
+    const id = randomUUID8();
     const migrated = migrateTrustedNotificationToPlugin(
       input.triggers,
       input.trustedNotifications,
@@ -143835,7 +143647,7 @@ var BotStore = class {
 };
 
 // src/worker/store/logStore.ts
-import { randomUUID as randomUUID10 } from "node:crypto";
+import { randomUUID as randomUUID9 } from "node:crypto";
 var MAX_LOGS = 300;
 var LogStore = class {
   static {
@@ -143867,7 +143679,7 @@ var LogStore = class {
   log(level, scope, message, botId) {
     const cleanMsg = this.sanitize(message);
     const entry = {
-      id: randomUUID10(),
+      id: randomUUID9(),
       timestamp: Date.now(),
       level,
       ...botId ? { botId } : {},
@@ -143910,7 +143722,7 @@ var LogStore = class {
 
 // src/worker/store/runJournal.ts
 import { mkdirSync as mkdirSync2, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname as dirname3 } from "node:path";
+import { dirname as dirname2 } from "node:path";
 var FeishuRunJournal = class {
   static {
     __name(this, "FeishuRunJournal");
@@ -143934,7 +143746,7 @@ var FeishuRunJournal = class {
     }
   }
   persist() {
-    mkdirSync2(dirname3(this.filePath), { recursive: true, mode: 448 });
+    mkdirSync2(dirname2(this.filePath), { recursive: true, mode: 448 });
     const tmp = `${this.filePath}.tmp`;
     const list = Array.from(this.records.values()).sort((a, b) => a.startedAt - b.startedAt);
     writeFileSync(tmp, JSON.stringify(list), { encoding: "utf8", mode: 384 });

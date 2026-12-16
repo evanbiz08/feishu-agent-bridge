@@ -1292,7 +1292,7 @@ export class MessagePipeline {
       return {
         toast: {
           type: stopped ? 'info' : 'warning',
-          content: stopped ? '🛑 已发送停止指令' : '当前没有运行中的任务'
+          content: stopped ? '🛑 已请求取消飞书任务' : '当前没有运行中的任务'
         }
       }
     }

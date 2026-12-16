@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import childProcess from 'node:child_process'
-import { createRequire } from 'node:module'
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -5235,7 +5234,7 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
     assert.equal(renames[0]![renames[0]!.indexOf('--name') + 1], '飞书 · 产品群')
   })
 
-  it('reopens a closed chat tab only when the chat has no place before native delivery', { timeout: 10000 }, async (t) => {
+  it('asks the user to reopen a closed chat before delivery and keeps its binding', { timeout: 10000 }, async (t) => {
     const id = '57b655c7-c738-47ba-9222-77b86ae8a6ee'
     const address = `orca_session_id:${id}`
     const workspaceId = 'folder:bot'
@@ -5250,36 +5249,11 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
       if (previousCli) process.env.ORCA_CLI_COMMAND = previousCli
       else delete process.env.ORCA_CLI_COMMAND
     })
-    const requests: unknown[] = []
-    let tabOpen = false
-    const rpc = (method: string, params: unknown) => {
-      requests.push([method, params])
-      if (method === 'orchestration.partyLocation') {
-        return { location: { kind: 'chat', sessionId: id, worktreeId: workspaceId } }
-      }
-      if (method === 'session.tabs.list') {
-        return { tabs: [{ type: 'agent-session', sessionId: 'foreground' }] }
-      }
-      if (method === 'agentSession.reveal') {
-        tabOpen = true
-        return { ok: true, sessionId: id, workspaceId, readable: true }
-      }
-      return assert.fail(`Unexpected RPC: ${method}`)
-    }
-    const out = path.join(root, 'app.asar.unpacked', 'out')
-    const load = createRequire(import.meta.url)
-    await mkdir(path.join(out, 'cli', 'runtime'), { recursive: true })
-    const clientFile = path.join(out, 'cli', 'runtime', 'client.js')
-    await writeFile(clientFile, '')
-    Object.assign(load(clientFile), {
-      RuntimeClient: class {
-        call(method: string, params: unknown) { return { result: rpc(method, params) } }
-      }
-    })
     const spawn = childProcess.spawn.bind(childProcess)
-    const sent: string[] = []
+    const commands: string[] = []
     t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
       const command = args.slice(0, 2).join(' ')
+      commands.push(command)
       let result: unknown
       switch (command) {
         case 'worktree list':
@@ -5292,24 +5266,7 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
           break
         case 'agent read':
           assert.equal(args[2], address)
-          result = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', entries: [
-            { kind: 'message', role: 'assistant', text: 'Old answer' },
-            ...(sent.length
-              ? [
-                  { kind: 'message', role: 'user', text: sent[0] },
-                  { kind: 'message', role: 'assistant', text: 'Answer from the original chat' }
-                ]
-              : [])
-          ] }
-          break
-        case 'agent send':
-          assert.equal(tabOpen, true, 'the closed tab must be reopened before delivery')
-          assert.equal(args[2], address)
-          sent.push(args[3]!)
-          result = { status: 'accepted', receipt: { orcaSessionId: id, requestId: 'request-1' } }
-          break
-        case 'agent wait':
-          result = { status: 'done', outcome: 'success', turn: 'own' }
+          result = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', entries: [] }
           break
         default:
           assert.fail(`Unexpected command: ${command} ${args.join(' ')}`)
@@ -5331,15 +5288,10 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
       signal: AbortSignal.timeout(8000),
       onBinding: () => assert.fail('The original binding must be kept')
     })
-    assert.equal(run.result?.ok, true, run.result?.error)
-    assert.equal(run.result?.text, 'Answer from the original chat')
-    assert.deepEqual(requests, [
-      ['orchestration.partyLocation', { address }],
-      ['session.tabs.list', { worktree: `id:${workspaceId}` }],
-      ['agentSession.reveal', { sessionId: id }]
-    ])
-    assert.equal(tabOpen, true)
-    assert.ok(sent[0]!.startsWith('[FEISHU_RUN_ID:task-reopen]'))
+    assert.equal(run.handledByOrca, true)
+    assert.equal(run.result?.ok, false)
+    assert.match(run.result?.error ?? '', /打开原会话，再重新发送消息/)
+    assert.deepEqual(commands.filter(command => command.startsWith('agent ')), ['agent show', 'agent read'])
   })
 })
 
