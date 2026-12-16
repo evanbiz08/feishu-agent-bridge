@@ -139326,11 +139326,12 @@ async function pendingQuestions(source, sessions, signal) {
   if (source.chat) args.push("--chat", source.chat);
   const found = await runOrcaJson(binary, [...args, "--environment", "local"], signal);
   if (!found.ok) throw new Error("Orca item list unavailable");
+  const byChat = new Map(sessions.map((rec) => [rec.orcaSessionId, rec]));
   const pending = [];
   for (const item of found.result?.items ?? []) {
     const id = item.chat?.id;
-    const topic = sessions.find((s) => s.orcaSessionId === id);
-    if (!topic || !id || source.chat && source.chat !== id || item.owner?.name !== source.name || item.status !== "needs_you") continue;
+    const topic = byChat.get(id);
+    if (!id || !topic?.lastFeishuTriggerTimeMs || item.owner?.name !== source.name || item.status !== "needs_you") continue;
     const detail = await runOrcaJson(
       binary,
       ["bot", "item", "show", String(item.number), "--environment", "local"],
@@ -139340,11 +139341,12 @@ async function pendingQuestions(source, sessions, signal) {
     if (!detail.ok || current?.status !== "needs_you" || current.uid !== item.uid || current.chat?.id !== id) continue;
     const event2 = detail.result?.events.slice().reverse().find((e) => e.data.ask);
     if (!event2?.data.ask || event2.actor.kind !== "bot" || event2.actor.chatId !== id) continue;
-    if (!topic.lastFeishuTriggerTimeMs || !(event2.at >= topic.lastFeishuTriggerTimeMs)) continue;
+    if (!(event2.at >= topic.lastFeishuTriggerTimeMs)) continue;
     const lines = event2.data.ask.questions.map((q) => [q.prompt, ...(q.options ?? []).map((o) => "\xB7 " + o.label)].join("\n"));
     if (!lines.length) continue;
     const body = lines.join("\n\n").replaceAll("<", "\uFF1C").slice(0, 1500);
     pending.push({
+      topic,
       id,
       key: item.uid + "/" + event2.id,
       text: `Orca \u4EFB\u52A1 #${item.number} \u5F85\u786E\u8BA4
@@ -140639,11 +140641,9 @@ ${enriched.warnings.join("\n")}` : "";
     const topics = this.sessions.listByBot(bot.id).filter((rec) => rec.chatType === "topic" && rec.orcaSurface === "chat" && rec.orcaSessionId && rec.contextSynced && !rec.paused && (!source.chat || rec.orcaSessionId === source.chat) && topicAnchor(rec));
     if (!topics.length) return waiting;
     const questions = await pendingQuestions(source, topics, AbortSignal.any([signal, AbortSignal.timeout(1e4)]));
-    for (const ask of questions) {
-      const rec = topics.find((t) => t.orcaSessionId === ask.id);
-      if (!rec) continue;
+    for (const { topic: rec, id, key, text } of questions) {
       waiting.add(rec.sessionKey);
-      if (signal.aborted || rec.deliveredQuestionKeys?.includes(ask.key) || this.sessions.get(bot.id, rec.sessionKey) !== rec || this.sessions.isBoundElsewhere(ask.id, bot.id, rec.sessionKey) || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot) continue;
+      if (signal.aborted || rec.deliveredQuestionKeys?.includes(key) || this.sessions.get(bot.id, rec.sessionKey) !== rec || this.sessions.isBoundElsewhere(id, bot.id, rec.sessionKey) || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot) continue;
       const anchor = topicAnchor(rec);
       const client = this.botManager.getClient(bot.id);
       if (!anchor || !client) continue;
@@ -140652,9 +140652,9 @@ ${enriched.warnings.join("\n")}` : "";
           chatId: rec.chatId,
           replyToMessageId: anchor,
           replyInThread: true,
-          text: ask.text
+          text
         });
-        if (sent) await this.sessions.markQuestionDelivered(rec, ask.key);
+        if (sent) await this.sessions.markQuestionDelivered(rec, key);
       } catch {
         this.logs.warn("pipeline", "Orca question delivery failed. Will retry in the same topic.", bot.id);
       }
