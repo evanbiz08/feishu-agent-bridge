@@ -1255,7 +1255,9 @@ export class MessagePipeline {
         if (topicDone) {
           if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || (rec.chatType === 'topic' && bot.shareGroupSession)) continue
           let current = rec
-          for (const { id, text } of await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment)) {
+          const replies = await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment)
+          this.logs.info('pipeline', `Delegated replies (${rec.chatType}): ${replies.length} pending`, bot.id)
+          for (const { id, text } of replies) {
             if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) ||
                 this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) break
             const { cleanText, suggestions } = extractAiFollowUps(text)
