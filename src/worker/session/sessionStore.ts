@@ -122,6 +122,7 @@ export class SessionStore {
     senderOpenId?: string
     userText: string
     assistantText: string
+    taskId?: string
     maxHistoryTurns: number
   }): Promise<SessionRecord> {
     const key = this.mapKey(params.botId, params.sessionKey)
@@ -150,15 +151,25 @@ export class SessionStore {
       orcaSessionId: existing?.orcaSessionId,
       orcaHandle: existing?.orcaHandle,
       orcaSurface: existing?.orcaSurface,
-      deliveredQuestionKeys: existing?.deliveredQuestionKeys,
       lastFeishuTriggerId: existing?.lastFeishuTriggerId,
       lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
+      topicCursor: params.chatType === 'topic' ? params.taskId : undefined,
       turns: trimmed,
       updatedAt: now
     }
     this.sessions.set(key, rec)
     await this.persist()
     return rec
+  }
+
+  async advanceTopic(rec: SessionRecord, topicCursor: string): Promise<SessionRecord> {
+    const key = this.mapKey(rec.botId, rec.sessionKey)
+    const next = { ...rec, topicCursor }
+    if (this.sessions.get(key) === rec) {
+      this.sessions.set(key, next)
+      await this.persist()
+    }
+    return next
   }
 
   async bindOrcaSession(params: {
@@ -179,6 +190,7 @@ export class SessionStore {
           ...existing,
           chatType: params.chatType,
           threadId: params.threadId ?? existing.threadId,
+          topicCursor: existing.orcaSessionId === params.orcaSessionId ? existing.topicCursor : undefined,
           turns: existing.orcaSessionId === params.orcaSessionId ? existing.turns : [],
           contextSynced:
             existing.orcaSessionId === params.orcaSessionId ? existing.contextSynced : false,
@@ -219,6 +231,7 @@ export class SessionStore {
     delete next.orcaHandle
     delete next.orcaSurface
     delete next.contextSynced
+    delete next.topicCursor
     delete next.lastFeishuTriggerId
     delete next.lastFeishuTriggerTimeMs
     this.sessions.set(key, next)
@@ -241,13 +254,6 @@ export class SessionStore {
     if (changed) {
       await this.persist()
     }
-  }
-
-  async markQuestionDelivered(rec: SessionRecord, key: string) {
-    const current = this.get(rec.botId, rec.sessionKey)
-    if (!current || current.orcaSessionId !== rec.orcaSessionId) return
-    current.deliveredQuestionKeys = [...(current.deliveredQuestionKeys ?? []), key].slice(-100)
-    await this.persist()
   }
 
   async markContextSynced(botId: string, sessionKey: string): Promise<void> {

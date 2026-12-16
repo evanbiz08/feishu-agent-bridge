@@ -22,7 +22,6 @@ import {
   fetchQuotedMessageContext,
   fetchVerifiedCardContent
 } from '../src/worker/feishu/contextFetcher.ts'
-import { topicAnchor, questionSource } from '../src/worker/plugins/builtins/orcaQuestions.ts'
 import { composeAgentPrompt, MessagePipeline } from '../src/worker/pipeline.ts'
 import {
   evaluateTriggerRules,
@@ -34,6 +33,7 @@ import type { OrcaRunContext } from '../src/worker/agents/adapters.ts'
 import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
 import {
   listOrcaAgentModels,
+  topicReplies,
   resolveLinuxOrcaCliPath,
   runViaOrcaWorkspaceSession,
   resolveOrcaBinary,
@@ -4218,6 +4218,23 @@ describe('Offline messages, recalls and cancellation', () => {
     assert.equal(ownsFeishuPrompt('hello [FEISHU_RUN_ID:abc]', 'abc'), false)
   })
 
+  it('resumes only coordinator replies to worker mail after the bound Feishu turn', () => {
+    const user = (text: string) => ({ kind: 'message', role: 'user', text })
+    const answer = (text: string) => ({ kind: 'message', role: 'assistant', text })
+    const report = user('──── From: STRUCTWORKER_A (structworker_a) (worker_done) ────\nSubject: result')
+    const entries = [
+      user('[FEISHU_RUN_ID:abc]\n\nrequest'), answer('delegated'),
+      report, answer('private progress'), { kind: 'tool' }, answer('Which build?<followups>Web|Mini</followups>'),
+      user('──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: status'), answer('NO_REPLY'),
+      report, answer('ready'), user('local prompt'), answer('private'), report, answer('unrelated')
+    ]
+    const updates = topicReplies(entries, 'abc')
+    assert.deepEqual(updates.map(u => u.text), ['Which build?<followups>Web|Mini</followups>', 'ready'])
+    assert.deepEqual(topicReplies(entries.slice(2), updates[0]!.id), [updates[1]])
+    assert.deepEqual(topicReplies(entries, updates[1]!.id), [])
+    assert.deepEqual(topicReplies(entries, 'another-topic'), [])
+  })
+
   it('ignores messages created before the bot started unless disabled', async (t) => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'fab-offline-'))
     t.after(() => rm(dir, { recursive: true, force: true }))
@@ -5381,22 +5398,5 @@ describe('Group session cards', () => {
       params: { receive_id_type: 'chat_id' },
       data: { receive_id: 'oc_team', msg_type: 'text', content: JSON.stringify({ text }), uuid: 'same-draft' }
     }])
-  })
-})
-
-describe('Orca item questions in Feishu topics', () => {
-  it('replies to a message in the original topic or skips delivery', () => {
-    const topic = { threadId: 'omt_topic', lastFeishuTriggerId: 'om_trigger' }
-    assert.equal(topicAnchor(topic), 'om_trigger')
-    assert.equal(topicAnchor({ threadId: 'omt_topic' }), undefined)
-    assert.equal(topicAnchor({ ...topic, threadId: 'om_root' }), 'om_root')
-  })
-
-  it('only enables questions for an opted-in bot with isolated topics', () => {
-    const bot = makeBot({ plugins: { 'orca-topic-questions': { enabled: true, config: { bot: 'testbot' } } } })
-    assert.equal(questionSource(bot)?.name, 'testbot')
-    assert.equal(questionSource({ ...bot, shareGroupSession: true }), undefined)
-    assert.equal(questionSource({ ...bot, proactiveAlerts: false }), undefined)
-    assert.equal(questionSource({ ...bot, plugins: {} }), undefined)
   })
 })

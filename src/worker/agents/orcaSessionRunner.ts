@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -193,7 +193,7 @@ export async function resolveOrcaBinary(): Promise<string | null> {
   return findBinary('orca')
 }
 
-export async function runOrcaJson<T>(
+async function runOrcaJson<T>(
   orcaBin: string,
   args: string[],
   signal: AbortSignal,
@@ -795,7 +795,58 @@ async function inspectSession(
   }
 }
 
-function normalizeUuid(raw: string): string {
+// A Feishu turn ends before its workers report back. Only the coordinating
+// chat's final answer to each subsequent Orca envelope belongs to the topic.
+export function topicReplies(entries: OrcaReadEntry[], cursor: string) {
+  const replies: { id: string; text: string }[] = []
+  let active = false
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!
+    if (entry.kind !== 'message' || entry.role !== 'user') continue
+    const source = entry.text ?? ''
+    if (ownsFeishuPrompt(source, cursor)) {
+      active = true
+      continue
+    }
+    if (!/^──── From: (?:STRUCTWORKER_[\w-]+|ORCA:ITEMS) .* ────\r?\n/.test(source)) {
+      if (active) break // a local prompt or another Feishu run owns the rest
+      continue
+    }
+    let text = ''
+    while (i + 1 < entries.length) {
+      const next = entries[i + 1]!
+      if (next.kind === 'message' && next.role === 'user') break
+      if (next.kind === 'message' && next.role === 'assistant') text = next.text?.trim() ?? ''
+      i++
+    }
+    if (!text || text === 'NO_REPLY') continue
+    const id = createHash('sha256').update(source).update('\0').update(text).digest('hex').slice(0, 32)
+    if (id === cursor) active = true
+    else if (active) replies.push({ id, text })
+  }
+  return replies
+}
+
+export async function readTopicReplies(sessionId: string, cursor: string, environment = 'local') {
+  const bin = await resolveOrcaBinary()
+  if (!bin) throw new Error('Orca CLI unavailable')
+  const read = () => runOrcaJson<OrcaReadResult>(bin, [
+    'agent', 'read', 'orca_session_id:' + sessionId, '--limit', '100', '--environment', environment
+  ], AbortSignal.timeout(10_000))
+  let { result, ok } = await read()
+  // The status event can precede the final transcript write.
+  if (result?.state === 'working') {
+    await sleep(650)
+    const retry = await read()
+    result = retry.result
+    ok = retry.ok
+  }
+  if (!ok) throw new Error('Could not read bound Orca Chat')
+  if (result?.orcaSessionId !== sessionId || result.kind !== 'chat' || result.state !== 'done') return []
+  return topicReplies(result.entries ?? [], cursor)
+}
+
+export function normalizeUuid(raw: string): string {
   let out = raw.trim()
   if (out.startsWith('orca_session_id:')) {
     out = out.slice('orca_session_id:'.length)
