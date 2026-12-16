@@ -1241,22 +1241,20 @@ export class MessagePipeline {
       (!source.chat || rec.orcaSessionId === source.chat) && topicAnchor(rec))
     if (!topics.length) return waiting
     const questions = await pendingQuestions(source, topics, AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
-    for (const ask of questions) {
-      const rec = topics.find(t => t.orcaSessionId === ask.id)
-      if (!rec) continue
+    for (const {topic: rec, id, key, text} of questions) {
       waiting.add(rec.sessionKey)
-      if (signal.aborted || rec.deliveredQuestionKeys?.includes(ask.key) ||
+      if (signal.aborted || rec.deliveredQuestionKeys?.includes(key) ||
           this.sessions.get(bot.id, rec.sessionKey) !== rec ||
-          this.sessions.isBoundElsewhere(ask.id, bot.id, rec.sessionKey) ||
+          this.sessions.isBoundElsewhere(id, bot.id, rec.sessionKey) ||
           this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot) continue
       const anchor = topicAnchor(rec)
       const client = this.botManager.getClient(bot.id)
       if (!anchor || !client) continue
       try {
         const sent = await sendTextReply(client, {
-          chatId: rec.chatId, replyToMessageId: anchor, replyInThread: true, text: ask.text
+          chatId: rec.chatId, replyToMessageId: anchor, replyInThread: true, text
         })
-        if (sent) await this.sessions.markQuestionDelivered(rec, ask.key)
+        if (sent) await this.sessions.markQuestionDelivered(rec, key)
       } catch {
         this.logs.warn('pipeline', 'Orca question delivery failed. Will retry in the same topic.', bot.id)
       }

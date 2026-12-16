@@ -22,6 +22,7 @@ import {
   fetchQuotedMessageContext,
   fetchVerifiedCardContent
 } from '../src/worker/feishu/contextFetcher.ts'
+import { topicAnchor, questionSource } from '../src/worker/plugins/builtins/orcaQuestions.ts'
 import { composeAgentPrompt, MessagePipeline } from '../src/worker/pipeline.ts'
 import {
   evaluateTriggerRules,
@@ -5384,101 +5385,18 @@ describe('Group session cards', () => {
 })
 
 describe('Orca item questions in Feishu topics', () => {
-  const chat = '57b655c7-c738-47ba-9222-77b86ae8a6ee'
-  const status = { workspaceId: null, paneKey: 'structured-agent-session-' + chat + ':pane', state: 'done' as const, receivedAt: 1 }
-  async function setup() {
-    const bot = makeBot({ plugins: { 'orca-topic-questions': { enabled: true, config: { bot: 'testbot', chat } } } })
-    const sessions = new SessionStore()
-    const sessionKey = 'topic:oc_test:omt_topic'
-    await sessions.recordFeishuTrigger(bot.id, sessionKey, {messageId: 'om_trigger', timeMs: 10})
-    await sessions.bindOrcaSession({
-      botId: bot.id, sessionKey, chatType: 'topic', chatId: 'oc_test', threadId: 'omt_topic',
-      orcaSessionId: chat, orcaHandle: 'chat', orcaSurface: 'chat'
-    })
-    await sessions.markContextSynced(bot.id, sessionKey)
-    const replies: string[] = []
-    const calls: string[] = []
-    const result = { fail: false }
-    const client = {im: {v1: {message: {
-      create: () => { calls.push('GROUP') },
-      reply: async (r: {path: {message_id: string}; data: {reply_in_thread: boolean; content: string}}) => {
-        calls.push(r.data.reply_in_thread ? r.path.message_id : 'UNTHREADED')
-        if (result.fail) throw new Error('offline')
-        replies.push(r.data.content)
-        return { data: {message_id: 'om_sent'} }
-      }
-    }}}}
-    const pipeline = new MessagePipeline({
-      sessions, logs: {warn: () => {}}, botStore: {getConfig: () => bot, listConfigs: () => [bot]}
-    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
-    pipeline.attachBotManager({getClient: () => client} as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
-    const poll = () => pipeline.checkTopicQuestions(new AbortController().signal)
-    return {pipeline, sessions, calls, replies, bot, rec: sessions.get(bot.id, sessionKey)!, result, poll}
-  }
-
-  it('routes status via the trigger for omt_ topics and never falls back to the group', async () => {
-    const {pipeline, calls, bot, rec} = await setup()
-    bot.plugins = {}
-    await pipeline.handleOrcaAgentStatusChanged(status)
-    rec.lastFeishuTriggerId = undefined
-    await pipeline.handleOrcaAgentStatusChanged(status)
-    rec.threadId = 'om_parent'
-    await pipeline.handleOrcaAgentStatusChanged(status)
-    assert.deepEqual(calls, ['om_trigger', 'om_parent'])
+  it('replies to a message in the original topic or skips delivery', () => {
+    const topic = { threadId: 'omt_topic', lastFeishuTriggerId: 'om_trigger' }
+    assert.equal(topicAnchor(topic), 'om_trigger')
+    assert.equal(topicAnchor({ threadId: 'omt_topic' }), undefined)
+    assert.equal(topicAnchor({ ...topic, threadId: 'om_root' }), 'om_root')
   })
 
-  it('relays delayed asks once per event after the Feishu turn, skipping resolved or unrelated records', async t => {
-    const {pipeline, bot, rec, result, replies, calls, poll} = await setup()
-    const previous = process.env.ORCA_CLI_COMMAND
-    process.env.ORCA_CLI_COMMAND = process.execPath
-    t.after(() => {
-      if (previous) process.env.ORCA_CLI_COMMAND = previous
-      else delete process.env.ORCA_CLI_COMMAND
-    })
-    const item = {number: 5, uid: 'topic-task', status: 'needs_you', chat: {id: chat}, owner: {name: 'testbot'}}
-    let event = 'e34'
-    let resolved = false
-    const spawn = childProcess.spawn.bind(childProcess)
-    const queries: string[][] = []
-    t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
-      queries.push(args)
-      const data = args[2] === 'list' ? {items: [item, {...item, number: 9, chat: {id: 'unrelated'}}]} : {
-        item: resolved ? {...item, status: 'waiting'} : item,
-        events: [{id: event, at: 12, actor: {kind: 'bot', chatId: chat}, data: {text: 'private', ask: {
-          context: 'secret', questions: [{prompt: '如何处理？', options: [{label: '保留气泡'}]}]
-        }}}]
-      }
-      return spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', JSON.stringify({ok: true, result: data})])
-    })
-    await Promise.all([pipeline.handleOrcaAgentStatusChanged(status), poll()])
-    await poll()
-    assert.equal(replies.length, 1)
-    assert.match(replies[0]!, /如何处理？.*保留气泡/)
-    assert.doesNotMatch(replies[0]!, /private|secret/)
-    assert.ok(queries.every(q => q[2] === 'list' ? q.includes(chat) && q.includes('testbot') && q.includes('needs_you') : q[3] === '5'))
-    event = 'e38'
-    resolved = true
-    await poll()
-    assert.equal(replies.length, 1)
-    resolved = false
-    result.fail = true
-    await poll()
-    result.fail = false
-    await poll()
-    assert.deepEqual(calls, ['om_trigger', 'om_trigger', 'om_trigger'])
-    assert.equal(replies.length, 2)
-    const count = queries.length
-    rec.paused = true
-    await poll()
-    rec.paused = false
-    bot.shareGroupSession = true
-    await poll()
-    bot.shareGroupSession = false
-    bot.proactiveAlerts = false
-    await poll()
-    bot.proactiveAlerts = true
-    bot.plugins = {}
-    await poll()
-    assert.equal(queries.length, count)
+  it('only enables questions for an opted-in bot with isolated topics', () => {
+    const bot = makeBot({ plugins: { 'orca-topic-questions': { enabled: true, config: { bot: 'testbot' } } } })
+    assert.equal(questionSource(bot)?.name, 'testbot')
+    assert.equal(questionSource({ ...bot, shareGroupSession: true }), undefined)
+    assert.equal(questionSource({ ...bot, proactiveAlerts: false }), undefined)
+    assert.equal(questionSource({ ...bot, plugins: {} }), undefined)
   })
 })

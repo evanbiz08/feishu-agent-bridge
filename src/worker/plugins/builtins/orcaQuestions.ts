@@ -34,7 +34,7 @@ export function questionSource(bot: BotConfig) {
 }
 
 // An omt_ thread ID is not an om_ message ID. Never fall back to posting in the group.
-export function topicAnchor(rec: SessionRecord) {
+export function topicAnchor(rec: Pick<SessionRecord, 'threadId' | 'lastFeishuTriggerId'>) {
   return [rec.threadId, rec.lastFeishuTriggerId].find(id => id?.startsWith('om_'))
 }
 
@@ -59,25 +59,25 @@ export async function pendingQuestions(source: { name: string; chat: string }, s
   if (source.chat) args.push('--chat', source.chat)
   const found = await runOrcaJson<{items: Item[]}>(binary, [...args, '--environment', 'local'], signal)
   if (!found.ok) throw new Error('Orca item list unavailable')
+  const byChat = new Map(sessions.map(rec => [rec.orcaSessionId, rec]))
   const pending = []
   for (const item of found.result?.items ?? []) {
     const id = item.chat?.id
-    const topic = sessions.find(s => s.orcaSessionId === id)
-    if (!topic || !id || (source.chat && source.chat !== id) || item.owner?.name !== source.name ||
-        item.status !== 'needs_you') continue
+    const topic = byChat.get(id)
+    if (!id || !topic?.lastFeishuTriggerTimeMs || item.owner?.name !== source.name || item.status !== 'needs_you') continue
     const detail = await runOrcaJson<{item: Item; events: ItemEvent[]}>(binary,
       ['bot', 'item', 'show', String(item.number), '--environment', 'local'], signal)
     const current = detail.result?.item
     if (!detail.ok || current?.status !== 'needs_you' || current.uid !== item.uid || current.chat?.id !== id) continue
     const event = detail.result?.events.slice().reverse().find(e => e.data.ask)
     if (!event?.data.ask || event.actor.kind !== 'bot' || event.actor.chatId !== id) continue
-    if (!topic.lastFeishuTriggerTimeMs || !(event.at >= topic.lastFeishuTriggerTimeMs)) continue
+    if (!(event.at >= topic.lastFeishuTriggerTimeMs)) continue
     // Only the structured question and choices are shareable. No logs, context, comments or answers.
     const lines = event.data.ask.questions.map(q =>
       [q.prompt, ...(q.options ?? []).map(o => '· ' + o.label)].join('\n'))
     if (!lines.length) continue
     const body = lines.join('\n\n').replaceAll('<', '＜').slice(0, 1500)
-    pending.push({ id, key: item.uid + '/' + event.id,
+    pending.push({ topic, id, key: item.uid + '/' + event.id,
       text: `Orca 任务 #${item.number} 待确认\n${body}\n\n请在 Orca 任务 #${item.number} 中答复。` })
   }
   return pending
