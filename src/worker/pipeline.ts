@@ -1220,18 +1220,29 @@ export class MessagePipeline {
       return
     }
 
-    const targetIds = new Set<string>(
-      [event.sessionId, event.terminalId, event.paneKey].filter(
-        (v): v is string => typeof v === 'string' && v.trim().length > 0
-      )
+    const rawTargets = [event.sessionId, event.terminalId, event.paneKey].filter(
+      (v): v is string => typeof v === 'string' && v.trim().length > 0
     )
-    const chatId = event.paneKey?.startsWith('structured-agent-session-') ? normalizeUuid(event.paneKey) : undefined
+    const targetIds = new Set<string>(rawTargets)
+    for (const raw of rawTargets) {
+      if (raw.startsWith('orca_session_id:') || raw.startsWith('structured-agent-session-')) {
+        const normalized = normalizeUuid(raw)
+        if (normalized) targetIds.add(normalized)
+      }
+    }
+    const paneSessionId = event.paneKey?.startsWith('structured-agent-session-')
+      ? normalizeUuid(event.paneKey)
+      : undefined
     if (targetIds.size === 0) return
 
     const matchedSessions = this.sessions
       .listAll()
-      .filter((rec) => rec.orcaSessionId && (targetIds.has(rec.orcaSessionId) ||
-        (rec.chatType !== 'group' && chatId === rec.orcaSessionId)))
+      .filter((rec) => {
+        if (!rec.orcaSessionId) return false
+        const recSessionId = normalizeUuid(rec.orcaSessionId)
+        return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) ||
+          (rec.chatType !== 'group' && paneSessionId === recSessionId)
+      })
 
     for (const rec of matchedSessions) {
       const bot = this.botStore.getConfig(rec.botId)
@@ -1250,7 +1261,9 @@ export class MessagePipeline {
 
       try {
         const fallback = rec.chatType === 'topic' ? rec.lastFeishuTriggerId : undefined
-        const anchor = rec.threadId?.startsWith('om_') ? rec.threadId : fallback
+        const anchor = rec.chatType === 'p2p'
+          ? undefined
+          : rec.threadId?.startsWith('om_') ? rec.threadId : fallback
         if (rec.chatType === 'topic' && !anchor?.startsWith('om_')) continue
         if (topicDone) {
           if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || (rec.chatType === 'topic' && bot.shareGroupSession)) continue
@@ -2648,7 +2661,7 @@ export class MessagePipeline {
         chatType: rec.chatType,
         threadId: rec.threadId,
         senderOpenId: rec.senderOpenId,
-        taskId: rec.id,
+        taskId: bot.proactiveAlerts !== false && rec.chatType !== 'group' ? rec.id : undefined,
         userText: rec.prompt,
         assistantText: rawReplyText,
         maxHistoryTurns: bot.maxHistoryTurns

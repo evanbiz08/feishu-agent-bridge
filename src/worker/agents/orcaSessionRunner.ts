@@ -57,6 +57,8 @@ interface OrcaReadResult {
   agent?: string
   entries?: OrcaReadEntry[]
   state?: 'working' | 'blocked' | 'waiting' | 'done' | string
+  /** True when older entries were omitted because of --limit. */
+  limited?: boolean
 }
 
 interface OrcaShowPlace {
@@ -795,11 +797,50 @@ async function inspectSession(
   }
 }
 
+const ORCA_ENVELOPE_RE = /^──── From: (?:STRUCTWORKER_[\w-]+|DISPATCH:CTX_[\w-]+|ORCA:ITEMS) .* ────\r?\n/
+
+function envelopeReply(entries: OrcaReadEntry[], start: number): { text: string; next: number } {
+  let text = ''
+  let i = start + 1
+  while (i < entries.length) {
+    const next = entries[i]!
+    if (next.kind === 'message' && next.role === 'user') break
+    if (next.kind === 'message' && next.role === 'assistant') text = next.text?.trim() ?? ''
+    i++
+  }
+  return { text, next: i }
+}
+
+function replyId(source: string, text: string): string {
+  return createHash('sha256').update(source).update('\0').update(text).digest('hex').slice(0, 32)
+}
+
 // A Feishu turn ends before its workers report back. Only the coordinating
 // chat's final answer to each subsequent Orca envelope belongs to the topic.
-export function topicReplies(entries: OrcaReadEntry[], cursor: string) {
+export function topicReplies(
+  entries: OrcaReadEntry[],
+  cursor: string,
+  options: { cursorTruncated?: boolean } = {}
+) {
+  const cursorInWindow = (() => {
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!
+      if (entry.kind !== 'message' || entry.role !== 'user') continue
+      const source = entry.text ?? ''
+      if (ownsFeishuPrompt(source, cursor)) return true
+      if (!ORCA_ENVELOPE_RE.test(source)) continue
+      const { text, next } = envelopeReply(entries, i)
+      if (text && text !== 'NO_REPLY' && replyId(source, text) === cursor) return true
+      i = next - 1
+    }
+    return false
+  })()
   const replies: { id: string; text: string }[] = []
-  let active = false
+  // `orca agent read` returns the newest 100 entries. If the stored cursor is
+  // older than that window, every complete envelope in it is newer than the
+  // cursor and still belongs to the topic. When the cursor is still present,
+  // only entries after it are new.
+  let active = options.cursorTruncated === true && !cursorInWindow
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!
     if (entry.kind !== 'message' || entry.role !== 'user') continue
@@ -808,19 +849,14 @@ export function topicReplies(entries: OrcaReadEntry[], cursor: string) {
       active = true
       continue
     }
-    if (!/^──── From: (?:STRUCTWORKER_[\w-]+|DISPATCH:CTX_[\w-]+|ORCA:ITEMS) .* ────\r?\n/.test(source)) {
+    if (!ORCA_ENVELOPE_RE.test(source)) {
       if (active) break // a local prompt or another Feishu run owns the rest
       continue
     }
-    let text = ''
-    while (i + 1 < entries.length) {
-      const next = entries[i + 1]!
-      if (next.kind === 'message' && next.role === 'user') break
-      if (next.kind === 'message' && next.role === 'assistant') text = next.text?.trim() ?? ''
-      i++
-    }
+    const { text, next } = envelopeReply(entries, i)
+    i = next - 1
     if (!text || text === 'NO_REPLY') continue
-    const id = createHash('sha256').update(source).update('\0').update(text).digest('hex').slice(0, 32)
+    const id = replyId(source, text)
     if (id === cursor) active = true
     else if (active) replies.push({ id, text })
   }
@@ -830,20 +866,26 @@ export function topicReplies(entries: OrcaReadEntry[], cursor: string) {
 export async function readTopicReplies(sessionId: string, cursor: string, environment = 'local') {
   const bin = await resolveOrcaBinary()
   if (!bin) throw new Error('Orca CLI unavailable')
+  const normalizedId = normalizeUuid(sessionId)
   const read = () => runOrcaJson<OrcaReadResult>(bin, [
-    'agent', 'read', 'orca_session_id:' + sessionId, '--limit', '100', '--environment', environment
+    'agent', 'read', 'orca_session_id:' + normalizedId, '--limit', '100', '--environment', environment
   ], AbortSignal.timeout(10_000))
-  let { result, ok } = await read()
-  // The status event can precede the final transcript write.
-  if (result?.state === 'working') {
-    await sleep(650)
-    const retry = await read()
-    result = retry.result
-    ok = retry.ok
+  let result: OrcaReadResult | undefined
+  let ok = false
+  // The status event can precede the final transcript write. Retry briefly
+  // while Orca still reports the turn as working.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await sleep(500)
+    const res = await read()
+    result = res.result
+    ok = res.ok === true
+    if (!ok || result?.state !== 'working') break
   }
   if (!ok) throw new Error('Could not read bound Orca Chat')
-  if (result?.orcaSessionId !== sessionId || result.kind !== 'chat' || result.state !== 'done') return []
-  return topicReplies(result.entries ?? [], cursor)
+  const returnedId = result?.orcaSessionId ? normalizeUuid(result.orcaSessionId) : ''
+  if (returnedId !== normalizedId || result?.kind !== 'chat' || result?.state !== 'done') return []
+  const entries = result.entries ?? []
+  return topicReplies(entries, cursor, { cursorTruncated: result.limited === true })
 }
 
 export function normalizeUuid(raw: string): string {

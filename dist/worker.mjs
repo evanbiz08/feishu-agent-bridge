@@ -134693,9 +134693,39 @@ async function inspectSession(orcaBin, orcaSessionId, signal, environment = "loc
   };
 }
 __name(inspectSession, "inspectSession");
-function topicReplies(entries, cursor) {
+var ORCA_ENVELOPE_RE = /^──── From: (?:STRUCTWORKER_[\w-]+|DISPATCH:CTX_[\w-]+|ORCA:ITEMS) .* ────\r?\n/;
+function envelopeReply(entries, start) {
+  let text = "";
+  let i = start + 1;
+  while (i < entries.length) {
+    const next = entries[i];
+    if (next.kind === "message" && next.role === "user") break;
+    if (next.kind === "message" && next.role === "assistant") text = next.text?.trim() ?? "";
+    i++;
+  }
+  return { text, next: i };
+}
+__name(envelopeReply, "envelopeReply");
+function replyId(source, text) {
+  return createHash("sha256").update(source).update("\0").update(text).digest("hex").slice(0, 32);
+}
+__name(replyId, "replyId");
+function topicReplies(entries, cursor, options = {}) {
+  const cursorInWindow = (() => {
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      if (entry.kind !== "message" || entry.role !== "user") continue;
+      const source = entry.text ?? "";
+      if (ownsFeishuPrompt(source, cursor)) return true;
+      if (!ORCA_ENVELOPE_RE.test(source)) continue;
+      const { text, next } = envelopeReply(entries, i);
+      if (text && text !== "NO_REPLY" && replyId(source, text) === cursor) return true;
+      i = next - 1;
+    }
+    return false;
+  })();
   const replies = [];
-  let active = false;
+  let active = options.cursorTruncated === true && !cursorInWindow;
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (entry.kind !== "message" || entry.role !== "user") continue;
@@ -134704,19 +134734,14 @@ function topicReplies(entries, cursor) {
       active = true;
       continue;
     }
-    if (!/^──── From: (?:STRUCTWORKER_[\w-]+|DISPATCH:CTX_[\w-]+|ORCA:ITEMS) .* ────\r?\n/.test(source)) {
+    if (!ORCA_ENVELOPE_RE.test(source)) {
       if (active) break;
       continue;
     }
-    let text = "";
-    while (i + 1 < entries.length) {
-      const next = entries[i + 1];
-      if (next.kind === "message" && next.role === "user") break;
-      if (next.kind === "message" && next.role === "assistant") text = next.text?.trim() ?? "";
-      i++;
-    }
+    const { text, next } = envelopeReply(entries, i);
+    i = next - 1;
     if (!text || text === "NO_REPLY") continue;
-    const id = createHash("sha256").update(source).update("\0").update(text).digest("hex").slice(0, 32);
+    const id = replyId(source, text);
     if (id === cursor) active = true;
     else if (active) replies.push({ id, text });
   }
@@ -134726,25 +134751,30 @@ __name(topicReplies, "topicReplies");
 async function readTopicReplies(sessionId, cursor, environment = "local") {
   const bin = await resolveOrcaBinary();
   if (!bin) throw new Error("Orca CLI unavailable");
+  const normalizedId = normalizeUuid(sessionId);
   const read = /* @__PURE__ */ __name(() => runOrcaJson(bin, [
     "agent",
     "read",
-    "orca_session_id:" + sessionId,
+    "orca_session_id:" + normalizedId,
     "--limit",
     "100",
     "--environment",
     environment
   ], AbortSignal.timeout(1e4)), "read");
-  let { result, ok: ok2 } = await read();
-  if (result?.state === "working") {
-    await sleep(650);
-    const retry = await read();
-    result = retry.result;
-    ok2 = retry.ok;
+  let result;
+  let ok2 = false;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await sleep(500);
+    const res = await read();
+    result = res.result;
+    ok2 = res.ok === true;
+    if (!ok2 || result?.state !== "working") break;
   }
   if (!ok2) throw new Error("Could not read bound Orca Chat");
-  if (result?.orcaSessionId !== sessionId || result.kind !== "chat" || result.state !== "done") return [];
-  return topicReplies(result.entries ?? [], cursor);
+  const returnedId = result?.orcaSessionId ? normalizeUuid(result.orcaSessionId) : "";
+  if (returnedId !== normalizedId || result?.kind !== "chat" || result?.state !== "done") return [];
+  const entries = result.entries ?? [];
+  return topicReplies(entries, cursor, { cursorTruncated: result.limited === true });
 }
 __name(readTopicReplies, "readTopicReplies");
 function normalizeUuid(raw) {
@@ -140611,14 +140641,23 @@ ${enriched.warnings.join("\n")}` : "";
     if (state !== "blocked" && state !== "waiting" && state !== "done") {
       return;
     }
-    const targetIds = new Set(
-      [event2.sessionId, event2.terminalId, event2.paneKey].filter(
-        (v) => typeof v === "string" && v.trim().length > 0
-      )
+    const rawTargets = [event2.sessionId, event2.terminalId, event2.paneKey].filter(
+      (v) => typeof v === "string" && v.trim().length > 0
     );
-    const chatId = event2.paneKey?.startsWith("structured-agent-session-") ? normalizeUuid(event2.paneKey) : void 0;
+    const targetIds = new Set(rawTargets);
+    for (const raw of rawTargets) {
+      if (raw.startsWith("orca_session_id:") || raw.startsWith("structured-agent-session-")) {
+        const normalized = normalizeUuid(raw);
+        if (normalized) targetIds.add(normalized);
+      }
+    }
+    const paneSessionId = event2.paneKey?.startsWith("structured-agent-session-") ? normalizeUuid(event2.paneKey) : void 0;
     if (targetIds.size === 0) return;
-    const matchedSessions = this.sessions.listAll().filter((rec) => rec.orcaSessionId && (targetIds.has(rec.orcaSessionId) || rec.chatType !== "group" && chatId === rec.orcaSessionId));
+    const matchedSessions = this.sessions.listAll().filter((rec) => {
+      if (!rec.orcaSessionId) return false;
+      const recSessionId = normalizeUuid(rec.orcaSessionId);
+      return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) || rec.chatType !== "group" && paneSessionId === recSessionId;
+    });
     for (const rec of matchedSessions) {
       const bot = this.botStore.getConfig(rec.botId);
       if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue;
@@ -140632,7 +140671,7 @@ ${enriched.warnings.join("\n")}` : "";
       if (!client) continue;
       try {
         const fallback = rec.chatType === "topic" ? rec.lastFeishuTriggerId : void 0;
-        const anchor = rec.threadId?.startsWith("om_") ? rec.threadId : fallback;
+        const anchor = rec.chatType === "p2p" ? void 0 : rec.threadId?.startsWith("om_") ? rec.threadId : fallback;
         if (rec.chatType === "topic" && !anchor?.startsWith("om_")) continue;
         if (topicDone) {
           if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || rec.chatType === "topic" && bot.shareGroupSession) continue;
@@ -141851,7 +141890,7 @@ ${footer}`;
         chatType: rec.chatType,
         threadId: rec.threadId,
         senderOpenId: rec.senderOpenId,
-        taskId: rec.id,
+        taskId: bot.proactiveAlerts !== false && rec.chatType !== "group" ? rec.id : void 0,
         userText: rec.prompt,
         assistantText: rawReplyText,
         maxHistoryTurns: bot.maxHistoryTurns
