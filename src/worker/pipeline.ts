@@ -46,6 +46,7 @@ import {
   type UploadedReplyImage
 } from './feishu/outboundMedia'
 import type { PluginManager } from './plugins'
+import { pendingQuestions, questionSource, topicAnchor } from './plugins/builtins/orcaQuestions'
 import { evaluateTriggerRules, isBotAdmin, parseBuiltinCommand } from './rules/ruleEngine'
 import { listContextRuleFiles, resolveContextDir } from './rules/contextDir'
 import { makeSessionKey, type SessionStore } from './session/sessionStore'
@@ -1211,6 +1212,58 @@ export class MessagePipeline {
     })
   }
 
+  private readonly questionChecks = new Map<string, Promise<Set<string>>>()
+
+  async checkTopicQuestions(signal: AbortSignal) {
+    for (const bot of this.botStore.listConfigs()) {
+      if (signal.aborted) return
+      await this.checkQuestionsForBot(bot, signal)
+    }
+  }
+
+  private checkQuestionsForBot(bot: BotConfig, signal: AbortSignal) {
+    const running = this.questionChecks.get(bot.id)
+    if (running) return running
+    const check = this.deliverQuestions(bot, signal).catch(() => {
+      this.logs.warn('pipeline', 'Could not check or deliver an Orca question. Will retry.', bot.id)
+      return new Set<string>()
+    }).finally(() => this.questionChecks.delete(bot.id))
+    this.questionChecks.set(bot.id, check)
+    return check
+  }
+
+  private async deliverQuestions(bot: BotConfig, signal: AbortSignal) {
+    const waiting = new Set<string>()
+    const source = questionSource(bot)
+    if (!source || !this.botManager.getClient(bot.id)) return waiting
+    const topics = this.sessions.listByBot(bot.id).filter(rec =>
+      rec.chatType === 'topic' && rec.orcaSurface === 'chat' && rec.orcaSessionId && rec.contextSynced && !rec.paused &&
+      (!source.chat || rec.orcaSessionId === source.chat) && topicAnchor(rec))
+    if (!topics.length) return waiting
+    const questions = await pendingQuestions(source, topics, AbortSignal.any([signal, AbortSignal.timeout(10_000)]))
+    for (const ask of questions) {
+      const rec = topics.find(t => t.orcaSessionId === ask.id)
+      if (!rec) continue
+      waiting.add(rec.sessionKey)
+      if (signal.aborted || rec.deliveredQuestionKeys?.includes(ask.key) ||
+          this.sessions.get(bot.id, rec.sessionKey) !== rec ||
+          this.sessions.isBoundElsewhere(ask.id, bot.id, rec.sessionKey) ||
+          this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot) continue
+      const anchor = topicAnchor(rec)
+      const client = this.botManager.getClient(bot.id)
+      if (!anchor || !client) continue
+      try {
+        const sent = await sendTextReply(client, {
+          chatId: rec.chatId, replyToMessageId: anchor, replyInThread: true, text: ask.text
+        })
+        if (sent) await this.sessions.markQuestionDelivered(rec, ask.key)
+      } catch {
+        this.logs.warn('pipeline', 'Orca question delivery failed. Will retry in the same topic.', bot.id)
+      }
+    }
+    return waiting
+  }
+
   async handleOrcaAgentStatusChanged(event: OrcaAgentStatusChangedEvent): Promise<void> {
     const state = event.mainAgent?.state ?? event.state
     if (state !== 'blocked' && state !== 'waiting' && state !== 'done') {
@@ -1222,6 +1275,8 @@ export class MessagePipeline {
         (v): v is string => typeof v === 'string' && v.trim().length > 0
       )
     )
+    const chatId = /^structured-agent-session-([\da-f-]{36}):/i.exec(event.paneKey)?.[1]
+    if (chatId) targetIds.add(chatId)
     if (targetIds.size === 0) return
 
     const matchedSessions = this.sessions
@@ -1230,10 +1285,16 @@ export class MessagePipeline {
 
     for (const rec of matchedSessions) {
       const bot = this.botStore.getConfig(rec.botId)
-      if (!bot || !bot.enabled || bot.proactiveAlerts === false) continue
-
-      const chatKey = `${bot.id}::${rec.sessionKey}`
-      if (this.runningChats.has(chatKey)) continue
+      if (!bot || !bot.enabled || bot.proactiveAlerts === false || rec.paused) continue
+      const anchor = rec.chatType === 'topic' ? topicAnchor(rec) :
+        rec.threadId?.startsWith('om_') ? rec.threadId : undefined
+      if (rec.chatType === 'topic' && (!anchor || !rec.contextSynced)) continue
+      if (this.isChatBusy(bot.id, rec.sessionKey)) continue
+      if (rec.chatType === 'topic' && questionSource(bot)) {
+        const waiting = await this.checkQuestionsForBot(bot, AbortSignal.timeout(10_000))
+        if (waiting.has(rec.sessionKey) || this.sessions.get(bot.id, rec.sessionKey) !== rec ||
+            this.botStore.getConfig(bot.id) !== bot || this.isChatBusy(bot.id, rec.sessionKey)) continue
+      }
 
       const client = this.botManager?.getClient(bot.id)
       if (!client) continue
@@ -1247,8 +1308,8 @@ export class MessagePipeline {
             : `${titlePrefix}（会话 \`${sessionLabel}\`）当前处于 **${state}** 状态，等待你在 Orca 中介入或确认。`
         await sendCardReply(client, {
           chatId: rec.chatId,
-          ...(rec.chatType !== 'p2p' && rec.threadId?.startsWith('om_')
-            ? { replyToMessageId: rec.threadId, replyInThread: true }
+          ...(rec.chatType !== 'p2p' && anchor
+            ? { replyToMessageId: anchor, replyInThread: true }
             : {}),
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
