@@ -4221,10 +4221,11 @@ describe('Offline messages, recalls and cancellation', () => {
   it('resumes only coordinator replies to worker mail after the bound Feishu turn', () => {
     const user = (text: string) => ({ kind: 'message', role: 'user', text })
     const answer = (text: string) => ({ kind: 'message', role: 'assistant', text })
+    const question = user('──── From: DISPATCH:CTX_123 (dispatch:ctx_123) (question) ────\nSubject: choice')
     const report = user('──── From: STRUCTWORKER_A (structworker_a) (worker_done) ────\nSubject: result')
     const entries = [
       user('[FEISHU_RUN_ID:abc]\n\nrequest'), answer('delegated'),
-      report, answer('private progress'), { kind: 'tool' }, answer('Which build?<followups>Web|Mini</followups>'),
+      question, answer('private progress'), { kind: 'tool' }, answer('Which build?<followups>Web|Mini</followups>'),
       user('──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: status'), answer('NO_REPLY'),
       report, answer('ready'), user('local prompt'), answer('private'), report, answer('unrelated')
     ]
