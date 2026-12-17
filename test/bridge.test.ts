@@ -4230,10 +4230,11 @@ describe('Offline messages, recalls and cancellation', () => {
       report, answer('ready'), user('local prompt'), answer('private'), report, answer('unrelated')
     ]
     const updates = topicReplies(entries, 'abc')
+    assert.ok(updates)
     assert.deepEqual(updates.map(u => u.text), ['Which build?<followups>Web|Mini</followups>', 'ready'])
     assert.deepEqual(topicReplies(entries.slice(2), updates[0]!.id), [updates[1]])
-    assert.deepEqual(topicReplies(entries, updates[1]!.id), [])
-    assert.deepEqual(topicReplies(entries, 'another-topic'), [])
+    assert.equal(topicReplies(entries, updates[1]!.id), null) // the local turn owns the remainder
+    assert.equal(topicReplies(entries, 'another-topic'), null)
   })
 
   it('ignores messages created before the bot started unless disabled', async (t) => {
@@ -5839,18 +5840,15 @@ describe('Delegated Orca Chat replies', () => {
       report1, answer('first'), report2, answer('second')
     ]
     const updates = topicReplies(full, 'run-1')
+    assert.ok(updates)
     assert.deepEqual(updates.map((u) => u.text), ['first', 'second'])
     const window = [report1, answer('first'), report2, answer('second')]
     assert.deepEqual(
-      topicReplies(window, updates[0]!.id, { cursorTruncated: true }).map((u) => u.text),
+      topicReplies(window, updates[0]!.id)?.map((u) => u.text),
       ['second']
     )
-    assert.deepEqual(topicReplies(window, updates[1]!.id, { cursorTruncated: true }), [])
-    assert.deepEqual(
-      topicReplies(window, 'run-old', { cursorTruncated: true }).map((u) => u.text),
-      ['first', 'second']
-    )
-    assert.deepEqual(topicReplies(window, 'run-old'), [])
+    assert.deepEqual(topicReplies(window, updates[1]!.id), [])
+    assert.equal(topicReplies(window, 'run-old'), null)
   })
 
   it('delivers multiple pending delegated envelopes once each and skips NO_REPLY', { timeout: 15000 }, async (t) => {
@@ -5910,7 +5908,7 @@ describe('Delegated Orca Chat replies', () => {
     assert.equal(cards.length, 2)
   })
 
-  it('recovers replies when the rolling transcript window dropped the cursor and retries while working', { timeout: 15000 }, async (t) => {
+  it('falls back to status only for a missing or truncated cursor and retries while working', { timeout: 15000 }, async (t) => {
     const sessionId = '77777777-7777-4777-8777-777777777777'
     const bot = makeBot({
       id: 'bot-window',
@@ -5958,15 +5956,23 @@ describe('Delegated Orca Chat replies', () => {
     })
     const pipeline = makePipeline({ bot, sessions, client })
 
-    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
-
+    const event = { ...completedEvent(sessionId), title: '本地任务标题' }
+    await pipeline.handleOrcaAgentStatusChanged(event)
     assert.equal(reads, 3)
     assert.equal(cards.length, 1)
-    assert.match(String(cards[0]?.req.data.content), /迟到的 worker 结果/)
-    assert.match(String(cards[0]?.req.data.uuid ?? ''), /^[0-9a-f]{32}$/)
+    assert.match(String(cards[0]?.req.data.content), /已完成执行/)
+    assert.doesNotMatch(String(cards[0]?.req.data.content), /迟到的 worker 结果|本地任务标题/)
+    assert.equal(sessions.get(bot.id, record.sessionKey)?.topicCursor, 'run-old')
 
-    // The next done event is a no-op: the same reply must not be sent twice.
-    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
-    assert.equal(cards.length, 1)
+    // A pre-upgrade binding has no cursor; it still gets the legacy status
+    // card without reading any transcript. Redelivery uses the same Feishu UUID.
+    await sessions.appendTurn({ ...record, userText: 'old', assistantText: 'old', maxHistoryTurns: 5 })
+    assert.equal(sessions.get(bot.id, record.sessionKey)?.topicCursor, undefined)
+    await pipeline.handleOrcaAgentStatusChanged(event)
+    assert.equal(reads, 3)
+    assert.equal(cards.length, 2)
+    assert.match(String(cards[1]?.req.data.content), /已完成执行/)
+    assert.match(String(cards[1]?.req.data.uuid), /^[0-9a-f]{32}$/)
+    assert.equal(cards[1]?.req.data.uuid, cards[0]?.req.data.uuid)
   })
 })

@@ -134710,22 +134710,9 @@ function replyId(source, text) {
   return createHash("sha256").update(source).update("\0").update(text).digest("hex").slice(0, 32);
 }
 __name(replyId, "replyId");
-function topicReplies(entries, cursor, options = {}) {
-  const cursorInWindow = (() => {
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i];
-      if (entry.kind !== "message" || entry.role !== "user") continue;
-      const source = entry.text ?? "";
-      if (ownsFeishuPrompt(source, cursor)) return true;
-      if (!ORCA_ENVELOPE_RE.test(source)) continue;
-      const { text, next } = envelopeReply(entries, i);
-      if (text && text !== "NO_REPLY" && replyId(source, text) === cursor) return true;
-      i = next - 1;
-    }
-    return false;
-  })();
+function topicReplies(entries, cursor) {
   const replies = [];
-  let active = options.cursorTruncated === true && !cursorInWindow;
+  let active = false;
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (entry.kind !== "message" || entry.role !== "user") continue;
@@ -134735,7 +134722,7 @@ function topicReplies(entries, cursor, options = {}) {
       continue;
     }
     if (!ORCA_ENVELOPE_RE.test(source)) {
-      if (active) break;
+      if (active) return replies.length ? replies : null;
       continue;
     }
     const { text, next } = envelopeReply(entries, i);
@@ -134745,7 +134732,7 @@ function topicReplies(entries, cursor, options = {}) {
     if (id === cursor) active = true;
     else if (active) replies.push({ id, text });
   }
-  return replies;
+  return active ? replies : null;
 }
 __name(topicReplies, "topicReplies");
 async function readTopicReplies(sessionId, cursor, environment = "local") {
@@ -134774,7 +134761,7 @@ async function readTopicReplies(sessionId, cursor, environment = "local") {
   const returnedId = result?.orcaSessionId ? normalizeUuid(result.orcaSessionId) : "";
   if (returnedId !== normalizedId || result?.kind !== "chat" || result?.state !== "done") return [];
   const entries = result.entries ?? [];
-  return topicReplies(entries, cursor, { cursorTruncated: result.limited === true });
+  return topicReplies(entries, cursor);
 }
 __name(readTopicReplies, "readTopicReplies");
 function normalizeUuid(raw) {
@@ -140636,7 +140623,7 @@ ${enriched.warnings.join("\n")}` : "";
       cardJson
     });
   }
-  async handleOrcaAgentStatusChanged(event2) {
+  async handleOrcaAgentStatusChanged(event2, deferredFor) {
     const state = event2.mainAgent?.state ?? event2.state;
     if (state !== "blocked" && state !== "waiting" && state !== "done") {
       return;
@@ -140659,6 +140646,7 @@ ${enriched.warnings.join("\n")}` : "";
       return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) || rec.chatType !== "group" && paneSessionId === recSessionId;
     });
     for (const rec of matchedSessions) {
+      if (deferredFor && (deferredFor.botId !== rec.botId || deferredFor.sessionKey !== rec.sessionKey)) continue;
       const bot = this.botStore.getConfig(rec.botId);
       if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue;
       const topicDone = state === "done" && rec.chatType !== "group" && rec.orcaSurface === "chat";
@@ -140673,10 +140661,13 @@ ${enriched.warnings.join("\n")}` : "";
         const fallback = rec.chatType === "topic" ? rec.lastFeishuTriggerId : void 0;
         const anchor = rec.chatType === "p2p" ? void 0 : rec.threadId?.startsWith("om_") ? rec.threadId : fallback;
         if (rec.chatType === "topic" && !anchor?.startsWith("om_")) continue;
-        if (topicDone) {
-          if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || rec.chatType === "topic" && bot.shareGroupSession) continue;
+        const replies = topicDone && rec.topicCursor && rec.orcaSessionId && rec.contextSynced && !(rec.chatType === "topic" && bot.shareGroupSession) ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
+          this.logs.warn("pipeline", `Could not read delegated replies: ${String(err)}`, bot.id);
+          return null;
+        }) : null;
+        if (this.sessions.get(bot.id, rec.sessionKey) !== rec || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) continue;
+        if (replies !== null) {
           let current = rec;
-          const replies = await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment);
           this.logs.info("pipeline", `Delegated replies (${rec.chatType}): ${replies.length} pending`, bot.id);
           for (const { id, text } of replies) {
             if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) break;
@@ -140707,11 +140698,19 @@ ${enriched.warnings.join("\n")}` : "";
           }
           continue;
         }
+        if (deferredFor) continue;
         const sessionLabel = (rec.orcaSessionId ?? event2.sessionId ?? event2.paneKey).slice(0, 8);
-        const titlePrefix = event2.title?.trim() ? `**${event2.title.trim()}** ` : "";
+        const titlePrefix = !topicDone && event2.title?.trim() ? `**${event2.title.trim()}** ` : "";
         const summary = state === "done" ? `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002` : `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5F53\u524D\u5904\u4E8E **${state}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`;
         await sendCardReply(client, {
           chatId: rec.chatId,
+          ...topicDone ? { uuid: createHash4("sha256").update(JSON.stringify([
+            "done",
+            bot.id,
+            rec.sessionKey,
+            rec.orcaSessionId,
+            event2.mainAgent?.stateStartedAt ?? event2.receivedAt
+          ])).digest("hex").slice(0, 32) } : {},
           ...rec.chatType !== "p2p" && anchor?.startsWith("om_") ? { replyToMessageId: anchor, replyInThread: true } : {},
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
@@ -141493,7 +141492,9 @@ ${footer}`;
       this.withJournal((journal) => journal.close(taskId));
       this.botManager.adjustActiveTasks(params.bot.id, -1);
       await this.removeWorkingReaction(params.client, execState.reaction);
-      if (execState.topicDone && !controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone);
+      if (execState.topicDone && !controller.signal.aborted) {
+        await this.handleOrcaAgentStatusChanged(execState.topicDone, { botId: params.bot.id, sessionKey: params.sessionKey });
+      }
     }
   }
   async waitForClient(botId, timeoutMs) {
@@ -141515,7 +141516,7 @@ ${footer}`;
       this.runningByMessageId.delete(`${rec.botId}::${execState.triggerMessageId}`);
     }
     this.botManager.adjustActiveTasks(rec.botId, -1);
-    if (execState.topicDone && !execState.controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone);
+    if (execState.topicDone && !execState.controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone, rec);
   }
   /**
    * Answers the Feishu runs that were still open when the worker last stopped.

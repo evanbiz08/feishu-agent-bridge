@@ -1214,7 +1214,10 @@ export class MessagePipeline {
     })
   }
 
-  async handleOrcaAgentStatusChanged(event: OrcaAgentStatusChangedEvent): Promise<void> {
+  async handleOrcaAgentStatusChanged(
+    event: OrcaAgentStatusChangedEvent,
+    deferredFor?: { botId: string; sessionKey: string }
+  ): Promise<void> {
     const state = event.mainAgent?.state ?? event.state
     if (state !== 'blocked' && state !== 'waiting' && state !== 'done') {
       return
@@ -1245,6 +1248,7 @@ export class MessagePipeline {
       })
 
     for (const rec of matchedSessions) {
+      if (deferredFor && (deferredFor.botId !== rec.botId || deferredFor.sessionKey !== rec.sessionKey)) continue
       const bot = this.botStore.getConfig(rec.botId)
       if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue
 
@@ -1265,10 +1269,17 @@ export class MessagePipeline {
           ? undefined
           : rec.threadId?.startsWith('om_') ? rec.threadId : fallback
         if (rec.chatType === 'topic' && !anchor?.startsWith('om_')) continue
-        if (topicDone) {
-          if (!rec.topicCursor || !rec.orcaSessionId || !rec.contextSynced || (rec.chatType === 'topic' && bot.shareGroupSession)) continue
+        const replies = topicDone && rec.topicCursor && rec.orcaSessionId && rec.contextSynced &&
+          !(rec.chatType === 'topic' && bot.shareGroupSession)
+          ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
+              this.logs.warn('pipeline', `Could not read delegated replies: ${String(err)}`, bot.id)
+              return null
+            })
+          : null
+        if (this.sessions.get(bot.id, rec.sessionKey) !== rec || this.isChatBusy(bot.id, rec.sessionKey) ||
+            this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) continue
+        if (replies !== null) {
           let current = rec
-          const replies = await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment)
           this.logs.info('pipeline', `Delegated replies (${rec.chatType}): ${replies.length} pending`, bot.id)
           for (const { id, text } of replies) {
             if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) ||
@@ -1289,14 +1300,19 @@ export class MessagePipeline {
           }
           continue
         }
+        // The active Feishu turn already provides its own completion card.
+        if (deferredFor) continue
         const sessionLabel = (rec.orcaSessionId ?? event.sessionId ?? event.paneKey).slice(0, 8)
-        const titlePrefix = event.title?.trim() ? `**${event.title.trim()}** ` : ''
+        const titlePrefix = !topicDone && event.title?.trim() ? `**${event.title.trim()}** ` : ''
         const summary =
           state === 'done'
             ? `${titlePrefix}（会话 \`${sessionLabel}\`）已完成执行，可直接发消息继续。`
             : `${titlePrefix}（会话 \`${sessionLabel}\`）当前处于 **${state}** 状态，等待你在 Orca 中介入或确认。`
         await sendCardReply(client, {
           chatId: rec.chatId,
+          ...(topicDone ? { uuid: createHash('sha256').update(JSON.stringify([
+            'done', bot.id, rec.sessionKey, rec.orcaSessionId, event.mainAgent?.stateStartedAt ?? event.receivedAt
+          ])).digest('hex').slice(0, 32) } : {}),
           ...(rec.chatType !== 'p2p' && anchor?.startsWith('om_')
             ? { replyToMessageId: anchor, replyInThread: true }
             : {}),
@@ -2228,7 +2244,9 @@ export class MessagePipeline {
       this.withJournal((journal) => journal.close(taskId))
       this.botManager.adjustActiveTasks(params.bot.id, -1)
       await this.removeWorkingReaction(params.client, execState.reaction)
-      if (execState.topicDone && !controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone)
+      if (execState.topicDone && !controller.signal.aborted) {
+        await this.handleOrcaAgentStatusChanged(execState.topicDone, { botId: params.bot.id, sessionKey: params.sessionKey })
+      }
     }
   }
   private async waitForClient(botId: string, timeoutMs: number): Promise<Lark.Client | undefined> {
@@ -2254,7 +2272,7 @@ export class MessagePipeline {
       this.runningByMessageId.delete(`${rec.botId}::${execState.triggerMessageId}`)
     }
     this.botManager.adjustActiveTasks(rec.botId, -1)
-    if (execState.topicDone && !execState.controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone)
+    if (execState.topicDone && !execState.controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone, rec)
   }
 
   /**

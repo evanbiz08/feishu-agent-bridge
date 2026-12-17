@@ -57,8 +57,6 @@ interface OrcaReadResult {
   agent?: string
   entries?: OrcaReadEntry[]
   state?: 'working' | 'blocked' | 'waiting' | 'done' | string
-  /** True when older entries were omitted because of --limit. */
-  limited?: boolean
 }
 
 interface OrcaShowPlace {
@@ -817,30 +815,11 @@ function replyId(source: string, text: string): string {
 
 // A Feishu turn ends before its workers report back. Only the coordinating
 // chat's final answer to each subsequent Orca envelope belongs to the topic.
-export function topicReplies(
-  entries: OrcaReadEntry[],
-  cursor: string,
-  options: { cursorTruncated?: boolean } = {}
-) {
-  const cursorInWindow = (() => {
-    for (let i = 0; i < entries.length; i++) {
-      const entry = entries[i]!
-      if (entry.kind !== 'message' || entry.role !== 'user') continue
-      const source = entry.text ?? ''
-      if (ownsFeishuPrompt(source, cursor)) return true
-      if (!ORCA_ENVELOPE_RE.test(source)) continue
-      const { text, next } = envelopeReply(entries, i)
-      if (text && text !== 'NO_REPLY' && replyId(source, text) === cursor) return true
-      i = next - 1
-    }
-    return false
-  })()
+export function topicReplies(entries: OrcaReadEntry[], cursor: string) {
   const replies: { id: string; text: string }[] = []
-  // `orca agent read` returns the newest 100 entries. If the stored cursor is
-  // older than that window, every complete envelope in it is newer than the
-  // cursor and still belongs to the topic. When the cursor is still present,
-  // only entries after it are new.
-  let active = options.cursorTruncated === true && !cursorInWindow
+  // A truncated window can hide a local prompt as well as the Feishu cursor.
+  // null = no proven owner; [] = owned turn, nothing new to deliver.
+  let active = false
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i]!
     if (entry.kind !== 'message' || entry.role !== 'user') continue
@@ -850,7 +829,7 @@ export function topicReplies(
       continue
     }
     if (!ORCA_ENVELOPE_RE.test(source)) {
-      if (active) break // a local prompt or another Feishu run owns the rest
+      if (active) return replies.length ? replies : null // a different turn owns the rest
       continue
     }
     const { text, next } = envelopeReply(entries, i)
@@ -860,7 +839,7 @@ export function topicReplies(
     if (id === cursor) active = true
     else if (active) replies.push({ id, text })
   }
-  return replies
+  return active ? replies : null
 }
 
 export async function readTopicReplies(sessionId: string, cursor: string, environment = 'local') {
@@ -885,7 +864,7 @@ export async function readTopicReplies(sessionId: string, cursor: string, enviro
   const returnedId = result?.orcaSessionId ? normalizeUuid(result.orcaSessionId) : ''
   if (returnedId !== normalizedId || result?.kind !== 'chat' || result?.state !== 'done') return []
   const entries = result.entries ?? []
-  return topicReplies(entries, cursor, { cursorTruncated: result.limited === true })
+  return topicReplies(entries, cursor)
 }
 
 export function normalizeUuid(raw: string): string {
