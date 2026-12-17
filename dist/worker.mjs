@@ -24407,7 +24407,7 @@ var require_websocket = __commonJS({
     var net = __require("net");
     var querystring = __require("querystring");
     var tls = __require("tls");
-    var { randomBytes, createHash: createHash4 } = __require("crypto");
+    var { randomBytes, createHash: createHash5 } = __require("crypto");
     var { Duplex, Readable } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate = require_permessage_deflate();
@@ -25107,7 +25107,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash4("sha1").update(key + GUID).digest("base64");
+        const digest = createHash5("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -25518,7 +25518,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = __require("events");
     var http = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash4 } = __require("crypto");
+    var { createHash: createHash5 } = __require("crypto");
     var extension = require_extension();
     var PerMessageDeflate = require_permessage_deflate();
     var subprotocol = require_subprotocol();
@@ -25831,7 +25831,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash4("sha1").update(key + GUID).digest("base64");
+        const digest = createHash5("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -134037,7 +134037,7 @@ async function probeVersion(binaryPath) {
 __name(probeVersion, "probeVersion");
 
 // src/worker/agents/orcaSessionRunner.ts
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -134693,6 +134693,77 @@ async function inspectSession(orcaBin, orcaSessionId, signal, environment = "loc
   };
 }
 __name(inspectSession, "inspectSession");
+var ORCA_ENVELOPE_RE = /^──── From: (?:STRUCTWORKER_[\w-]+|DISPATCH:CTX_[\w-]+|ORCA:ITEMS) .* ────\r?\n/;
+function envelopeReply(entries, start) {
+  let text = "";
+  let i = start + 1;
+  while (i < entries.length) {
+    const next = entries[i];
+    if (next.kind === "message" && next.role === "user") break;
+    if (next.kind === "message" && next.role === "assistant") text = next.text?.trim() ?? "";
+    i++;
+  }
+  return { text, next: i };
+}
+__name(envelopeReply, "envelopeReply");
+function replyId(source, text) {
+  return createHash("sha256").update(source).update("\0").update(text).digest("hex").slice(0, 32);
+}
+__name(replyId, "replyId");
+function topicReplies(entries, cursor) {
+  const replies = [];
+  let active = false;
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    if (entry.kind !== "message" || entry.role !== "user") continue;
+    const source = entry.text ?? "";
+    if (ownsFeishuPrompt(source, cursor)) {
+      active = true;
+      continue;
+    }
+    if (!ORCA_ENVELOPE_RE.test(source)) {
+      if (active) return replies.length ? replies : null;
+      continue;
+    }
+    const { text, next } = envelopeReply(entries, i);
+    i = next - 1;
+    if (!text || text === "NO_REPLY") continue;
+    const id = replyId(source, text);
+    if (id === cursor) active = true;
+    else if (active) replies.push({ id, text });
+  }
+  return active ? replies : null;
+}
+__name(topicReplies, "topicReplies");
+async function readTopicReplies(sessionId, cursor, environment = "local") {
+  const bin = await resolveOrcaBinary();
+  if (!bin) throw new Error("Orca CLI unavailable");
+  const normalizedId = normalizeUuid(sessionId);
+  const read = /* @__PURE__ */ __name(() => runOrcaJson(bin, [
+    "agent",
+    "read",
+    "orca_session_id:" + normalizedId,
+    "--limit",
+    "100",
+    "--environment",
+    environment
+  ], AbortSignal.timeout(1e4)), "read");
+  let result;
+  let ok2 = false;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (attempt > 0) await sleep(500);
+    const res = await read();
+    result = res.result;
+    ok2 = res.ok === true;
+    if (!ok2 || result?.state !== "working") break;
+  }
+  if (!ok2) throw new Error("Could not read bound Orca Chat");
+  const returnedId = result?.orcaSessionId ? normalizeUuid(result.orcaSessionId) : "";
+  if (returnedId !== normalizedId || result?.kind !== "chat" || result?.state !== "done") return [];
+  const entries = result.entries ?? [];
+  return topicReplies(entries, cursor);
+}
+__name(readTopicReplies, "readTopicReplies");
 function normalizeUuid(raw) {
   let out = raw.trim();
   if (out.startsWith("orca_session_id:")) {
@@ -136262,7 +136333,7 @@ function escapeHostTags(text) {
 __name(escapeHostTags, "escapeHostTags");
 
 // src/worker/feishu/docReader.ts
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 import { writeFile as writeFile2 } from "node:fs/promises";
 import path5 from "node:path";
 var FEISHU_DOC_LIMITS = {
@@ -136414,7 +136485,7 @@ async function readFeishuDocs(params) {
       title ||= text.split("\n").find((l) => l.trim())?.trim().slice(0, 60) || link.token;
       const doc = { title, url: link.url, text, truncated: false };
       if (text.length > limits.maxInlineChars) {
-        const hash = createHash("sha1").update(link.token).digest("hex").slice(0, 8);
+        const hash = createHash2("sha1").update(link.token).digest("hex").slice(0, 8);
         const file = path5.join(params.dir, `feishu_doc_${safeName(title)}_${hash}.txt`);
         await writeFile2(file, text, { encoding: "utf8", mode: 384 });
         doc.text = text.slice(0, limits.maxInlineChars);
@@ -137267,6 +137338,7 @@ var FeishuBotManager = class {
               botId,
               action: "followup",
               prompt: val.prompt,
+              ...typeof val.topicCursor === "string" ? { topicCursor: val.topicCursor } : {},
               chatId,
               chatType,
               ...typeof val.threadId === "string" && val.threadId ? { threadId: val.threadId } : {},
@@ -137672,7 +137744,7 @@ var QrOnboardingManager = class {
 };
 
 // src/worker/pipeline.ts
-import { createHash as createHash3, randomUUID as randomUUID7 } from "node:crypto";
+import { createHash as createHash4, randomUUID as randomUUID7 } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import os6 from "node:os";
 import path11 from "node:path";
@@ -137930,6 +138002,7 @@ function buildReplyCard(params) {
                 type: "callback",
                 value: {
                   action: "followup",
+                  ...gf.topicCursor ? { topicCursor: gf.topicCursor } : {},
                   botId: gf.botId,
                   chatId: gf.chatId,
                   chatType: gf.chatType,
@@ -138137,6 +138210,7 @@ async function sendCardReply(client, params) {
         data: {
           msg_type: "interactive",
           content: params.cardJson,
+          ...params.uuid ? { uuid: params.uuid } : {},
           ...params.replyInThread ? { reply_in_thread: true } : {}
         }
       })
@@ -138146,7 +138220,12 @@ async function sendCardReply(client, params) {
   const res = await withFeishuRetry(
     () => client.im.v1.message.create({
       params: { receive_id_type: "chat_id" },
-      data: { receive_id: params.chatId, msg_type: "interactive", content: params.cardJson }
+      data: {
+        receive_id: params.chatId,
+        msg_type: "interactive",
+        content: params.cardJson,
+        ...params.uuid ? { uuid: params.uuid } : {}
+      }
     })
   );
   return res?.data?.message_id;
@@ -138525,7 +138604,7 @@ var FeishuCotProgress = class {
 };
 
 // src/worker/feishu/multimodal.ts
-import { createHash as createHash2, randomUUID as randomUUID6 } from "node:crypto";
+import { createHash as createHash3, randomUUID as randomUUID6 } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, open, readdir as readdir2, readFile as readFile2, rename, rm as rm2, stat as stat2 } from "node:fs/promises";
 import os4 from "node:os";
@@ -138620,7 +138699,7 @@ async function pruneOldMedia(dir, now) {
 __name(pruneOldMedia, "pruneOldMedia");
 async function downloadMessageImage(client, dir, messageId, fileKey, identity) {
   if (!fileKey) throw new Error("Missing image key");
-  const id = createHash2("sha256").update(JSON.stringify([identity, messageId, fileKey])).digest("hex");
+  const id = createHash3("sha256").update(JSON.stringify([identity, messageId, fileKey])).digest("hex");
   const base = path8.join(dir, `screenshot_${id}`);
   for (const ext of [".png", ".jpg", ".webp", ".gif", ".bmp"]) {
     const cached = await stat2(base + ext).catch(() => void 0);
@@ -138699,7 +138778,7 @@ function createContextFileReader(client, botId, logs, target = {}) {
   let timeout;
   async function download(messageId, file, key) {
     const dir = await ensureMediaDir(botId);
-    const id = createHash2("sha256").update(key).digest("hex").slice(0, 24);
+    const id = createHash3("sha256").update(key).digest("hex").slice(0, 24);
     const name = sanitizeFileName(file.fileName || (file.kind === "audio" ? "voice.opus" : "attachment.bin"));
     const finalPath = path8.join(dir, `file_${id}_${name}`);
     const cached = await stat2(finalPath).catch(() => void 0);
@@ -139481,12 +139560,22 @@ var SessionStore = class {
       orcaSurface: existing?.orcaSurface,
       lastFeishuTriggerId: existing?.lastFeishuTriggerId,
       lastFeishuTriggerTimeMs: existing?.lastFeishuTriggerTimeMs,
+      topicCursor: params.chatType === "group" ? void 0 : params.taskId,
       turns: trimmed,
       updatedAt: now
     };
     this.sessions.set(key, rec);
     await this.persist();
     return rec;
+  }
+  async advanceTopic(rec, topicCursor) {
+    const key = this.mapKey(rec.botId, rec.sessionKey);
+    const next = { ...rec, topicCursor };
+    if (this.sessions.get(key) === rec) {
+      this.sessions.set(key, next);
+      await this.persist();
+    }
+    return next;
   }
   async bindOrcaSession(params) {
     const key = this.mapKey(params.botId, params.sessionKey);
@@ -139495,6 +139584,7 @@ var SessionStore = class {
       ...existing,
       chatType: params.chatType,
       threadId: params.threadId ?? existing.threadId,
+      topicCursor: existing.orcaSessionId === params.orcaSessionId ? existing.topicCursor : void 0,
       turns: existing.orcaSessionId === params.orcaSessionId ? existing.turns : [],
       contextSynced: existing.orcaSessionId === params.orcaSessionId ? existing.contextSynced : false,
       orcaSessionId: params.orcaSessionId,
@@ -139531,6 +139621,7 @@ var SessionStore = class {
     delete next.orcaHandle;
     delete next.orcaSurface;
     delete next.contextSynced;
+    delete next.topicCursor;
     delete next.lastFeishuTriggerId;
     delete next.lastFeishuTriggerTimeMs;
     this.sessions.set(key, next);
@@ -139735,7 +139826,7 @@ Before acting, read and follow the rules in ${resolvedDir}.${fileHint} Read only
 }
 __name(buildContextPrompt, "buildContextPrompt");
 function sessionOutputDir(dataDir, botId, sessionKey) {
-  const shortKey = createHash3("sha256").update(`${botId}::${sessionKey}`).digest("hex").slice(0, 12);
+  const shortKey = createHash4("sha256").update(`${botId}::${sessionKey}`).digest("hex").slice(0, 12);
   return path11.join(dataDir, "out", shortKey);
 }
 __name(sessionOutputDir, "sessionOutputDir");
@@ -140532,32 +140623,95 @@ ${enriched.warnings.join("\n")}` : "";
       cardJson
     });
   }
-  async handleOrcaAgentStatusChanged(event2) {
+  async handleOrcaAgentStatusChanged(event2, deferredFor) {
     const state = event2.mainAgent?.state ?? event2.state;
     if (state !== "blocked" && state !== "waiting" && state !== "done") {
       return;
     }
-    const targetIds = new Set(
-      [event2.sessionId, event2.terminalId, event2.paneKey].filter(
-        (v) => typeof v === "string" && v.trim().length > 0
-      )
+    const rawTargets = [event2.sessionId, event2.terminalId, event2.paneKey].filter(
+      (v) => typeof v === "string" && v.trim().length > 0
     );
+    const targetIds = new Set(rawTargets);
+    for (const raw of rawTargets) {
+      if (raw.startsWith("orca_session_id:") || raw.startsWith("structured-agent-session-")) {
+        const normalized = normalizeUuid(raw);
+        if (normalized) targetIds.add(normalized);
+      }
+    }
+    const paneSessionId = event2.paneKey?.startsWith("structured-agent-session-") ? normalizeUuid(event2.paneKey) : void 0;
     if (targetIds.size === 0) return;
-    const matchedSessions = this.sessions.listAll().filter((rec) => rec.orcaSessionId && targetIds.has(rec.orcaSessionId));
+    const matchedSessions = this.sessions.listAll().filter((rec) => {
+      if (!rec.orcaSessionId) return false;
+      const recSessionId = normalizeUuid(rec.orcaSessionId);
+      return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) || rec.chatType !== "group" && paneSessionId === recSessionId;
+    });
     for (const rec of matchedSessions) {
+      if (deferredFor && (deferredFor.botId !== rec.botId || deferredFor.sessionKey !== rec.sessionKey)) continue;
       const bot = this.botStore.getConfig(rec.botId);
-      if (!bot || !bot.enabled || bot.proactiveAlerts === false) continue;
-      const chatKey = `${bot.id}::${rec.sessionKey}`;
-      if (this.runningChats.has(chatKey)) continue;
+      if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue;
+      const topicDone = state === "done" && rec.chatType !== "group" && rec.orcaSurface === "chat";
+      const running = this.runningChats.get(`${bot.id}::${rec.sessionKey}`);
+      if (running && topicDone) {
+        running.topicDone = event2;
+      }
+      if (this.isChatBusy(bot.id, rec.sessionKey)) continue;
       const client = this.botManager?.getClient(bot.id);
       if (!client) continue;
       try {
+        const fallback = rec.chatType === "topic" ? rec.lastFeishuTriggerId : void 0;
+        const anchor = rec.chatType === "p2p" ? void 0 : rec.threadId?.startsWith("om_") ? rec.threadId : fallback;
+        if (rec.chatType === "topic" && !anchor?.startsWith("om_")) continue;
+        const replies = topicDone && rec.topicCursor && rec.orcaSessionId && rec.contextSynced && !(rec.chatType === "topic" && bot.shareGroupSession) ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
+          this.logs.warn("pipeline", `Could not read delegated replies: ${String(err)}`, bot.id);
+          return null;
+        }) : null;
+        if (this.sessions.get(bot.id, rec.sessionKey) !== rec || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) continue;
+        if (replies !== null) {
+          let current = rec;
+          this.logs.info("pipeline", `Delegated replies (${rec.chatType}): ${replies.length} pending`, bot.id);
+          for (const { id, text } of replies) {
+            if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) break;
+            const { cleanText, suggestions } = extractAiFollowUps(text);
+            if (!cleanText || cleanText === "NO_REPLY") continue;
+            const messageId = await sendCardReply(client, {
+              chatId: rec.chatId,
+              replyToMessageId: anchor,
+              replyInThread: rec.chatType === "topic",
+              uuid: id,
+              cardJson: buildReplyCard({
+                title: bot.name,
+                status: "done",
+                body: cleanText,
+                groupFollowUps: rec.chatType === "p2p" ? void 0 : {
+                  botId: bot.id,
+                  chatId: rec.chatId,
+                  chatType: rec.chatType,
+                  threadId: rec.threadId,
+                  suggestions,
+                  topicCursor: id
+                }
+              })
+            });
+            if (!messageId) throw new Error("No Feishu receipt for topic reply");
+            if (rec.chatType === "p2p") void pushFeishuFollowUps(client, messageId, suggestions);
+            current = await this.sessions.advanceTopic(current, id);
+          }
+          continue;
+        }
+        if (deferredFor) continue;
         const sessionLabel = (rec.orcaSessionId ?? event2.sessionId ?? event2.paneKey).slice(0, 8);
-        const titlePrefix = event2.title?.trim() ? `**${event2.title.trim()}** ` : "";
+        const titlePrefix = !topicDone && event2.title?.trim() ? `**${event2.title.trim()}** ` : "";
         const summary = state === "done" ? `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002` : `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5F53\u524D\u5904\u4E8E **${state}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`;
         await sendCardReply(client, {
           chatId: rec.chatId,
-          ...rec.chatType !== "p2p" && rec.threadId?.startsWith("om_") ? { replyToMessageId: rec.threadId, replyInThread: true } : {},
+          ...topicDone ? { uuid: createHash4("sha256").update(JSON.stringify([
+            "done",
+            bot.id,
+            rec.sessionKey,
+            rec.orcaSessionId,
+            event2.mainAgent?.stateStartedAt ?? event2.receivedAt
+          ])).digest("hex").slice(0, 32) } : {},
+          ...rec.chatType !== "p2p" && anchor?.startsWith("om_") ? { replyToMessageId: anchor, replyInThread: true } : {},
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,
@@ -140644,6 +140798,12 @@ ${enriched.warnings.join("\n")}` : "";
         bot.shareGroupSession
       );
       const cmd = parseBuiltinCommand(payload.prompt);
+      if (payload.topicCursor) {
+        const bound = this.sessions.get(bot.id, sessionKey);
+        if (!bound?.orcaSessionId || bound.paused || !bot.enabled || bot.proactiveAlerts === false || bound.topicCursor !== payload.topicCursor || !payload.operatorOpenId || bound.senderOpenId !== payload.operatorOpenId || cmd || !evaluateTriggerRules(bot, { ...bound, senderOpenId: payload.operatorOpenId, mentionedBot: true }).allowed || this.isChatBusy(bot.id, sessionKey)) {
+          return { toast: { type: "warning", content: "\u4EC5\u53D1\u8D77\u4EBA\u53EF\u5728\u539F\u8BDD\u9898\u56DE\u7B54\u5F53\u524D\u95EE\u9898\u3002" } };
+        }
+      }
       if (cmd) {
         void this.handleBuiltinCommand(
           bot,
@@ -140677,8 +140837,9 @@ ${enriched.warnings.join("\n")}` : "";
         ...payload.threadId ? { threadId: payload.threadId } : {},
         existingSession: followSession,
         snapshot: true
-      }).then(
-        (recentChatContext) => this.dispatchPrompt({
+      }).then((recentChatContext) => {
+        if (payload.topicCursor && this.sessions.get(bot.id, sessionKey) !== followSession) return;
+        return this.dispatchPrompt({
           bot,
           client,
           chatId: payload.chatId,
@@ -140689,8 +140850,8 @@ ${enriched.warnings.join("\n")}` : "";
           sessionKey,
           prompt: payload.prompt.trim(),
           ...recentChatContext ? { recentChatContext } : {}
-        })
-      ).catch((err) => {
+        });
+      }).catch((err) => {
         this.logs.error("pipeline", `Follow-up card action failed: ${String(err)}`, bot.id);
       });
       return { toast: { type: "success", content: `\u5DF2\u53D1\u9001\u8FFD\u95EE\uFF1A${payload.prompt}` } };
@@ -140967,11 +141128,10 @@ ${enriched.warnings.join("\n")}` : "";
         recentChatContext: params.recentChatContext,
         quotedMessageContext: params.quotedMessageContext
       });
+      const topicRules = recordChatType !== "group" && params.bot.proactiveAlerts !== false ? "On later worker reports, reply here for this Feishu conversation with progress, blockers or delivery. Use NO_REPLY only for internal updates. Ask business questions here with choices and wait for the Feishu reply instead of an Orca-only ask. Native permissions still require Orca approval." : void 0;
       const result = await adapter.run(
         {
-          prompt: `${fileOutputContext}
-
-${agentPrompt}`,
+          prompt: [topicRules, fileOutputContext, agentPrompt].filter(Boolean).join("\n\n"),
           systemPrompt: buildContextPrompt(params.bot, params.cwd),
           injectSystemPrompt,
           model: params.model,
@@ -141227,6 +141387,7 @@ ${footer}`;
           threadId: recordThreadId,
           senderOpenId: params.senderOpenId,
           userText: params.prompt,
+          taskId: topicRules ? taskId : void 0,
           assistantText: rawReplyText,
           maxHistoryTurns: params.bot.maxHistoryTurns
         });
@@ -141331,6 +141492,9 @@ ${footer}`;
       this.withJournal((journal) => journal.close(taskId));
       this.botManager.adjustActiveTasks(params.bot.id, -1);
       await this.removeWorkingReaction(params.client, execState.reaction);
+      if (execState.topicDone && !controller.signal.aborted) {
+        await this.handleOrcaAgentStatusChanged(execState.topicDone, { botId: params.bot.id, sessionKey: params.sessionKey });
+      }
     }
   }
   async waitForClient(botId, timeoutMs) {
@@ -141352,6 +141516,7 @@ ${footer}`;
       this.runningByMessageId.delete(`${rec.botId}::${execState.triggerMessageId}`);
     }
     this.botManager.adjustActiveTasks(rec.botId, -1);
+    if (execState.topicDone && !execState.controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone, rec);
   }
   /**
    * Answers the Feishu runs that were still open when the worker last stopped.
@@ -141726,6 +141891,7 @@ ${footer}`;
         chatType: rec.chatType,
         threadId: rec.threadId,
         senderOpenId: rec.senderOpenId,
+        taskId: bot.proactiveAlerts !== false && rec.chatType !== "group" ? rec.id : void 0,
         userText: rec.prompt,
         assistantText: rawReplyText,
         maxHistoryTurns: bot.maxHistoryTurns

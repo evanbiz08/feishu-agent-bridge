@@ -33,6 +33,7 @@ import type { OrcaRunContext } from '../src/worker/agents/adapters.ts'
 import { buildAugmentedEnv, spawnCli } from '../src/worker/agents/cliRunner.ts'
 import {
   listOrcaAgentModels,
+  topicReplies,
   resolveLinuxOrcaCliPath,
   runViaOrcaWorkspaceSession,
   resolveOrcaBinary,
@@ -4217,6 +4218,25 @@ describe('Offline messages, recalls and cancellation', () => {
     assert.equal(ownsFeishuPrompt('hello [FEISHU_RUN_ID:abc]', 'abc'), false)
   })
 
+  it('resumes only coordinator replies to worker mail after the bound Feishu turn', () => {
+    const user = (text: string) => ({ kind: 'message', role: 'user', text })
+    const answer = (text: string) => ({ kind: 'message', role: 'assistant', text })
+    const question = user('──── From: DISPATCH:CTX_123 (dispatch:ctx_123) (question) ────\nSubject: choice')
+    const report = user('──── From: STRUCTWORKER_A (structworker_a) (worker_done) ────\nSubject: result')
+    const entries = [
+      user('[FEISHU_RUN_ID:abc]\n\nrequest'), answer('delegated'),
+      question, answer('private progress'), { kind: 'tool' }, answer('Which build?<followups>Web|Mini</followups>'),
+      user('──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: status'), answer('NO_REPLY'),
+      report, answer('ready'), user('local prompt'), answer('private'), report, answer('unrelated')
+    ]
+    const updates = topicReplies(entries, 'abc')
+    assert.ok(updates)
+    assert.deepEqual(updates.map(u => u.text), ['Which build?<followups>Web|Mini</followups>', 'ready'])
+    assert.deepEqual(topicReplies(entries.slice(2), updates[0]!.id), [updates[1]])
+    assert.equal(topicReplies(entries, updates[1]!.id), null) // the local turn owns the remainder
+    assert.equal(topicReplies(entries, 'another-topic'), null)
+  })
+
   it('ignores messages created before the bot started unless disabled', async (t) => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'fab-offline-'))
     t.after(() => rm(dir, { recursive: true, force: true }))
@@ -5380,5 +5400,579 @@ describe('Group session cards', () => {
       params: { receive_id_type: 'chat_id' },
       data: { receive_id: 'oc_team', msg_type: 'text', content: JSON.stringify({ text }), uuid: 'same-draft' }
     }])
+  })
+})
+
+describe('Delegated Orca Chat replies', () => {
+  type RecordedCard = { api: 'reply' | 'create'; req: { path?: { message_id?: string }; data: Record<string, unknown> } }
+
+  function recordingClient(cards: RecordedCard[], followUps: unknown[] = []) {
+    return {
+      im: { v1: { message: {
+        reply: async (req: RecordedCard['req']) => {
+          cards.push({ api: 'reply', req })
+          return { data: { message_id: `om_sent_${cards.length}` } }
+        },
+        create: async (req: RecordedCard['req']) => {
+          cards.push({ api: 'create', req })
+          return { data: { message_id: `om_sent_${cards.length}` } }
+        },
+        pushFollowUp: async (req: unknown) => {
+          followUps.push(req)
+          return { data: {} }
+        }
+      } } }
+    } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+  }
+
+  function cardButtons(cardJson: unknown): Array<Record<string, unknown>> {
+    const buttons: Array<Record<string, unknown>> = []
+    const walk = (value: unknown) => {
+      if (!value || typeof value !== 'object') return
+      if (Array.isArray(value)) {
+        for (const item of value) walk(item)
+        return
+      }
+      const record = value as Record<string, unknown>
+      if (record.action === 'followup') buttons.push(record)
+      for (const child of Object.values(record)) walk(child)
+    }
+    walk(cardJson)
+    return buttons
+  }
+
+  async function seedBoundSession(
+    sessions: SessionStore,
+    params: {
+      botId: string
+      sessionKey: string
+      chatId: string
+      chatType: 'p2p' | 'topic' | 'group'
+      threadId?: string
+      senderOpenId?: string
+      sessionId: string
+      taskId: string
+    }
+  ) {
+    await sessions.bindOrcaSession({
+      botId: params.botId,
+      sessionKey: params.sessionKey,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      ...(params.threadId ? { threadId: params.threadId } : {}),
+      ...(params.senderOpenId ? { senderOpenId: params.senderOpenId } : {}),
+      orcaSessionId: params.sessionId,
+      orcaHandle: `orca_session_id:${params.sessionId}`,
+      orcaSurface: 'chat'
+    })
+    await sessions.markContextSynced(params.botId, params.sessionKey)
+    await sessions.appendTurn({
+      botId: params.botId,
+      sessionKey: params.sessionKey,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      ...(params.threadId ? { threadId: params.threadId } : {}),
+      ...(params.senderOpenId ? { senderOpenId: params.senderOpenId } : {}),
+      userText: '启动 worker',
+      assistantText: '已启动一个异步 worker',
+      taskId: params.taskId,
+      maxHistoryTurns: 5
+    })
+  }
+
+  function mockOrcaCli(t: { after: (fn: () => void) => void; mock: { method: Function } }, onRead: (args: string[]) => unknown) {
+    const previousCli = process.env.ORCA_CLI_COMMAND
+    process.env.ORCA_CLI_COMMAND = process.execPath
+    t.after(() => {
+      if (previousCli === undefined) delete process.env.ORCA_CLI_COMMAND
+      else process.env.ORCA_CLI_COMMAND = previousCli
+    })
+    const spawn = childProcess.spawn.bind(childProcess)
+    const calls: string[][] = []
+    t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
+      calls.push(args)
+      const command = args.slice(0, 2).join(' ')
+      let response: unknown
+      if (command === 'agent read') {
+        response = { ok: true, result: onRead(args) }
+      } else {
+        assert.fail(`Unexpected Orca command: ${args.join(' ')}`)
+      }
+      return spawn(process.execPath, ['-e', 'process.stdout.write(process.argv[1])', JSON.stringify(response)])
+    })
+    return calls
+  }
+
+  function makePipeline(opts: {
+    bot: BotConfig
+    sessions: SessionStore
+    client?: ReturnType<typeof recordingClient>
+    dataDir?: string
+    adapter?: { displayName: string; run: (params: Record<string, unknown>, onChunk?: unknown) => Promise<unknown> }
+  }) {
+    const pipeline = new MessagePipeline({
+      orca: { host: { has: () => false }, panels: { post: () => undefined } },
+      botStore: {
+        getConfig: (id: string) => (id === opts.bot.id ? opts.bot : undefined),
+        recordTaskCompleted: async () => ({}),
+        getStats: () => ({})
+      },
+      sessions: opts.sessions,
+      agents: {
+        getAdapter: () => opts.adapter,
+        displayNameOf: () => opts.adapter?.displayName ?? ''
+      },
+      logs: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      dataDir: opts.dataDir ?? os.tmpdir()
+    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
+    pipeline.attachBotManager({
+      adjustActiveTasks: () => undefined,
+      getRuntime: () => ({ activeTasks: 0 }),
+      getClient: () => opts.client,
+      getBotStartedAtMs: () => undefined
+    } as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
+    return pipeline
+  }
+
+  function completedEvent(sessionId: string, leaf = '7e5ddfd7-830d-43f5-ab0c-03699c9a933e') {
+    return {
+      workspaceId: 'folder:w',
+      paneKey: `structured-agent-session-${sessionId}:${leaf}`,
+      state: 'done' as const,
+      receivedAt: Date.now(),
+      mainAgent: { state: 'done' as const, outcome: 'success' as const, stateStartedAt: Date.now() }
+    }
+  }
+
+  it('relays a worker_done reply to the originating p2p chat exactly once via its structured paneKey', { timeout: 15000 }, async (t) => {
+    const sessionId = '33333333-3333-4333-8333-333333333333'
+    const runId = 'run-p2p-1'
+    const worker = '──── From: STRUCTWORKER_A (structworker_a) (worker_done) ────\nSubject: result\nbody'
+    const transcript = [
+      { kind: 'message', role: 'user', text: `[FEISHU_RUN_ID:${runId}]\n\n启动 worker` },
+      { kind: 'message', role: 'assistant', text: '已启动一个异步 worker' },
+      { kind: 'message', role: 'user', text: worker },
+      { kind: 'message', role: 'assistant', text: 'Worker 已结束并回报：完成<followups>查看详情|立即部署</followups>' }
+    ]
+    const calls = mockOrcaCli(t, (args) => {
+      assert.equal(args[2], `orca_session_id:${sessionId}`)
+      assert.equal(args[args.indexOf('--limit') + 1], '100')
+      return { orcaSessionId: sessionId, kind: 'chat', state: 'done', limited: false, entries: transcript }
+    })
+    const bot = makeBot({
+      id: 'bot-p2p-relay',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      proactiveAlerts: true,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const cards: RecordedCard[] = []
+    const followUps: unknown[] = []
+    const client = recordingClient(cards, followUps)
+    const sessions = new SessionStore()
+    await seedBoundSession(sessions, {
+      botId: bot.id,
+      sessionKey: 'p2p:ou_member',
+      chatId: 'oc_dm',
+      chatType: 'p2p',
+      senderOpenId: 'ou_member',
+      sessionId,
+      taskId: runId
+    })
+    const pipeline = makePipeline({ bot, sessions, client })
+
+    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+
+    assert.equal(cards.length, 1)
+    assert.equal(cards[0]?.api, 'create')
+    assert.equal(cards[0]?.req.data.receive_id, 'oc_dm')
+    assert.equal(cards[0]?.req.data.msg_type, 'interactive')
+    assert.match(String(cards[0]?.req.data.uuid ?? ''), /^[0-9a-f]{32}$/)
+    assert.match(String(cards[0]?.req.data.content), /Worker 已结束并回报：完成/)
+    assert.doesNotMatch(String(cards[0]?.req.data.content), /<followups>/)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    assert.deepEqual(
+      followUps.map((req) => (req as { data: { follow_ups: Array<{ content: string }> } }).data.follow_ups.map((f) => f.content)),
+      [['查看详情', '立即部署']]
+    )
+    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+    assert.equal(cards.length, 1)
+    assert.equal(calls.filter((args) => args.slice(0, 2).join(' ') === 'agent read').length, 2)
+    assert.notEqual(sessions.get(bot.id, 'p2p:ou_member')?.topicCursor, runId)
+  })
+
+  it('anchors delegated topic replies and routes their quick-reply choices back to the originator', { timeout: 15000 }, async (t) => {
+    const sessionId = '44444444-4444-4444-8444-444444444444'
+    const runId = 'run-topic-1'
+    const question = '──── From: DISPATCH:CTX_123 (dispatch:ctx_123) (question) ────\nSubject: choose'
+    const transcript = [
+      { kind: 'message', role: 'user', text: `[FEISHU_RUN_ID:${runId}]\n\n启动 worker` },
+      { kind: 'message', role: 'assistant', text: '已启动一个异步 worker' },
+      { kind: 'message', role: 'user', text: question },
+      { kind: 'message', role: 'assistant', text: 'Which build?<followups>Web|Mini</followups>' }
+    ]
+    mockOrcaCli(t, () => ({
+      orcaSessionId: sessionId,
+      kind: 'chat',
+      state: 'done',
+      limited: false,
+      entries: transcript
+    }))
+    const bot = makeBot({
+      id: 'bot-topic-relay',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      proactiveAlerts: true,
+      autoFetchThreadContext: false,
+      historyContextEnabled: false,
+      followUpHistoryEnabled: false,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const cards: RecordedCard[] = []
+    const client = recordingClient(cards)
+    const sessions = new SessionStore()
+    await seedBoundSession(sessions, {
+      botId: bot.id,
+      sessionKey: 'topic:oc_team:om_root',
+      chatId: 'oc_team',
+      chatType: 'topic',
+      threadId: 'om_root',
+      senderOpenId: 'ou_member',
+      sessionId,
+      taskId: runId
+    })
+    const pipeline = makePipeline({ bot, sessions, client })
+    const dispatched: Array<Record<string, unknown>> = []
+    Object.assign(pipeline, {
+      dispatchPrompt: async (params: Record<string, unknown>) => { dispatched.push(params) }
+    })
+
+    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+
+    assert.equal(cards.length, 1)
+    assert.equal(cards[0]?.api, 'reply')
+    assert.equal(cards[0]?.req.path?.message_id, 'om_root')
+    assert.equal(cards[0]?.req.data.reply_in_thread, true)
+    assert.match(String(cards[0]?.req.data.uuid ?? ''), /^[0-9a-f]{32}$/)
+    const buttons = cardButtons(JSON.parse(String(cards[0]?.req.data.content)))
+    assert.deepEqual(buttons.map((b) => b.prompt), ['Web', 'Mini'])
+    const cursor = String(buttons[0]?.topicCursor)
+    assert.equal(sessions.get(bot.id, 'topic:oc_team:om_root')?.topicCursor, cursor)
+
+    const click = async (operatorOpenId: string, topicCursor: string) => {
+      dispatched.length = 0
+      const result = await pipeline.handleCardAction(bot, client, {
+        action: 'followup',
+        prompt: 'Web',
+        botId: bot.id,
+        chatId: 'oc_team',
+        chatType: 'topic',
+        threadId: 'om_root',
+        topicCursor,
+        operatorOpenId,
+        openMessageId: 'om_card'
+      })
+      for (let i = 0; i < 50 && dispatched.length === 0 && result.toast?.type !== 'warning'; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 2))
+      }
+      return result
+    }
+    const wrongOperator = await click('ou_other', cursor)
+    assert.equal(wrongOperator.toast?.type, 'warning')
+    assert.equal(dispatched.length, 0)
+    const stale = await click('ou_member', 'stale-cursor')
+    assert.equal(stale.toast?.type, 'warning')
+    assert.equal(dispatched.length, 0)
+    const accepted = await click('ou_member', cursor)
+    assert.equal(accepted.toast?.type, 'success')
+    assert.equal(dispatched.length, 1)
+    assert.equal(dispatched[0]?.prompt, 'Web')
+    assert.equal(dispatched[0]?.chatType, 'topic')
+    assert.equal(dispatched[0]?.threadId, 'om_root')
+  })
+
+  it('holds a fast worker completion until the running Feishu turn records its cursor, then relays once', { timeout: 15000 }, async (t) => {
+    const sessionId = '55555555-5555-4555-8555-555555555555'
+    const cards: RecordedCard[] = []
+    const client = recordingClient(cards)
+    const bot = makeBot({
+      id: 'bot-race',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      replyFormat: 'card',
+      proactiveAlerts: true,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    let capturedPrompt = ''
+    let pipeline!: MessagePipeline
+    const adapter = {
+      displayName: 'Test agent',
+      run: async (params: Record<string, unknown>) => {
+        capturedPrompt = String(params.prompt)
+        const orcaContext = params.orcaContext as {
+          onBinding?: (binding: Record<string, unknown>) => Promise<void>
+        }
+        await orcaContext.onBinding?.({
+          orcaSessionId: sessionId,
+          orcaHandle: `orca_session_id:${sessionId}`,
+          orcaSurface: 'chat'
+        })
+        // The worker finishes before the initial Feishu turn has sent its card
+        // or written the topic cursor.
+        await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+        return { ok: true, text: '已启动一个异步 worker' }
+      }
+    }
+    const sessions = new SessionStore()
+    const readCalls = mockOrcaCli(t, () => {
+      const taskId = sessions.get(bot.id, 'p2p:ou_member')?.topicCursor
+      assert.ok(taskId)
+      return {
+        orcaSessionId: sessionId,
+        kind: 'chat',
+        state: 'done',
+        limited: false,
+        entries: [
+          { kind: 'message', role: 'user', text: `[FEISHU_RUN_ID:${taskId}]\n\n${capturedPrompt}` },
+          { kind: 'message', role: 'assistant', text: '已启动一个异步 worker' },
+          { kind: 'message', role: 'user', text: '──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: done' },
+          { kind: 'message', role: 'assistant', text: 'Worker 完成后的最终答复' }
+        ]
+      }
+    })
+    pipeline = makePipeline({ bot, sessions, client, adapter })
+    await (pipeline as unknown as {
+      executeAgentTask: (params: Record<string, unknown>) => Promise<void>
+    }).executeAgentTask({
+      bot,
+      client,
+      chatId: 'oc_dm',
+      chatType: 'p2p',
+      replyToMessageId: 'om_trigger',
+      senderOpenId: 'ou_member',
+      sessionKey: 'p2p:ou_member',
+      agentId: 'test',
+      cwd: os.tmpdir(),
+      prompt: '启动 worker'
+    })
+
+    assert.ok(capturedPrompt.includes('On later worker reports'))
+    assert.equal(readCalls.length, 1)
+    assert.equal(cards.filter((card) => card.api === 'create').length, 1)
+    const deferred = cards.find((card) => card.api === 'create')
+    assert.match(String(deferred?.req.data.content), /Worker 完成后的最终答复/)
+    const rec = sessions.get(bot.id, 'p2p:ou_member')
+    assert.ok(rec?.topicCursor)
+    assert.notEqual(rec?.topicCursor, rec?.turns[0]?.content)
+  })
+
+  it('does not relay or inject topic rules when proactive alerts are disabled', { timeout: 15000 }, async (t) => {
+    const sessionId = '66666666-6666-4666-8666-666666666666'
+    const bot = makeBot({
+      id: 'bot-no-alerts',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      replyFormat: 'card',
+      proactiveAlerts: false,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const cards: RecordedCard[] = []
+    const client = recordingClient(cards)
+    const sessions = new SessionStore()
+    await seedBoundSession(sessions, {
+      botId: bot.id,
+      sessionKey: 'p2p:ou_member',
+      chatId: 'oc_dm',
+      chatType: 'p2p',
+      senderOpenId: 'ou_member',
+      sessionId,
+      taskId: 'run-no-alerts'
+    })
+    // The seeded session has a live topicCursor; the disabled flag alone must
+    // block both the handler read and topic-rule injection on new turns.
+    assert.ok(sessions.get(bot.id, 'p2p:ou_member')?.topicCursor)
+    const previousCli = process.env.ORCA_CLI_COMMAND
+    process.env.ORCA_CLI_COMMAND = process.execPath
+    t.after(() => {
+      if (previousCli === undefined) delete process.env.ORCA_CLI_COMMAND
+      else process.env.ORCA_CLI_COMMAND = previousCli
+    })
+    t.mock.method(childProcess, 'spawn', () => {
+      assert.fail('proactive alerts disabled must not read the Orca transcript')
+    })
+    let capturedPrompt = ''
+    const adapter = {
+      displayName: 'Test agent',
+      run: async (params: Record<string, unknown>) => {
+        capturedPrompt = String(params.prompt)
+        return { ok: true, text: 'ok' }
+      }
+    }
+    const pipeline = makePipeline({ bot, sessions, client, adapter })
+    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+    assert.equal(cards.length, 0)
+    await (pipeline as unknown as {
+      executeAgentTask: (params: Record<string, unknown>) => Promise<void>
+    }).executeAgentTask({
+      bot,
+      client,
+      chatId: 'oc_dm',
+      chatType: 'p2p',
+      replyToMessageId: 'om_trigger',
+      senderOpenId: 'ou_member',
+      sessionKey: 'p2p:ou_member',
+      agentId: 'test',
+      cwd: os.tmpdir(),
+      prompt: '再启动一个'
+    })
+    assert.doesNotMatch(capturedPrompt, /On later worker reports/)
+    assert.equal(cards.length, 1)
+    assert.equal(cards[0]?.api, 'reply')
+  })
+
+  it('does not replay already-delivered envelopes when a limited window still contains the cursor', () => {
+    const user = (text: string) => ({ kind: 'message', role: 'user', text })
+    const answer = (text: string) => ({ kind: 'message', role: 'assistant', text })
+    const report1 = user('──── From: STRUCTWORKER_A (structworker_a) (worker_done) ────\nSubject: one')
+    const report2 = user('──── From: STRUCTWORKER_B (structworker_b) (worker_done) ────\nSubject: two')
+    const full = [
+      user('[FEISHU_RUN_ID:run-1]\n\nrequest'), answer('started'),
+      report1, answer('first'), report2, answer('second')
+    ]
+    const updates = topicReplies(full, 'run-1')
+    assert.ok(updates)
+    assert.deepEqual(updates.map((u) => u.text), ['first', 'second'])
+    const window = [report1, answer('first'), report2, answer('second')]
+    assert.deepEqual(
+      topicReplies(window, updates[0]!.id)?.map((u) => u.text),
+      ['second']
+    )
+    assert.deepEqual(topicReplies(window, updates[1]!.id), [])
+    assert.equal(topicReplies(window, 'run-old'), null)
+  })
+
+  it('delivers multiple pending delegated envelopes once each and skips NO_REPLY', { timeout: 15000 }, async (t) => {
+    const sessionId = '88888888-8888-4888-8888-888888888888'
+    const runId = 'run-multi'
+    const report1 = '──── From: STRUCTWORKER_A (structworker_a) (worker_done) ────\nSubject: one'
+    const report2 = '──── From: STRUCTWORKER_B (structworker_b) (worker_done) ────\nSubject: two'
+    const transcript = [
+      { kind: 'message', role: 'user', text: `[FEISHU_RUN_ID:${runId}]\n\nrequest` },
+      { kind: 'message', role: 'assistant', text: 'started' },
+      { kind: 'message', role: 'user', text: report1 },
+      { kind: 'message', role: 'assistant', text: 'first update' },
+      { kind: 'message', role: 'user', text: '──── From: ORCA:ITEMS (orca:items) (status) ────\nSubject: internal' },
+      { kind: 'message', role: 'assistant', text: 'NO_REPLY' },
+      { kind: 'message', role: 'user', text: report2 },
+      { kind: 'message', role: 'assistant', text: 'second update' }
+    ]
+    mockOrcaCli(t, () => ({
+      orcaSessionId: sessionId,
+      kind: 'chat',
+      state: 'done',
+      limited: false,
+      entries: transcript
+    }))
+    const bot = makeBot({
+      id: 'bot-multi',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      proactiveAlerts: true,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const cards: RecordedCard[] = []
+    const client = recordingClient(cards)
+    const sessions = new SessionStore()
+    await seedBoundSession(sessions, {
+      botId: bot.id,
+      sessionKey: 'p2p:ou_member',
+      chatId: 'oc_dm',
+      chatType: 'p2p',
+      senderOpenId: 'ou_member',
+      sessionId,
+      taskId: runId
+    })
+    const pipeline = makePipeline({ bot, sessions, client })
+
+    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+
+    assert.equal(cards.length, 2)
+    assert.match(String(cards[0]?.req.data.content), /first update/)
+    assert.match(String(cards[1]?.req.data.content), /second update/)
+    assert.notEqual(cards[0]?.req.data.uuid, cards[1]?.req.data.uuid)
+    const cursorAfter = sessions.get(bot.id, 'p2p:ou_member')?.topicCursor
+    assert.ok(cursorAfter)
+    assert.notEqual(cursorAfter, runId)
+
+    await pipeline.handleOrcaAgentStatusChanged(completedEvent(sessionId))
+    assert.equal(cards.length, 2)
+  })
+
+  it('falls back to status only for a missing or truncated cursor and retries while working', { timeout: 15000 }, async (t) => {
+    const sessionId = '77777777-7777-4777-8777-777777777777'
+    const bot = makeBot({
+      id: 'bot-window',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      proactiveAlerts: true,
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_member'] }
+    })
+    const cards: RecordedCard[] = []
+    const client = recordingClient(cards)
+    const sessions = new SessionStore()
+    await seedBoundSession(sessions, {
+      botId: bot.id,
+      sessionKey: 'p2p:ou_member',
+      chatId: 'oc_dm',
+      chatType: 'p2p',
+      senderOpenId: 'ou_member',
+      sessionId,
+      taskId: 'run-old'
+    })
+    // Simulate a legacy/prefixed binding id and a transcript window whose
+    // cursor fell off the front of the newest 100 entries.
+    const record = sessions.get(bot.id, 'p2p:ou_member')!
+    ;(sessions as unknown as { sessions: Map<string, unknown> }).sessions.set(
+      `${bot.id}::p2p:ou_member`,
+      { ...record, orcaSessionId: `orca_session_id:${sessionId}` }
+    )
+    let reads = 0
+    mockOrcaCli(t, (args) => {
+      assert.equal(args[2], `orca_session_id:${sessionId}`)
+      reads += 1
+      if (reads < 3) {
+        return { orcaSessionId: sessionId, kind: 'chat', state: 'working', entries: [] }
+      }
+      return {
+        orcaSessionId: sessionId,
+        kind: 'chat',
+        state: 'done',
+        limited: true,
+        entries: [
+          { kind: 'message', role: 'user', text: '──── From: STRUCTWORKER_B (structworker_b) (worker_done) ────\nSubject: late' },
+          { kind: 'message', role: 'assistant', text: '迟到的 worker 结果' }
+        ]
+      }
+    })
+    const pipeline = makePipeline({ bot, sessions, client })
+
+    const event = { ...completedEvent(sessionId), title: '本地任务标题' }
+    await pipeline.handleOrcaAgentStatusChanged(event)
+    assert.equal(reads, 3)
+    assert.equal(cards.length, 1)
+    assert.match(String(cards[0]?.req.data.content), /已完成执行/)
+    assert.doesNotMatch(String(cards[0]?.req.data.content), /迟到的 worker 结果|本地任务标题/)
+    assert.equal(sessions.get(bot.id, record.sessionKey)?.topicCursor, 'run-old')
+
+    // A pre-upgrade binding has no cursor; it still gets the legacy status
+    // card without reading any transcript. Redelivery uses the same Feishu UUID.
+    await sessions.appendTurn({ ...record, userText: 'old', assistantText: 'old', maxHistoryTurns: 5 })
+    assert.equal(sessions.get(bot.id, record.sessionKey)?.topicCursor, undefined)
+    await pipeline.handleOrcaAgentStatusChanged(event)
+    assert.equal(reads, 3)
+    assert.equal(cards.length, 2)
+    assert.match(String(cards[1]?.req.data.content), /已完成执行/)
+    assert.match(String(cards[1]?.req.data.uuid), /^[0-9a-f]{32}$/)
+    assert.equal(cards[1]?.req.data.uuid, cards[0]?.req.data.uuid)
   })
 })

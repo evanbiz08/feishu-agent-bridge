@@ -457,6 +457,8 @@ export interface SessionRecord {
   /** Last inbound Feishu message handed to the executor, regardless of its outcome. */
   lastFeishuTriggerId?: string
   lastFeishuTriggerTimeMs?: number
+  /** Last bridged run or delivered mailbox reply in this topic. */
+  topicCursor?: string
   turns: SessionTurn[]
   updatedAt: number
 }

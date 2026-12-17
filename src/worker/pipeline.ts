@@ -16,6 +16,8 @@ import { shareOrcaArtifact } from './agents/orcaArtifacts'
 import {
   interruptFeishuTurn,
   listSelectableChats,
+  normalizeUuid,
+  readTopicReplies,
   resolveOrcaBinary,
   resumeOrcaTurn
 } from './agents/orcaSessionRunner'
@@ -97,6 +99,7 @@ interface ActiveChatExecution {
   triggerMessageId?: string
   taskId: string
   reaction?: WorkingReaction
+  topicDone?: OrcaAgentStatusChangedEvent
 }
 
 const CONFIRM_TTL_MS = 5 * 60 * 1000
@@ -1211,44 +1214,107 @@ export class MessagePipeline {
     })
   }
 
-  async handleOrcaAgentStatusChanged(event: OrcaAgentStatusChangedEvent): Promise<void> {
+  async handleOrcaAgentStatusChanged(
+    event: OrcaAgentStatusChangedEvent,
+    deferredFor?: { botId: string; sessionKey: string }
+  ): Promise<void> {
     const state = event.mainAgent?.state ?? event.state
     if (state !== 'blocked' && state !== 'waiting' && state !== 'done') {
       return
     }
 
-    const targetIds = new Set<string>(
-      [event.sessionId, event.terminalId, event.paneKey].filter(
-        (v): v is string => typeof v === 'string' && v.trim().length > 0
-      )
+    const rawTargets = [event.sessionId, event.terminalId, event.paneKey].filter(
+      (v): v is string => typeof v === 'string' && v.trim().length > 0
     )
+    const targetIds = new Set<string>(rawTargets)
+    for (const raw of rawTargets) {
+      if (raw.startsWith('orca_session_id:') || raw.startsWith('structured-agent-session-')) {
+        const normalized = normalizeUuid(raw)
+        if (normalized) targetIds.add(normalized)
+      }
+    }
+    const paneSessionId = event.paneKey?.startsWith('structured-agent-session-')
+      ? normalizeUuid(event.paneKey)
+      : undefined
     if (targetIds.size === 0) return
 
     const matchedSessions = this.sessions
       .listAll()
-      .filter((rec) => rec.orcaSessionId && targetIds.has(rec.orcaSessionId))
+      .filter((rec) => {
+        if (!rec.orcaSessionId) return false
+        const recSessionId = normalizeUuid(rec.orcaSessionId)
+        return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) ||
+          (rec.chatType !== 'group' && paneSessionId === recSessionId)
+      })
 
     for (const rec of matchedSessions) {
+      if (deferredFor && (deferredFor.botId !== rec.botId || deferredFor.sessionKey !== rec.sessionKey)) continue
       const bot = this.botStore.getConfig(rec.botId)
-      if (!bot || !bot.enabled || bot.proactiveAlerts === false) continue
+      if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue
 
-      const chatKey = `${bot.id}::${rec.sessionKey}`
-      if (this.runningChats.has(chatKey)) continue
+      const topicDone = state === 'done' && rec.chatType !== 'group' && rec.orcaSurface === 'chat'
+      const running = this.runningChats.get(`${bot.id}::${rec.sessionKey}`)
+      if (running && topicDone) {
+        // A fast worker can finish while the original Feishu card is still being sent.
+        running.topicDone = event
+      }
+      if (this.isChatBusy(bot.id, rec.sessionKey)) continue
 
       const client = this.botManager?.getClient(bot.id)
       if (!client) continue
 
       try {
+        const fallback = rec.chatType === 'topic' ? rec.lastFeishuTriggerId : undefined
+        const anchor = rec.chatType === 'p2p'
+          ? undefined
+          : rec.threadId?.startsWith('om_') ? rec.threadId : fallback
+        if (rec.chatType === 'topic' && !anchor?.startsWith('om_')) continue
+        const replies = topicDone && rec.topicCursor && rec.orcaSessionId && rec.contextSynced &&
+          !(rec.chatType === 'topic' && bot.shareGroupSession)
+          ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
+              this.logs.warn('pipeline', `Could not read delegated replies: ${String(err)}`, bot.id)
+              return null
+            })
+          : null
+        if (this.sessions.get(bot.id, rec.sessionKey) !== rec || this.isChatBusy(bot.id, rec.sessionKey) ||
+            this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) continue
+        if (replies !== null) {
+          let current = rec
+          this.logs.info('pipeline', `Delegated replies (${rec.chatType}): ${replies.length} pending`, bot.id)
+          for (const { id, text } of replies) {
+            if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) ||
+                this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) break
+            const { cleanText, suggestions } = extractAiFollowUps(text)
+            if (!cleanText || cleanText === 'NO_REPLY') continue
+            const messageId = await sendCardReply(client, {
+              chatId: rec.chatId, replyToMessageId: anchor, replyInThread: rec.chatType === 'topic', uuid: id,
+              cardJson: buildReplyCard({
+                title: bot.name, status: 'done', body: cleanText,
+                groupFollowUps: rec.chatType === 'p2p' ? undefined : { botId: bot.id, chatId: rec.chatId, chatType: rec.chatType,
+                  threadId: rec.threadId, suggestions, topicCursor: id }
+              })
+            })
+            if (!messageId) throw new Error('No Feishu receipt for topic reply')
+            if (rec.chatType === 'p2p') void pushFeishuFollowUps(client, messageId, suggestions)
+            current = await this.sessions.advanceTopic(current, id)
+          }
+          continue
+        }
+        // The active Feishu turn already provides its own completion card.
+        if (deferredFor) continue
         const sessionLabel = (rec.orcaSessionId ?? event.sessionId ?? event.paneKey).slice(0, 8)
-        const titlePrefix = event.title?.trim() ? `**${event.title.trim()}** ` : ''
+        const titlePrefix = !topicDone && event.title?.trim() ? `**${event.title.trim()}** ` : ''
         const summary =
           state === 'done'
             ? `${titlePrefix}（会话 \`${sessionLabel}\`）已完成执行，可直接发消息继续。`
             : `${titlePrefix}（会话 \`${sessionLabel}\`）当前处于 **${state}** 状态，等待你在 Orca 中介入或确认。`
         await sendCardReply(client, {
           chatId: rec.chatId,
-          ...(rec.chatType !== 'p2p' && rec.threadId?.startsWith('om_')
-            ? { replyToMessageId: rec.threadId, replyInThread: true }
+          ...(topicDone ? { uuid: createHash('sha256').update(JSON.stringify([
+            'done', bot.id, rec.sessionKey, rec.orcaSessionId, event.mainAgent?.stateStartedAt ?? event.receivedAt
+          ])).digest('hex').slice(0, 32) } : {}),
+          ...(rec.chatType !== 'p2p' && anchor?.startsWith('om_')
+            ? { replyToMessageId: anchor, replyInThread: true }
             : {}),
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
@@ -1345,6 +1411,16 @@ export class MessagePipeline {
         bot.shareGroupSession
       )
       const cmd = parseBuiltinCommand(payload.prompt)
+      if (payload.topicCursor) {
+        const bound = this.sessions.get(bot.id, sessionKey)
+        if (!bound?.orcaSessionId || bound.paused || !bot.enabled || bot.proactiveAlerts === false ||
+            bound.topicCursor !== payload.topicCursor ||
+            !payload.operatorOpenId || bound.senderOpenId !== payload.operatorOpenId || cmd ||
+            !evaluateTriggerRules(bot, { ...bound, senderOpenId: payload.operatorOpenId, mentionedBot: true }).allowed ||
+            this.isChatBusy(bot.id, sessionKey)) {
+          return { toast: { type: 'warning', content: '仅发起人可在原话题回答当前问题。' } }
+        }
+      }
       if (cmd) {
         void this.handleBuiltinCommand(
           bot,
@@ -1382,8 +1458,9 @@ export class MessagePipeline {
         existingSession: followSession,
         snapshot: true
       })
-        .then((recentChatContext) =>
-          this.dispatchPrompt({
+        .then((recentChatContext) => {
+          if (payload.topicCursor && this.sessions.get(bot.id, sessionKey) !== followSession) return
+          return this.dispatchPrompt({
             bot,
             client,
             chatId: payload.chatId,
@@ -1395,7 +1472,7 @@ export class MessagePipeline {
             prompt: payload.prompt.trim(),
             ...(recentChatContext ? { recentChatContext } : {})
           })
-        )
+        })
         .catch((err) => {
           this.logs.error('pipeline', `Follow-up card action failed: ${String(err)}`, bot.id)
         })
@@ -1744,10 +1821,16 @@ export class MessagePipeline {
         quotedMessageContext: params.quotedMessageContext
       })
 
+      const topicRules = recordChatType !== 'group' && params.bot.proactiveAlerts !== false
+        ? 'On later worker reports, reply here for this Feishu conversation with progress, blockers or delivery. ' +
+          'Use NO_REPLY only for internal updates. Ask business questions here with choices and wait for ' +
+          'the Feishu reply instead of an Orca-only ask. Native permissions still require Orca approval.'
+        : undefined
+
       // Execute exclusively via Orca Workspace Session (zero raw CLI fallback)
       const result = await adapter.run(
         {
-          prompt: `${fileOutputContext}\n\n${agentPrompt}`,
+          prompt: [topicRules, fileOutputContext, agentPrompt].filter(Boolean).join('\n\n'),
           systemPrompt: buildContextPrompt(params.bot, params.cwd),
           injectSystemPrompt,
           model: params.model,
@@ -2048,6 +2131,7 @@ export class MessagePipeline {
           threadId: recordThreadId,
           senderOpenId: params.senderOpenId,
           userText: params.prompt,
+          taskId: topicRules ? taskId : undefined,
           assistantText: rawReplyText,
           maxHistoryTurns: params.bot.maxHistoryTurns
         })
@@ -2160,6 +2244,9 @@ export class MessagePipeline {
       this.withJournal((journal) => journal.close(taskId))
       this.botManager.adjustActiveTasks(params.bot.id, -1)
       await this.removeWorkingReaction(params.client, execState.reaction)
+      if (execState.topicDone && !controller.signal.aborted) {
+        await this.handleOrcaAgentStatusChanged(execState.topicDone, { botId: params.bot.id, sessionKey: params.sessionKey })
+      }
     }
   }
   private async waitForClient(botId: string, timeoutMs: number): Promise<Lark.Client | undefined> {
@@ -2185,6 +2272,7 @@ export class MessagePipeline {
       this.runningByMessageId.delete(`${rec.botId}::${execState.triggerMessageId}`)
     }
     this.botManager.adjustActiveTasks(rec.botId, -1)
+    if (execState.topicDone && !execState.controller.signal.aborted) await this.handleOrcaAgentStatusChanged(execState.topicDone, rec)
   }
 
   /**
@@ -2591,6 +2679,7 @@ export class MessagePipeline {
         chatType: rec.chatType,
         threadId: rec.threadId,
         senderOpenId: rec.senderOpenId,
+        taskId: bot.proactiveAlerts !== false && rec.chatType !== 'group' ? rec.id : undefined,
         userText: rec.prompt,
         assistantText: rawReplyText,
         maxHistoryTurns: bot.maxHistoryTurns
