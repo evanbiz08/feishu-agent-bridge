@@ -2,6 +2,11 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.2] - 2026-12-17
+
+- With proactive alerts enabled, delegated Orca tasks can send follow-up questions and final text replies back to the original Feishu direct message or group topic. Shared group sessions are excluded (#22, #23).
+- The bridge forwards reply text only when the recent Orca history contains the originating Feishu turn or its last delivered reply. Older bindings and truncated histories without that marker receive a completion notice without the Orca task title or reply text.
+
 ## [0.8.1] - 2026-12-16
 
 ### Fixed
