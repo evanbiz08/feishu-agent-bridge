@@ -28,9 +28,20 @@ import {
 } from '../shared/types'
 import { detectInitialLocale, getDictionary, type Locale } from './i18n'
 import { chatTypeLabel, SessionCard } from './components/SessionCard'
+import { ChatAccessModal } from './components/ChatAccessModal'
 import { AddBotWizard } from './components/AddBotWizard'
 import { CheckboxRow } from './components/CheckboxRow'
-import { BotStrokeIcon, CheckStrokeIcon, PlusStrokeIcon, RefreshStrokeIcon } from './components/Icons'
+import {
+  BotStrokeIcon,
+  CheckStrokeIcon,
+  PlusStrokeIcon,
+  RefreshStrokeIcon,
+  ShieldStrokeIcon,
+  SlidersStrokeIcon,
+  UserCheckStrokeIcon,
+  UsersStrokeIcon,
+  UserXStrokeIcon
+} from './components/Icons'
 import { BotListScroll } from './components/BotListScroll'
 import { Modal } from './components/Modal'
 import { PluginDocsModal, PluginImportModal, PluginsTab } from './components/PluginsTab'
@@ -96,6 +107,7 @@ export function App() {
   const [pendingBotId, setPendingBotId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<DetailTab>('overview')
   const [showWizard, setShowWizard] = useState(false)
+  const [showChatAccessModal, setShowChatAccessModal] = useState(false)
   const [showPluginDocs, setShowPluginDocs] = useState(false)
   const [showPluginImport, setShowPluginImport] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -162,6 +174,8 @@ export function App() {
   )
   const [draftIgnoreOfflineMessages, setDraftIgnoreOfflineMessages] = useState(true)
   const [draftAutoArtifactOnLongReply, setDraftAutoArtifactOnLongReply] = useState(true)
+  const [draftShowModelAndDuration, setDraftShowModelAndDuration] = useState(true)
+  const [draftHideCardHeader, setDraftHideCardHeader] = useState(true)
   const [draftPlugins, setDraftPlugins] = useState<Record<string, BotPluginSetting>>({})
 
   const [saving, setSaving] = useState(false)
@@ -246,6 +260,8 @@ export function App() {
     setDraftHistoryMaxCharsPerMessage(String(c.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE))
     setDraftIgnoreOfflineMessages(c.ignoreOfflineMessages ?? true)
     setDraftAutoArtifactOnLongReply(c.autoArtifactOnLongReply ?? true)
+    setDraftShowModelAndDuration(c.showModelAndDuration ?? true)
+    setDraftHideCardHeader(c.hideCardHeader ?? true)
     setDraftPlugins(c.plugins ? JSON.parse(JSON.stringify(c.plugins)) : {})
     setBotTestResult(null)
     setSaveError('')
@@ -301,6 +317,8 @@ export function App() {
       draftHistoryMaxCharsPerMessage !== String(c.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE) ||
       draftIgnoreOfflineMessages !== (c.ignoreOfflineMessages ?? true) ||
       draftAutoArtifactOnLongReply !== (c.autoArtifactOnLongReply ?? true) ||
+      draftShowModelAndDuration !== (c.showModelAndDuration ?? true) ||
+      draftHideCardHeader !== (c.hideCardHeader ?? true) ||
       JSON.stringify(draftPlugins) !== JSON.stringify(c.plugins ?? {})
     )
   }, [
@@ -345,6 +363,8 @@ export function App() {
     draftHistoryMaxCharsPerMessage,
     draftIgnoreOfflineMessages,
     draftAutoArtifactOnLongReply,
+    draftShowModelAndDuration,
+    draftHideCardHeader,
     draftPlugins
   ])
 
@@ -556,9 +576,7 @@ export function App() {
           groupRequireMention: draftGroupMention,
           whitelistOnly: draftWhitelistOnly,
           allowUsers: parseIdList(draftAllowUsers),
-          allowChats: parseIdList(draftAllowChats),
           denyUsers: parseIdList(draftDenyUsers),
-          denyChats: parseIdList(draftDenyChats),
           adminUsers: parseIdList(draftAdminUsers)
         },
         replyFormat: draftReplyFormat,
@@ -582,6 +600,8 @@ export function App() {
         historyMaxCharsPerMessage,
         ignoreOfflineMessages: draftIgnoreOfflineMessages,
         autoArtifactOnLongReply: draftAutoArtifactOnLongReply,
+        showModelAndDuration: draftShowModelAndDuration,
+        hideCardHeader: draftHideCardHeader,
         plugins: draftPlugins
       }
       const { bot } = await requestWorker('bots.update', payload)
@@ -1553,60 +1573,69 @@ export function App() {
                     <details class="fab-details fab-details-flat">
                       <summary class="fab-details-summary">
                         <span class="fab-details-chevron" aria-hidden="true" />
+                        <ShieldStrokeIcon size={14} />
                         <span class="fab-label">{t.listsSection}</span>
                       </summary>
                       <div class="fab-details-body fab-stack">
-                    <div class="fab-field-row">
-                      <div class="fab-field">
-                        <label class="fab-label">{t.allowUsers}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 64px;"
-                          value={draftAllowUsers}
-                          onInput={(e) => setDraftAllowUsers(e.currentTarget.value)}
-                        />
-                      </div>
-                      <div class="fab-field">
-                        <label class="fab-label">{t.allowChats}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 64px;"
-                          value={draftAllowChats}
-                          onInput={(e) => setDraftAllowChats(e.currentTarget.value)}
-                        />
-                      </div>
-                    </div>
+                        <div class="fab-row-between">
+                          <span class="fab-checkbox-text">
+                            <span class="fab-checkbox-label" style="display: inline-flex; align-items: center; gap: 6px;">
+                              <UsersStrokeIcon size={14} />
+                              {t.groupListEntry}
+                            </span>
+                            <span class="fab-checkbox-hint">
+                              {t.groupListAllowTab} {selectedBot.config.triggers.allowChats.length} · {t.groupListDenyTab} {selectedBot.config.triggers.denyChats.length}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            class="fab-btn fab-btn-sm"
+                            onClick={() => setShowChatAccessModal(true)}
+                          >
+                            <UsersStrokeIcon size={13} />
+                            {t.groupListManage}
+                          </button>
+                        </div>
 
-                    <div class="fab-field-row">
-                      <div class="fab-field">
-                        <label class="fab-label">{t.denyUsers}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 54px;"
-                          value={draftDenyUsers}
-                          onInput={(e) => setDraftDenyUsers(e.currentTarget.value)}
-                        />
-                      </div>
-                      <div class="fab-field">
-                        <label class="fab-label">{t.denyChats}</label>
-                        <textarea
-                          class="fab-textarea"
-                          style="min-height: 54px;"
-                          value={draftDenyChats}
-                          onInput={(e) => setDraftDenyChats(e.currentTarget.value)}
-                        />
-                      </div>
-                    </div>
+                        <div class="fab-field-row">
+                          <div class="fab-field">
+                            <label class="fab-label" style="display: inline-flex; align-items: center; gap: 6px;">
+                              <UserCheckStrokeIcon size={13} />
+                              {t.allowUsers}
+                            </label>
+                            <textarea
+                              class="fab-textarea"
+                              style="min-height: 64px;"
+                              value={draftAllowUsers}
+                              onInput={(e) => setDraftAllowUsers(e.currentTarget.value)}
+                            />
+                          </div>
+                          <div class="fab-field">
+                            <label class="fab-label" style="display: inline-flex; align-items: center; gap: 6px;">
+                              <UserXStrokeIcon size={13} />
+                              {t.denyUsers}
+                            </label>
+                            <textarea
+                              class="fab-textarea"
+                              style="min-height: 64px;"
+                              value={draftDenyUsers}
+                              onInput={(e) => setDraftDenyUsers(e.currentTarget.value)}
+                            />
+                          </div>
+                        </div>
 
-                    <div class="fab-field">
-                      <label class="fab-label">{t.adminUsers}</label>
-                      <textarea
-                        class="fab-textarea"
-                        style="min-height: 50px;"
-                        value={draftAdminUsers}
-                        onInput={(e) => setDraftAdminUsers(e.currentTarget.value)}
-                      />
-                    </div>
+                        <div class="fab-field">
+                          <label class="fab-label" style="display: inline-flex; align-items: center; gap: 6px;">
+                            <ShieldStrokeIcon size={13} />
+                            {t.adminUsers}
+                          </label>
+                          <textarea
+                            class="fab-textarea"
+                            style="min-height: 50px;"
+                            value={draftAdminUsers}
+                            onInput={(e) => setDraftAdminUsers(e.currentTarget.value)}
+                          />
+                        </div>
                       </div>
                     </details>
                   </div>
@@ -1635,6 +1664,14 @@ export function App() {
                         label={t.reactionEnabled}
                         hint={t.reactionEnabledHint}
                       />
+                      {draftReplyFormat === 'card' && (
+                        <CheckboxRow
+                          checked={draftHideCardHeader}
+                          onChange={setDraftHideCardHeader}
+                          label={t.hideCardHeader}
+                          hint={t.hideCardHeaderHint}
+                        />
+                      )}
                       {draftReplyFormat !== 'card' && (
                         <CheckboxRow
                           checked={draftCotProgressEnabled}
@@ -1701,6 +1738,7 @@ export function App() {
                   <details class="fab-details">
                     <summary class="fab-details-summary">
                       <span class="fab-details-chevron" aria-hidden="true" />
+                      <SlidersStrokeIcon size={14} />
                       <span class="fab-card-title">{t.advancedSection}</span>
                     </summary>
                     <div class="fab-details-body">
@@ -1781,6 +1819,12 @@ export function App() {
                           onChange={setDraftAutoArtifactOnLongReply}
                           label={t.autoArtifactOnLongReply}
                           hint={t.autoArtifactOnLongReplyHint}
+                        />
+                        <CheckboxRow
+                          checked={draftShowModelAndDuration}
+                          onChange={setDraftShowModelAndDuration}
+                          label={t.showModelAndDuration}
+                          hint={t.showModelAndDurationHint}
                         />
                       </div>
                     </div>
@@ -1957,6 +2001,28 @@ export function App() {
             )}
           </section>
         </div>
+      )}
+
+      {showChatAccessModal && selectedBot && (
+        <ChatAccessModal
+          botId={selectedBot.config.id}
+          botName={selectedBot.config.name}
+          allowChats={selectedBot.config.triggers.allowChats}
+          denyChats={selectedBot.config.triggers.denyChats}
+          t={t}
+          onClose={() => setShowChatAccessModal(false)}
+          onSaved={(allow, deny, bot) => {
+            setDraftAllowChats(formatIdList(allow))
+            setDraftDenyChats(formatIdList(deny))
+            setSnapshot((prev) => prev && ({
+              ...prev,
+              bots: prev.bots.map((item) =>
+                item.config.id === bot.config.id ? bot : item
+              )
+            }))
+          }}
+          notify={showToast}
+        />
       )}
 
       {showWizard && (

@@ -65,6 +65,8 @@ export interface ReplyCardOptions {
   body: string
   status: 'streaming' | 'done' | 'error' | 'cancelled'
   streamingMode?: boolean
+  /** When false, renders the colored card header banner. Default true (hidden). */
+  hideHeader?: boolean
   footer?: string
   voiceTranscript?: string
   mergedCount?: number
@@ -82,15 +84,6 @@ export interface ReplyCardOptions {
  * collapsible tool execution panel, uploaded images, and quick follow-up buttons.
  */
 export function buildReplyCard(params: ReplyCardOptions): string {
-  const template =
-    params.status === 'error'
-      ? 'red'
-      : params.status === 'cancelled'
-        ? 'grey'
-        : params.status === 'streaming'
-          ? 'blue'
-          : 'green'
-
   const elements: Record<string, unknown>[] = []
 
   // Context banners (voice ASR transcript or merge_forward summary count)
@@ -288,13 +281,25 @@ export function buildReplyCard(params: ReplyCardOptions): string {
     config.streaming_mode = params.streamingMode
   }
 
+  const header =
+    params.hideHeader === false
+      ? {
+          template:
+            params.status === 'error'
+              ? 'red'
+              : params.status === 'cancelled'
+                ? 'grey'
+                : params.status === 'streaming'
+                  ? 'blue'
+                  : 'green',
+          title: { tag: 'plain_text', content: params.title }
+        }
+      : undefined
+
   return JSON.stringify({
     schema: '2.0',
     config,
-    header: {
-      template,
-      title: { tag: 'plain_text', content: params.title }
-    },
+    ...(header ? { header } : {}),
     body: {
       elements
     }
@@ -306,12 +311,21 @@ export function buildProactiveAlertCard(params: {
   status: 'blocked' | 'waiting' | 'done'
   sessionId: string
   summary?: string
+  hideHeader?: boolean
 }): string {
   const isDone = params.status === 'done'
-  const template = isDone ? 'green' : 'orange'
-  const title = isDone
-    ? `✅ ${params.botName} · Orca 任务已完成`
-    : `⚠️ ${params.botName} · Orca 智能体等待介入`
+  const header =
+    params.hideHeader === false
+      ? {
+          template: isDone ? 'green' : 'orange',
+          title: {
+            tag: 'plain_text',
+            content: isDone
+              ? `✅ ${params.botName} · Orca 任务已完成`
+              : `⚠️ ${params.botName} · Orca 智能体等待介入`
+          }
+        }
+      : undefined
   const defaultBody = isDone
     ? `Orca 会话 \`${params.sessionId.slice(0, 8)}\` 已完成执行，你可以继续发送消息查看结果或下达下一步指令。`
     : `Orca 会话 \`${params.sessionId.slice(0, 8)}\` 当前处于 **${params.status}** 状态，需要你在 Orca 中确认或输入。`
@@ -322,10 +336,7 @@ export function buildProactiveAlertCard(params: {
       wide_screen_mode: true,
       update_multi: true
     },
-    header: {
-      template,
-      title: { tag: 'plain_text', content: title }
-    },
+    ...(header ? { header } : {}),
     body: {
       elements: [
         {
@@ -623,15 +634,17 @@ export class StreamingCardSession {
   private cardId?: string
   private messageId?: string
   private sessionKey?: string
+  private readonly hideHeader: boolean
   private seq = 0
   private chain: Promise<void> = Promise.resolve()
   private lastStreamAt = 0
   private closed = false
 
-  constructor(params: { client: Lark.Client; logs: LogStore; botId: string }) {
+  constructor(params: { client: Lark.Client; logs: LogStore; botId: string; hideHeader?: boolean }) {
     this.client = params.client
     this.logs = params.logs
     this.botId = params.botId
+    this.hideHeader = params.hideHeader !== false
   }
 
   get sentMessageId(): string | undefined {
@@ -646,7 +659,7 @@ export class StreamingCardSession {
   }
 
   static resume(
-    params: { client: Lark.Client; logs: LogStore; botId: string; sessionKey?: string },
+    params: { client: Lark.Client; logs: LogStore; botId: string; sessionKey?: string; hideHeader?: boolean },
     ref: { cardId?: string; messageId?: string }
   ): StreamingCardSession {
     const session = new StreamingCardSession(params)
@@ -677,6 +690,7 @@ export class StreamingCardSession {
       body: params.initialBody,
       status: 'streaming',
       streamingMode: true,
+      hideHeader: this.hideHeader,
       footer: params.footer,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
@@ -719,6 +733,7 @@ export class StreamingCardSession {
       title: params.title,
       body: params.initialBody,
       status: 'streaming',
+      hideHeader: this.hideHeader,
       footer: params.footer,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
@@ -787,6 +802,7 @@ export class StreamingCardSession {
               title: params.title,
               body: contentToStream,
               status: 'streaming',
+              hideHeader: this.hideHeader,
               footer: params.footer,
               voiceTranscript: params.voiceTranscript,
               mergedCount: params.mergedCount,
@@ -808,6 +824,7 @@ export class StreamingCardSession {
 
     const finalJson = buildReplyCard({
       ...options,
+      hideHeader: options.hideHeader ?? this.hideHeader,
       streamingMode: false
     })
 

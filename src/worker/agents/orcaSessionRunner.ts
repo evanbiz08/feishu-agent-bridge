@@ -1243,28 +1243,19 @@ export async function runViaOrcaWorkspaceSession(params: {
           (!params.agentId.trim() || p.agent === params.agentId.trim()) &&
           (!p.worktreeId || !wt.id || p.worktreeId === wt.id)
       )
-    // Both lookups must identify the bound chat before prompting the user to reopen it.
-    const chatWithoutPlace =
-      activeBinding.orcaSurface === 'chat' &&
-      check.show?.kind === 'chat' &&
-      check.show.places?.length === 0 &&
-      check.read?.kind === 'chat' &&
-      normalizeUuid(check.show.orcaSessionId ?? '') === activeBinding.orcaSessionId &&
-      normalizeUuid(check.read.orcaSessionId ?? '') === activeBinding.orcaSessionId &&
-      (!params.agentId || params.agentId === check.read.agent)
-    if (chatWithoutPlace) {
-      return failedTurn('原 Orca Chat 标签页已关闭。请在对应的 Orca 中打开原会话，再重新发送消息。')
-    }
     if (!place || (!check.read && place.kind !== 'terminal')) {
-      return failedTurn('Bound Orca session unavailable in this workspace. Select another session or send /new.')
+      // Bound Orca tab was closed or is no longer available — drop the stale binding
+      // so we automatically launch a fresh Orca session using full first-turn context.
+      activeBinding = undefined
+    } else {
+      if (place.state !== 'done' || check.read?.state === 'working') {
+        return failedTurn('Orca session is busy or waiting for input.')
+      }
+      resolvedAgentForPoll = place.agent || check.read?.agent || effectiveAgentId
+      terminalBaseline = check.read?.entries ?? []
+      baselineUpdatedAt = place.updatedAt ?? 0
+      baselineLastMsg = place.lastAssistantMessage?.trim() ?? ''
     }
-    if (place.state !== 'done' || check.read?.state === 'working') {
-      return failedTurn('Orca session is busy or waiting for input.')
-    }
-    resolvedAgentForPoll = place?.agent || check.read?.agent || effectiveAgentId
-    terminalBaseline = check.read?.entries ?? []
-    baselineUpdatedAt = place?.updatedAt ?? 0
-    baselineLastMsg = place?.lastAssistantMessage?.trim() ?? ''
   }
   if (activeBinding) dispatched = activeBinding
 

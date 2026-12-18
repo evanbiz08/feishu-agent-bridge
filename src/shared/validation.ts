@@ -300,6 +300,8 @@ export function validateBotCreateInput(raw: unknown): BotCreateInput {
     historyMaxCharsPerMessage: parseHistoryMaxCharsPerMessage(raw.historyMaxCharsPerMessage),
     ignoreOfflineMessages: parseBoolean(raw.ignoreOfflineMessages, 'ignoreOfflineMessages'),
     autoArtifactOnLongReply: parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply'),
+    showModelAndDuration: parseBoolean(raw.showModelAndDuration, 'showModelAndDuration'),
+    hideCardHeader: parseBoolean(raw.hideCardHeader, 'hideCardHeader'),
     plugins: parsePluginSettings(raw.plugins),
     trustedNotifications: parseTrustedNotifications(raw.trustedNotifications),
     replyStyle: parseReplyStyle(raw.replyStyle),
@@ -389,6 +391,12 @@ export function validateBotUpdateInput(raw: unknown): BotUpdateInput {
   }
   if (raw.autoArtifactOnLongReply !== undefined) {
     out.autoArtifactOnLongReply = parseBoolean(raw.autoArtifactOnLongReply, 'autoArtifactOnLongReply')
+  }
+  if (raw.showModelAndDuration !== undefined) {
+    out.showModelAndDuration = parseBoolean(raw.showModelAndDuration, 'showModelAndDuration')
+  }
+  if (raw.hideCardHeader !== undefined) {
+    out.hideCardHeader = parseBoolean(raw.hideCardHeader, 'hideCardHeader')
   }
   if (raw.plugins !== undefined) {
     out.plugins = parsePluginSettings(raw.plugins)

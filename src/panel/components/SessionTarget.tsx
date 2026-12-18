@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 import type { Dictionary } from '../i18n'
 import { requestWorker } from '../rpc'
@@ -6,12 +7,14 @@ export function SessionTarget({
   botId,
   sessionKey,
   t,
-  notify
+  notify,
+  extraActions
 }: {
   botId: string
   sessionKey: string
   t: Dictionary
   notify: (message: string) => void
+  extraActions?: ComponentChildren
 }) {
   const [options, setOptions] = useState<{ id: string; title: string }[] | null>(null)
   const [busy, setBusy] = useState(false)
@@ -63,6 +66,7 @@ export function SessionTarget({
         >
           {t.chooseSession}
         </button>
+        {extraActions}
       </div>
       {options !== null &&
         (options.length > 0 ? (

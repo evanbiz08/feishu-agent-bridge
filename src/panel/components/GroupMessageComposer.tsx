@@ -3,19 +3,23 @@ import type { SessionRecord } from '../../shared/types'
 import type { Dictionary } from '../i18n'
 import { requestWorker } from '../rpc'
 
-export function GroupMessageComposer({ session, enabled, target, t }: {
+export function GroupMessageComposer({ session, enabled, target, sendLabel, open, onClose, onSent, t }: {
   session: SessionRecord
   enabled: boolean
   target: string
+  sendLabel: string
+  open: boolean
+  onClose: () => void
+  onSent: (sentTarget: string) => void
   t: Dictionary
 }) {
-  const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
-  const [sentTo, setSentTo] = useState('')
   const pending = useRef(false)
   const requestId = useRef('')
+
+  if (!open) return null
 
   async function send() {
     if (pending.current || !enabled || !text.trim()) return
@@ -33,8 +37,8 @@ export function GroupMessageComposer({ session, enabled, target, t }: {
       })
       requestId.current = ''
       setText('')
-      setOpen(false)
-      setSentTo(target)
+      onClose()
+      onSent(target)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -45,41 +49,29 @@ export function GroupMessageComposer({ session, enabled, target, t }: {
 
   return (
     <div class="fab-session-target">
-      {open ? (
-        <>
-          <label class="fab-field">
-            <span>{t.groupMessageTo} {target}</span>
-            <textarea class="fab-textarea" rows={3} autoFocus value={text} disabled={sending}
-              onInput={e => {
-                requestId.current = ''
-                setText(e.currentTarget.value)
-                setError('')
-              }}
-            />
-          </label>
-          <div class="fab-session-target-actions">
-            <button type="button" class="fab-btn fab-btn-primary fab-btn-sm"
-              disabled={sending || !enabled || !text.trim()} onClick={() => void send()}>
-              {sending ? t.groupSending : t.sendToGroup}
-            </button>
-            <button type="button" class="fab-btn fab-btn-sm" disabled={sending} onClick={() => {
-              setOpen(false)
-              setText('')
-              setError('')
-              requestId.current = ''
-            }}>{t.cancel}</button>
-          </div>
-          {error && <div class="fab-error-text" role="alert">{error}</div>}
-        </>
-      ) : (
-        <div class="fab-session-target-actions">
-          <button type="button" class="fab-btn fab-btn-sm" disabled={!enabled} onClick={() => {
-            setSentTo('')
-            setOpen(true)
-          }}>{t.sendToGroup}</button>
-          {sentTo && <span class="fab-hint" role="status">{t.groupMessageSent} {sentTo}</span>}
-        </div>
-      )}
+      <label class="fab-field">
+        <span>{t.groupMessageTo} {target}</span>
+        <textarea class="fab-textarea" rows={3} autoFocus value={text} disabled={sending}
+          onInput={e => {
+            requestId.current = ''
+            setText(e.currentTarget.value)
+            setError('')
+          }}
+        />
+      </label>
+      <div class="fab-session-target-actions">
+        <button type="button" class="fab-btn fab-btn-primary fab-btn-sm"
+          disabled={sending || !enabled || !text.trim()} onClick={() => void send()}>
+          {sending ? t.groupSending : sendLabel}
+        </button>
+        <button type="button" class="fab-btn fab-btn-sm" disabled={sending} onClick={() => {
+          onClose()
+          setText('')
+          setError('')
+          requestId.current = ''
+        }}>{t.cancel}</button>
+      </div>
+      {error && <div class="fab-error-text" role="alert">{error}</div>}
     </div>
   )
 }

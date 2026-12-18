@@ -19,6 +19,7 @@ export const CHAT_DIRECTORY_FETCH_PAGE_SIZE = 100
 
 export interface RawChatListEntry {
   chat_id?: string
+  avatar?: string
   name?: string
   description?: string
   chat_mode?: string

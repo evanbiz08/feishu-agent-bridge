@@ -142,6 +142,10 @@ export interface BotConfig {
   ignoreOfflineMessages?: boolean
   /** Automatically publish long replies as an Orca Artifact link. */
   autoArtifactOnLongReply: boolean
+  /** Show agent/model and elapsed duration footer in replies. Default true. */
+  showModelAndDuration?: boolean
+  /** Hide the colored card header banner on interactive cards. Default true. */
+  hideCardHeader?: boolean
   /** Per-bot plugin enablement and configuration, keyed by plugin id. */
   plugins?: Record<string, BotPluginSetting>
   /** @deprecated Legacy input only; migrated into the trusted-source-notification plugin. */
@@ -225,6 +229,8 @@ export interface BotCreateInput {
   historyMaxCharsPerMessage?: number
   ignoreOfflineMessages?: boolean
   autoArtifactOnLongReply?: boolean
+  showModelAndDuration?: boolean
+  hideCardHeader?: boolean
   plugins?: Record<string, BotPluginSetting>
   trustedNotifications?: TrustedNotificationConfig
   replyStyle?: ReplyStyle
@@ -270,6 +276,8 @@ export interface BotUpdateInput {
   historyMaxCharsPerMessage?: number
   ignoreOfflineMessages?: boolean
   autoArtifactOnLongReply?: boolean
+  showModelAndDuration?: boolean
+  hideCardHeader?: boolean
   plugins?: Record<string, BotPluginSetting>
   trustedNotifications?: TrustedNotificationConfig
   replyStyle?: ReplyStyle
@@ -293,6 +301,8 @@ export interface ChatDirectoryEntry {
   ownerId: string
   /** True when another listed group has the same (trimmed, case-insensitive) name. */
   duplicateName: boolean
+  /** Base64 data URI of the group avatar, fetched and cached by the worker. */
+  avatarDataUri?: string
 }
 
 export interface ChatDirectoryPage {

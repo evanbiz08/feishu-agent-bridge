@@ -476,12 +476,16 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return target
   }
   orca.panels.handle('sessions.groupName', async raw => {
-    const { bot, session } = panelGroup(raw)
+    const { bot, session } = panelSession(raw)
+    if ((session.chatType !== 'group' && session.chatType !== 'topic') || !session.chatId) {
+      throw new Error('Select a group chat.')
+    }
     const client = await chatClient(bot)
     return { name: client ? await getGroupName(client, session.chatId) : null }
   })
   orca.panels.handle('sessions.sendGroupText', async raw => {
-    const { bot, session } = panelGroup(raw)
+    const { bot, session } = panelSession(raw)
+    if (!session.chatId) throw new Error('Chat ID unavailable for this session.')
     const { text, uuid } = raw as { text?: unknown; uuid?: unknown }
     if (typeof text !== 'string' || !text.trim()) throw new Error('Enter a message.')
     if (typeof uuid !== 'string' || !/^[a-zA-Z0-9-]{1,50}$/.test(uuid)) throw new Error('Invalid message ID.')

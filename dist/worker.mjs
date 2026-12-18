@@ -133419,6 +133419,8 @@ function validateBotCreateInput(raw) {
     historyMaxCharsPerMessage: parseHistoryMaxCharsPerMessage(raw.historyMaxCharsPerMessage),
     ignoreOfflineMessages: parseBoolean(raw.ignoreOfflineMessages, "ignoreOfflineMessages"),
     autoArtifactOnLongReply: parseBoolean(raw.autoArtifactOnLongReply, "autoArtifactOnLongReply"),
+    showModelAndDuration: parseBoolean(raw.showModelAndDuration, "showModelAndDuration"),
+    hideCardHeader: parseBoolean(raw.hideCardHeader, "hideCardHeader"),
     plugins: parsePluginSettings(raw.plugins),
     trustedNotifications: parseTrustedNotifications(raw.trustedNotifications),
     replyStyle: parseReplyStyle(raw.replyStyle),
@@ -133508,6 +133510,12 @@ function validateBotUpdateInput(raw) {
   }
   if (raw.autoArtifactOnLongReply !== void 0) {
     out.autoArtifactOnLongReply = parseBoolean(raw.autoArtifactOnLongReply, "autoArtifactOnLongReply");
+  }
+  if (raw.showModelAndDuration !== void 0) {
+    out.showModelAndDuration = parseBoolean(raw.showModelAndDuration, "showModelAndDuration");
+  }
+  if (raw.hideCardHeader !== void 0) {
+    out.hideCardHeader = parseBoolean(raw.hideCardHeader, "hideCardHeader");
   }
   if (raw.plugins !== void 0) {
     out.plugins = parsePluginSettings(raw.plugins);
@@ -135043,20 +135051,17 @@ async function runViaOrcaWorkspaceSession(params) {
       ) ?? places.find(
         (p) => p.kind === activeBinding.orcaSurface && (!params.agentId.trim() || p.agent === params.agentId.trim()) && (!p.worktreeId || !wt.id || p.worktreeId === wt.id)
       );
-      const chatWithoutPlace = activeBinding.orcaSurface === "chat" && check.show?.kind === "chat" && check.show.places?.length === 0 && check.read?.kind === "chat" && normalizeUuid(check.show.orcaSessionId ?? "") === activeBinding.orcaSessionId && normalizeUuid(check.read.orcaSessionId ?? "") === activeBinding.orcaSessionId && (!params.agentId || params.agentId === check.read.agent);
-      if (chatWithoutPlace) {
-        return failedTurn("\u539F Orca Chat \u6807\u7B7E\u9875\u5DF2\u5173\u95ED\u3002\u8BF7\u5728\u5BF9\u5E94\u7684 Orca \u4E2D\u6253\u5F00\u539F\u4F1A\u8BDD\uFF0C\u518D\u91CD\u65B0\u53D1\u9001\u6D88\u606F\u3002");
-      }
       if (!place || !check.read && place.kind !== "terminal") {
-        return failedTurn("Bound Orca session unavailable in this workspace. Select another session or send /new.");
+        activeBinding = void 0;
+      } else {
+        if (place.state !== "done" || check.read?.state === "working") {
+          return failedTurn("Orca session is busy or waiting for input.");
+        }
+        resolvedAgentForPoll = place.agent || check.read?.agent || effectiveAgentId;
+        terminalBaseline = check.read?.entries ?? [];
+        baselineUpdatedAt = place.updatedAt ?? 0;
+        baselineLastMsg = place.lastAssistantMessage?.trim() ?? "";
       }
-      if (place.state !== "done" || check.read?.state === "working") {
-        return failedTurn("Orca session is busy or waiting for input.");
-      }
-      resolvedAgentForPoll = place?.agent || check.read?.agent || effectiveAgentId;
-      terminalBaseline = check.read?.entries ?? [];
-      baselineUpdatedAt = place?.updatedAt ?? 0;
-      baselineLastMsg = place?.lastAssistantMessage?.trim() ?? "";
     }
     if (activeBinding) dispatched = activeBinding;
     const isNewSession = !activeBinding;
@@ -137535,6 +137540,19 @@ function withCode(status, code) {
 __name(withCode, "withCode");
 
 // src/worker/feishu/chatDirectory.ts
+var CHAT_AVATAR_TTL_MS = 30 * 60 * 1e3;
+var chatAvatarCache = /* @__PURE__ */ new Map();
+async function resolveChatAvatarDataUri(url2) {
+  const now = Date.now();
+  const cached = chatAvatarCache.get(url2);
+  if (cached && now - cached.cachedAt < CHAT_AVATAR_TTL_MS) {
+    return cached.dataUri;
+  }
+  const dataUri = await fetchImageAsDataUri(url2);
+  chatAvatarCache.set(url2, { dataUri, cachedAt: now });
+  return dataUri;
+}
+__name(resolveChatAvatarDataUri, "resolveChatAvatarDataUri");
 function failed(status, errorCode) {
   return errorCode === void 0 ? { status, verifiedSenders: [] } : { status, errorCode, verifiedSenders: [] };
 }
@@ -137583,6 +137601,20 @@ async function listBotChats(client, options = {}) {
       pageSize: options.pageSize,
       truncated
     });
+    const avatarUrls = /* @__PURE__ */ new Map();
+    for (const raw of rawEntries) {
+      const id = typeof raw?.chat_id === "string" ? raw.chat_id.trim() : "";
+      const avatar = typeof raw?.avatar === "string" ? raw.avatar.trim() : "";
+      if (id && avatar && !avatarUrls.has(id)) avatarUrls.set(id, avatar);
+    }
+    await Promise.all(
+      page.items.map(async (item) => {
+        const url2 = avatarUrls.get(item.chatId);
+        if (!url2) return;
+        const dataUri = await resolveChatAvatarDataUri(url2);
+        if (dataUri) item.avatarDataUri = dataUri;
+      })
+    );
     return { status: "ok", page, verifiedSenders: [] };
   } catch (error) {
     const classified = classifyChatListError(error);
@@ -137906,7 +137938,6 @@ function formatStepsMarkdown(steps) {
 }
 __name(formatStepsMarkdown, "formatStepsMarkdown");
 function buildReplyCard(params) {
-  const template = params.status === "error" ? "red" : params.status === "cancelled" ? "grey" : params.status === "streaming" ? "blue" : "green";
   const elements = [];
   const metaNotes = [];
   if (params.voiceTranscript) {
@@ -138081,13 +138112,14 @@ function buildReplyCard(params) {
   if (params.streamingMode !== void 0) {
     config.streaming_mode = params.streamingMode;
   }
+  const header = params.hideHeader === false ? {
+    template: params.status === "error" ? "red" : params.status === "cancelled" ? "grey" : params.status === "streaming" ? "blue" : "green",
+    title: { tag: "plain_text", content: params.title }
+  } : void 0;
   return JSON.stringify({
     schema: "2.0",
     config,
-    header: {
-      template,
-      title: { tag: "plain_text", content: params.title }
-    },
+    ...header ? { header } : {},
     body: {
       elements
     }
@@ -138096,8 +138128,13 @@ function buildReplyCard(params) {
 __name(buildReplyCard, "buildReplyCard");
 function buildProactiveAlertCard(params) {
   const isDone = params.status === "done";
-  const template = isDone ? "green" : "orange";
-  const title = isDone ? `\u2705 ${params.botName} \xB7 Orca \u4EFB\u52A1\u5DF2\u5B8C\u6210` : `\u26A0\uFE0F ${params.botName} \xB7 Orca \u667A\u80FD\u4F53\u7B49\u5F85\u4ECB\u5165`;
+  const header = params.hideHeader === false ? {
+    template: isDone ? "green" : "orange",
+    title: {
+      tag: "plain_text",
+      content: isDone ? `\u2705 ${params.botName} \xB7 Orca \u4EFB\u52A1\u5DF2\u5B8C\u6210` : `\u26A0\uFE0F ${params.botName} \xB7 Orca \u667A\u80FD\u4F53\u7B49\u5F85\u4ECB\u5165`
+    }
+  } : void 0;
   const defaultBody = isDone ? `Orca \u4F1A\u8BDD \`${params.sessionId.slice(0, 8)}\` \u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u4F60\u53EF\u4EE5\u7EE7\u7EED\u53D1\u9001\u6D88\u606F\u67E5\u770B\u7ED3\u679C\u6216\u4E0B\u8FBE\u4E0B\u4E00\u6B65\u6307\u4EE4\u3002` : `Orca \u4F1A\u8BDD \`${params.sessionId.slice(0, 8)}\` \u5F53\u524D\u5904\u4E8E **${params.status}** \u72B6\u6001\uFF0C\u9700\u8981\u4F60\u5728 Orca \u4E2D\u786E\u8BA4\u6216\u8F93\u5165\u3002`;
   return JSON.stringify({
     schema: "2.0",
@@ -138105,10 +138142,7 @@ function buildProactiveAlertCard(params) {
       wide_screen_mode: true,
       update_multi: true
     },
-    header: {
-      template,
-      title: { tag: "plain_text", content: title }
-    },
+    ...header ? { header } : {},
     body: {
       elements: [
         {
@@ -138332,6 +138366,7 @@ var StreamingCardSession = class _StreamingCardSession {
   cardId;
   messageId;
   sessionKey;
+  hideHeader;
   seq = 0;
   chain = Promise.resolve();
   lastStreamAt = 0;
@@ -138340,6 +138375,7 @@ var StreamingCardSession = class _StreamingCardSession {
     this.client = params.client;
     this.logs = params.logs;
     this.botId = params.botId;
+    this.hideHeader = params.hideHeader !== false;
   }
   get sentMessageId() {
     return this.messageId;
@@ -138366,6 +138402,7 @@ var StreamingCardSession = class _StreamingCardSession {
       body: params.initialBody,
       status: "streaming",
       streamingMode: true,
+      hideHeader: this.hideHeader,
       footer: params.footer,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
@@ -138404,6 +138441,7 @@ var StreamingCardSession = class _StreamingCardSession {
       title: params.title,
       body: params.initialBody,
       status: "streaming",
+      hideHeader: this.hideHeader,
       footer: params.footer,
       voiceTranscript: params.voiceTranscript,
       mergedCount: params.mergedCount,
@@ -138460,6 +138498,7 @@ var StreamingCardSession = class _StreamingCardSession {
             title: params.title,
             body: contentToStream,
             status: "streaming",
+            hideHeader: this.hideHeader,
             footer: params.footer,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
@@ -138476,6 +138515,7 @@ var StreamingCardSession = class _StreamingCardSession {
     await this.chain.catch(() => void 0);
     const finalJson = buildReplyCard({
       ...options,
+      hideHeader: options.hideHeader ?? this.hideHeader,
       streamingMode: false
     });
     if (this.cardId) {
@@ -139968,6 +140008,7 @@ var MessagePipeline = class {
           title,
           body: markdown,
           status: "done",
+          hideHeader: params.bot.hideCardHeader !== false,
           footer: footer ?? params.bot.name
         });
         await sendCardReply(params.client, {
@@ -140682,6 +140723,7 @@ ${enriched.warnings.join("\n")}` : "";
                 title: bot.name,
                 status: "done",
                 body: cleanText,
+                hideHeader: bot.hideCardHeader !== false,
                 groupFollowUps: rec.chatType === "p2p" ? void 0 : {
                   botId: bot.id,
                   chatId: rec.chatId,
@@ -140716,7 +140758,8 @@ ${enriched.warnings.join("\n")}` : "";
             botName: bot.name,
             status: state,
             sessionId: rec.orcaSessionId ?? event2.sessionId ?? event2.paneKey,
-            summary
+            summary,
+            hideHeader: bot.hideCardHeader !== false
           })
         });
       } catch (err) {
@@ -141020,7 +141063,8 @@ ${enriched.warnings.join("\n")}` : "";
     const streamingCard = replyFormat === "card" && params.bot.replyStyle === "stream" ? new StreamingCardSession({
       client: params.client,
       logs: this.logs,
-      botId: params.bot.id
+      botId: params.bot.id,
+      hideHeader: params.bot.hideCardHeader !== false
     }) : null;
     const environment = params.bot.environment?.trim() || "local";
     this.withJournal((journal) => journal.open({
@@ -141069,7 +141113,7 @@ ${enriched.warnings.join("\n")}` : "";
           replyInThread,
           title: `${params.bot.name} \xB7 \u601D\u8003\u4E0E\u6267\u884C\u4E2D\u2026`,
           initialBody: "\u6B63\u5728\u8FDE\u63A5 Orca \u4F1A\u8BDD\u2026",
-          footer: `${adapter.displayName} \xB7 ${params.bot.safetyMode}`,
+          footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 ${params.bot.safetyMode}` : void 0,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount,
           sessionKey: params.sessionKey
@@ -141112,7 +141156,7 @@ ${enriched.warnings.join("\n")}` : "";
           steps: update?.steps ?? latestSteps,
           notes: update?.notes ?? latestNotes,
           waitingForInput: update?.waitingForInput,
-          footer: `${adapter.displayName} \xB7 running`,
+          footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 running` : void 0,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount
         });
@@ -141204,7 +141248,7 @@ ${notice}`;
             title: `${params.bot.name} \xB7 ${isRecalled ? "\u539F\u6D88\u606F\u5DF2\u64A4\u56DE" : "\u5DF2\u505C\u6B62"}`,
             body: stoppedBody,
             status: "cancelled",
-            footer: `${adapter.displayName}${modelLabel} \xB7 ${(durationMs / 1e3).toFixed(1)}s`,
+            footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName}${modelLabel} \xB7 ${(durationMs / 1e3).toFixed(1)}s` : void 0,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
             steps: finalSteps,
@@ -141301,7 +141345,7 @@ ${notice}`;
         threadId: params.threadId,
         suggestions
       } : void 0;
-      const footer = `${adapter.displayName}${modelLabel} \xB7 ${(durationMs / 1e3).toFixed(1)}s`;
+      const footer = params.bot.showModelAndDuration !== false ? `${adapter.displayName}${modelLabel} \xB7 ${(durationMs / 1e3).toFixed(1)}s` : void 0;
       let finalMessageId;
       if (suppressDefaultReply) {
       } else if (streamingCard) {
@@ -141320,7 +141364,7 @@ ${notice}`;
       } else if (!rawReplyText && mediaOut.uploadedFiles.length > 0 && mediaOut.uploadedImages.length === 0) {
         finalMessageId = void 0;
       } else if (replyFormat === "markdown" || replyFormat === "text") {
-        const displayText = replyFormat === "markdown" ? `${rawReplyText}
+        const displayText = !footer ? rawReplyText : replyFormat === "markdown" ? `${rawReplyText}
 
 ---
 *${footer}*` : `${rawReplyText}
@@ -141346,6 +141390,7 @@ ${footer}`;
             title: result.ok ? params.bot.name : `${params.bot.name} \xB7 Error`,
             body: rawReplyText,
             status: result.ok ? "done" : "error",
+            hideHeader: params.bot.hideCardHeader !== false,
             footer,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
@@ -141448,7 +141493,7 @@ ${footer}`;
             title: `${params.bot.name} \xB7 Error`,
             body: fallbackMsg,
             status: "error",
-            footer: `${adapter.displayName} \xB7 ${(durationMs / 1e3).toFixed(1)}s`
+            footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 ${(durationMs / 1e3).toFixed(1)}s` : void 0
           });
         } else if (replyFormat === "markdown" || replyFormat === "text") {
           await sendBubbleReply({
@@ -141588,7 +141633,13 @@ ${footer}`;
     const replyFormat = rec.card ? "card" : rec.replyFormat ?? bot.replyFormat ?? "card";
     const replyInThread = rec.chatType === "topic";
     const streamingCard = rec.card ? StreamingCardSession.resume(
-      { client, logs: this.logs, botId: bot.id, sessionKey: rec.sessionKey },
+      {
+        client,
+        logs: this.logs,
+        botId: bot.id,
+        sessionKey: rec.sessionKey,
+        hideHeader: bot.hideCardHeader !== false
+      },
       rec.card
     ) : null;
     let cot;
@@ -141633,7 +141684,7 @@ ${footer}`;
         steps: update?.steps ?? latestSteps,
         notes: update?.notes ?? latestNotes,
         waitingForInput: update?.waitingForInput,
-        footer: `${rec.agentDisplayName} \xB7 running`,
+        footer: bot.showModelAndDuration !== false ? `${rec.agentDisplayName} \xB7 running` : void 0,
         voiceTranscript: rec.voiceTranscript,
         mergedCount: rec.mergedCount
       });
@@ -141827,7 +141878,7 @@ ${notice}`;
     }) : { cleanedText: rawReplyText, uploadedImages: [], uploadedFiles: [], rejectedPaths: [] };
     const hasUploadedAttachments = mediaOut.uploadedFiles.length > 0 || mediaOut.uploadedImages.length > 0;
     rawReplyText = mediaOut.cleanedText || (hasUploadedAttachments ? "" : mediaOut.rejectedPaths.length > 0 ? "\u26A0\uFE0F \u6587\u4EF6\u672A\u80FD\u53D1\u9001\uFF08\u8DEF\u5F84\u4E0D\u5728\u5141\u8BB8\u7684\u4F1A\u8BDD\u8F93\u51FA\u76EE\u5F55\u5185\u6216\u6587\u4EF6\u4E0D\u5B58\u5728\uFF09\u3002" : rawReplyText);
-    const footer = `${rec.agentDisplayName} \xB7 ${(durationMs / 1e3).toFixed(1)}s`;
+    const footer = bot.showModelAndDuration !== false ? `${rec.agentDisplayName} \xB7 ${(durationMs / 1e3).toFixed(1)}s` : void 0;
     let finalMessageId;
     if (streamingCard) {
       finalMessageId = await streamingCard.finalize({
@@ -141844,7 +141895,7 @@ ${notice}`;
     } else if (!rawReplyText && mediaOut.uploadedFiles.length > 0 && mediaOut.uploadedImages.length === 0) {
       finalMessageId = void 0;
     } else if (replyFormat === "markdown" || replyFormat === "text") {
-      const displayText = replyFormat === "markdown" ? `${rawReplyText}
+      const displayText = !footer ? rawReplyText : replyFormat === "markdown" ? `${rawReplyText}
 
 ---
 *${footer}*` : `${rawReplyText}
@@ -141870,6 +141921,7 @@ ${footer}`;
           title: result.ok ? bot.name : `${bot.name} \xB7 Error`,
           body: rawReplyText,
           status: result.ok ? "done" : "error",
+          hideHeader: bot.hideCardHeader !== false,
           footer,
           voiceTranscript: rec.voiceTranscript,
           mergedCount: rec.mergedCount,
@@ -143401,6 +143453,8 @@ var BotStore = class {
       historyMaxCharsPerMessage: clampHistoryChars(cfg.historyMaxCharsPerMessage),
       ignoreOfflineMessages: cfg.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
+      showModelAndDuration: cfg.showModelAndDuration ?? true,
+      hideCardHeader: cfg.hideCardHeader ?? true,
       timeoutSec,
       triggers: migrated.triggers,
       plugins: migrated.plugins,
@@ -143685,6 +143739,8 @@ var BotStore = class {
       historyMaxCharsPerMessage: clampHistoryChars(input.historyMaxCharsPerMessage),
       ignoreOfflineMessages: input.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
+      showModelAndDuration: input.showModelAndDuration ?? true,
+      hideCardHeader: input.hideCardHeader ?? true,
       ...migrated.plugins ? { plugins: migrated.plugins } : {},
       replyStyle: input.replyStyle ?? "stream",
       safetyMode: input.safetyMode ?? "confirm",
@@ -143751,6 +143807,8 @@ var BotStore = class {
       historyMaxCharsPerMessage: input.historyMaxCharsPerMessage !== void 0 ? clampHistoryChars(input.historyMaxCharsPerMessage) : clampHistoryChars(existing.historyMaxCharsPerMessage),
       ignoreOfflineMessages: input.ignoreOfflineMessages !== void 0 ? input.ignoreOfflineMessages : existing.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply !== void 0 ? input.autoArtifactOnLongReply : existing.autoArtifactOnLongReply ?? true,
+      showModelAndDuration: input.showModelAndDuration !== void 0 ? input.showModelAndDuration : existing.showModelAndDuration ?? true,
+      hideCardHeader: input.hideCardHeader !== void 0 ? input.hideCardHeader : existing.hideCardHeader ?? true,
       plugins: migrated.plugins,
       trustedNotifications: void 0,
       replyStyle: input.replyStyle ?? existing.replyStyle,
@@ -144321,12 +144379,16 @@ async function activate(orca) {
   }
   __name(panelGroup, "panelGroup");
   orca.panels.handle("sessions.groupName", async (raw) => {
-    const { bot, session } = panelGroup(raw);
+    const { bot, session } = panelSession(raw);
+    if (session.chatType !== "group" && session.chatType !== "topic" || !session.chatId) {
+      throw new Error("Select a group chat.");
+    }
     const client = await chatClient(bot);
     return { name: client ? await getGroupName(client, session.chatId) : null };
   });
   orca.panels.handle("sessions.sendGroupText", async (raw) => {
-    const { bot, session } = panelGroup(raw);
+    const { bot, session } = panelSession(raw);
+    if (!session.chatId) throw new Error("Chat ID unavailable for this session.");
     const { text, uuid } = raw;
     if (typeof text !== "string" || !text.trim()) throw new Error("Enter a message.");
     if (typeof uuid !== "string" || !/^[a-zA-Z0-9-]{1,50}$/.test(uuid)) throw new Error("Invalid message ID.");

@@ -132,6 +132,8 @@ export class BotStore {
       historyMaxCharsPerMessage: clampHistoryChars(cfg.historyMaxCharsPerMessage),
       ignoreOfflineMessages: cfg.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: cfg.autoArtifactOnLongReply ?? true,
+      showModelAndDuration: cfg.showModelAndDuration ?? true,
+      hideCardHeader: cfg.hideCardHeader ?? true,
       timeoutSec,
       triggers: migrated.triggers,
       plugins: migrated.plugins,
@@ -456,6 +458,8 @@ export class BotStore {
       historyMaxCharsPerMessage: clampHistoryChars(input.historyMaxCharsPerMessage),
       ignoreOfflineMessages: input.ignoreOfflineMessages ?? true,
       autoArtifactOnLongReply: input.autoArtifactOnLongReply ?? true,
+      showModelAndDuration: input.showModelAndDuration ?? true,
+      hideCardHeader: input.hideCardHeader ?? true,
       ...(migrated.plugins ? { plugins: migrated.plugins } : {}),
       replyStyle: input.replyStyle ?? 'stream',
       safetyMode: input.safetyMode ?? 'confirm',
@@ -558,6 +562,14 @@ export class BotStore {
         input.autoArtifactOnLongReply !== undefined
           ? input.autoArtifactOnLongReply
           : (existing.autoArtifactOnLongReply ?? true),
+      showModelAndDuration:
+        input.showModelAndDuration !== undefined
+          ? input.showModelAndDuration
+          : (existing.showModelAndDuration ?? true),
+      hideCardHeader:
+        input.hideCardHeader !== undefined
+          ? input.hideCardHeader
+          : (existing.hideCardHeader ?? true),
       plugins: migrated.plugins,
       trustedNotifications: undefined,
       replyStyle: input.replyStyle ?? existing.replyStyle,

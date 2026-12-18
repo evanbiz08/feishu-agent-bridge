@@ -2,6 +2,18 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.3] - 2026-12-18
+
+### Added
+- Dedicated group allowlist/denylist management modal (`ChatAccessModal`) with circular group avatars, group names, joined-group discovery, search/refresh, and manual `oc_` ID entry inside the collapsible Lists & Admins section.
+- Toggle in interactive card settings to hide the colored card header banner (`hideCardHeader`, enabled by default).
+- Toggle in Advanced / Developer Features to show or omit the Agent/model and elapsed duration footer (`showModelAndDuration`, enabled by default).
+- Session cards now display group names for both groups and group topics, UID for direct messages, expandable message previews, and inline message sending for groups, topics, and direct messages.
+- Added Lucide icons across list sections, modals, and session actions for clearer visual hierarchy.
+
+### Changed
+- Automatically launch a fresh Orca session with full first-turn context when a bound Orca Chat tab has been closed or is no longer available, instead of blocking and asking for `/new` or manual tab reopening.
+
 ## [0.8.2] - 2026-12-17
 
 - With proactive alerts enabled, delegated Orca tasks can send follow-up questions and final text replies back to the original Feishu direct message or group topic. Shared group sessions are excluded (#22, #23).

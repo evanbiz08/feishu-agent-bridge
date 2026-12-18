@@ -817,6 +817,26 @@ var zh = {
   switchBotDesc: "\u5207\u6362\u673A\u5668\u4EBA\u4F1A\u4E22\u5F03\u5F53\u524D\u8349\u7A3F\u3002\u4F60\u4E5F\u53EF\u4EE5\u53D6\u6D88\uFF0C\u5148\u4FDD\u5B58\u66F4\u6539\u3002",
   discardAndSwitch: "\u653E\u5F03\u5E76\u5207\u6362",
   listsSection: "\u540D\u5355\u4E0E\u7BA1\u7406\u5458",
+  userListsSection: "\u7528\u6237\u540D\u5355\u4E0E\u7BA1\u7406\u5458",
+  groupListEntry: "\u7FA4\u9ED1\u767D\u540D\u5355",
+  groupListManage: "\u7BA1\u7406\u7FA4\u540D\u5355",
+  groupListTitle: "\u7FA4\u9ED1\u767D\u540D\u5355\u7BA1\u7406",
+  groupListDesc: "\u4ECE\u673A\u5668\u4EBA\u6240\u5728\u7684\u7FA4\u76F4\u63A5\u6DFB\u52A0\u6216\u624B\u52A8\u8F93\u5165 chat_id\uFF0C\u7BA1\u7406\u5141\u8BB8\u4E0E\u62D2\u7EDD\u7684\u7FA4\u804A\u3002",
+  groupListAllowTab: "\u767D\u540D\u5355\u7FA4",
+  groupListDenyTab: "\u9ED1\u540D\u5355\u7FA4",
+  groupListCurrentAllow: "\u5F53\u524D\u767D\u540D\u5355\u7FA4",
+  groupListCurrentDeny: "\u5F53\u524D\u9ED1\u540D\u5355\u7FA4",
+  groupListEmpty: "\u6682\u65E0\u5DF2\u914D\u7F6E\u7684\u7FA4\u804A",
+  groupListRemove: "\u79FB\u9664",
+  groupListAdd: "\u6DFB\u52A0",
+  groupListManualPlaceholder: "\u624B\u52A8\u8F93\u5165\u7FA4 chat_id\uFF08\u5982 oc_xxx\uFF09",
+  groupListManualAdd: "\u624B\u52A8\u6DFB\u52A0",
+  groupListInvalidId: "chat_id \u683C\u5F0F\u4E0D\u5BF9\uFF0C\u5E94\u4EE5 oc_ \u5F00\u5934",
+  groupListBotChats: "\u673A\u5668\u4EBA\u6240\u5728\u7684\u7FA4",
+  groupListRefresh: "\u5237\u65B0\u7FA4\u5217\u8868",
+  groupListNoCandidates: "\u6CA1\u6709\u66F4\u591A\u53EF\u6DFB\u52A0\u7684\u7FA4\u804A",
+  groupListInDeny: "\u5F53\u524D\u5728\u9ED1\u540D\u5355\uFF0C\u6DFB\u52A0\u5C06\u79FB\u81F3\u767D\u540D\u5355",
+  groupListInAllow: "\u5F53\u524D\u5728\u767D\u540D\u5355\uFF0C\u6DFB\u52A0\u5C06\u79FB\u81F3\u9ED1\u540D\u5355",
   dangerZone: "\u5371\u9669\u64CD\u4F5C",
   connectedSince: "\u8FDE\u63A5\u4E8E",
   clearTasks: "\u6E05\u7A7A\u8BB0\u5F55",
@@ -930,6 +950,10 @@ var zh = {
   historyMaxCharsPerMessageError: "\u5355\u6761\u5386\u53F2\u6D88\u606F\u5B57\u7B26\u4E0A\u9650\u5FC5\u987B\u662F 100\u20134000 \u7684\u6574\u6570\u3002",
   autoArtifactOnLongReply: "\u957F\u56DE\u590D\u81EA\u52A8\u751F\u6210 Orca Artifact \u94FE\u63A5",
   autoArtifactOnLongReplyHint: "\u5F53\u56DE\u590D\u5185\u5BB9\u8FC7\u957F\u65F6\uFF0C\u81EA\u52A8\u53D1\u5E03\u4E3A Orca Artifact \u5E76\u5728\u98DE\u4E66\u4E2D\u9644\u5E26\u5B8C\u6574\u62A5\u544A\u94FE\u63A5\u3002",
+  showModelAndDuration: "\u56DE\u590D\u9644\u5E26\u5F53\u524D\u6A21\u578B\u4E0E\u8017\u65F6",
+  showModelAndDurationHint: "\u5728\u56DE\u590D\u5E95\u90E8\u663E\u793A\u5F53\u524D Agent / \u6A21\u578B\u4E0E\u6267\u884C\u8017\u65F6\uFF08\u5982 DeepSeek Harness \xB7 6.2s\uFF09\uFF1B\u5173\u95ED\u540E\u4E0D\u9644\u52A0\u8BE5\u4FE1\u606F\u3002",
+  hideCardHeader: "\u9690\u85CF\u5361\u7247\u9876\u90E8\u6807\u9898\u680F\uFF08Header\uFF09",
+  hideCardHeaderHint: "\u9ED8\u8BA4\u9690\u85CF\u4EA4\u4E92\u5361\u7247\u9876\u90E8\u7684\u5F69\u8272\u72B6\u6001\u6807\u9898\u680F\uFF0C\u4EC5\u5C55\u793A\u6B63\u6587\u4E0E\u64CD\u4F5C\u533A\u3002",
   sessionsEmpty: "\u6682\u65E0\u4F1A\u8BDD\u4E0A\u4E0B\u6587\u8BB0\u5F55\u3002\u652F\u6301\u6587\u5B57\u3001\u62CD\u56FE\u622A\u56FE\u3001\u8BED\u97F3\u4E0E\u5408\u5E76\u8F6C\u53D1\uFF0C\u81EA\u52A8\u6309\u300C\u79C1\u804A / \u7FA4\u804A / \u7FA4\u804A\u8BDD\u9898\u300D\u9694\u79BB\uFF08\u98DE\u4E66\u6307\u4EE4\uFF1A/new \xB7 /stop\uFF09\u3002",
   sessionsEmptyFiltered: "\u5F53\u524D\u5206\u7C7B\u4E0B\u6682\u65E0\u4F1A\u8BDD\u8BB0\u5F55\u3002",
   sessionsAll: "\u5168\u90E8",
@@ -939,6 +963,7 @@ var zh = {
   sessionFromGroup: "\u6240\u5C5E\u7FA4\u804A",
   groupNameUnavailable: "\u6682\u672A\u83B7\u53D6\u5230\u7FA4\u540D",
   sendToGroup: "\u53D1\u5230\u7FA4\u804A",
+  sendToUser: "\u53D1\u9001\u6D88\u606F",
   groupMessageTo: "\u53D1\u9001\u5230",
   groupSending: "\u53D1\u9001\u4E2D\u2026",
   groupMessageSent: "\u5DF2\u53D1\u9001\u5230",
@@ -1105,6 +1130,26 @@ var en2 = {
   switchBotDesc: "Switching bots will discard this draft. Cancel to save your changes first.",
   discardAndSwitch: "Discard and Switch",
   listsSection: "Allow / deny lists & admins",
+  userListsSection: "User lists & admins",
+  groupListEntry: "Group allow / deny lists",
+  groupListManage: "Manage groups",
+  groupListTitle: "Group Allow / Deny Lists",
+  groupListDesc: "Pick from groups this bot has joined or enter a chat_id manually.",
+  groupListAllowTab: "Allowlist",
+  groupListDenyTab: "Denylist",
+  groupListCurrentAllow: "Allowed groups",
+  groupListCurrentDeny: "Denied groups",
+  groupListEmpty: "No groups configured yet",
+  groupListRemove: "Remove",
+  groupListAdd: "Add",
+  groupListManualPlaceholder: "Enter group chat_id (e.g. oc_xxx)",
+  groupListManualAdd: "Add ID",
+  groupListInvalidId: "Invalid chat_id format (must start with oc_)",
+  groupListBotChats: "Groups this bot is in",
+  groupListRefresh: "Refresh",
+  groupListNoCandidates: "No more groups available to add",
+  groupListInDeny: "In denylist; adding will move to allowlist",
+  groupListInAllow: "In allowlist; adding will move to denylist",
   dangerZone: "Danger zone",
   connectedSince: "Connected since",
   clearTasks: "Clear History",
@@ -1218,6 +1263,10 @@ var en2 = {
   historyMaxCharsPerMessageError: "Enter a whole number from 100 to 4000 for characters per historical message.",
   autoArtifactOnLongReply: "Auto-publish Orca Artifact link for long replies",
   autoArtifactOnLongReplyHint: "Publish lengthy replies as an Orca Artifact and include a link to the full report in Feishu.",
+  showModelAndDuration: "Show model and duration in replies",
+  showModelAndDurationHint: "Append the active Agent / model and elapsed time footer to replies; turn off to omit it.",
+  hideCardHeader: "Hide card header banner",
+  hideCardHeaderHint: "Hide the colored status header at the top of interactive cards by default.",
   sessionsEmpty: "No session history yet. Supports text, photos, voice & merged forwards isolated per Direct, Group, and Topic (/new \xB7 /stop).",
   sessionsEmptyFiltered: "No sessions in this category.",
   sessionsAll: "All",
@@ -1227,6 +1276,7 @@ var en2 = {
   sessionFromGroup: "Group",
   groupNameUnavailable: "Group name unavailable",
   sendToGroup: "Send to group",
+  sendToUser: "Send message",
   groupMessageTo: "Send to",
   groupSending: "Sending\u2026",
   groupMessageSent: "Sent to",
@@ -1293,14 +1343,13 @@ function u3(e3, t3, n2, o3, i3, u4) {
 __name(u3, "u");
 
 // src/panel/components/GroupMessageComposer.tsx
-function GroupMessageComposer({ session, enabled, target, t: t3 }) {
-  const [open, setOpen] = d2(false);
+function GroupMessageComposer({ session, enabled, target, sendLabel, open, onClose, onSent, t: t3 }) {
   const [text, setText] = d2("");
   const [sending, setSending] = d2(false);
   const [error, setError] = d2("");
-  const [sentTo, setSentTo] = d2("");
   const pending = A2(false);
   const requestId = A2("");
+  if (!open) return null;
   async function send() {
     if (pending.current || !enabled || !text.trim()) return;
     pending.current = true;
@@ -1319,8 +1368,8 @@ function GroupMessageComposer({ session, enabled, target, t: t3 }) {
       });
       requestId.current = "";
       setText("");
-      setOpen(false);
-      setSentTo(target);
+      onClose();
+      onSent(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1329,7 +1378,7 @@ function GroupMessageComposer({ session, enabled, target, t: t3 }) {
     }
   }
   __name(send, "send");
-  return /* @__PURE__ */ u3("div", { class: "fab-session-target", children: open ? /* @__PURE__ */ u3(S, { children: [
+  return /* @__PURE__ */ u3("div", { class: "fab-session-target", children: [
     /* @__PURE__ */ u3("label", { class: "fab-field", children: [
       /* @__PURE__ */ u3("span", { children: [
         t3.groupMessageTo,
@@ -1360,37 +1409,125 @@ function GroupMessageComposer({ session, enabled, target, t: t3 }) {
           class: "fab-btn fab-btn-primary fab-btn-sm",
           disabled: sending || !enabled || !text.trim(),
           onClick: () => void send(),
-          children: sending ? t3.groupSending : t3.sendToGroup
+          children: sending ? t3.groupSending : sendLabel
         }
       ),
       /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", disabled: sending, onClick: () => {
-        setOpen(false);
+        onClose();
         setText("");
         setError("");
         requestId.current = "";
       }, children: t3.cancel })
     ] }),
     error && /* @__PURE__ */ u3("div", { class: "fab-error-text", role: "alert", children: error })
-  ] }) : /* @__PURE__ */ u3("div", { class: "fab-session-target-actions", children: [
-    /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", disabled: !enabled, onClick: () => {
-      setSentTo("");
-      setOpen(true);
-    }, children: t3.sendToGroup }),
-    sentTo && /* @__PURE__ */ u3("span", { class: "fab-hint", role: "status", children: [
-      t3.groupMessageSent,
-      " ",
-      sentTo
-    ] })
-  ] }) });
+  ] });
 }
 __name(GroupMessageComposer, "GroupMessageComposer");
+
+// src/panel/components/Icons.tsx
+function StrokeIcon({ size, weight = 1.8, children }) {
+  return /* @__PURE__ */ u3(
+    "svg",
+    {
+      width: size,
+      height: size,
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": weight,
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+      style: "flex-shrink: 0; display: block;",
+      children
+    }
+  );
+}
+__name(StrokeIcon, "StrokeIcon");
+function BotStrokeIcon({ size = 18 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("path", { d: "M12 8V4H8" }),
+    /* @__PURE__ */ u3("rect", { width: "16", height: "12", x: "4", y: "8", rx: "2.5" }),
+    /* @__PURE__ */ u3("path", { d: "M2 14h2M20 14h2M15 13v2M9 13v2" })
+  ] });
+}
+__name(BotStrokeIcon, "BotStrokeIcon");
+function CheckStrokeIcon({ size = 11 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, weight: 2.5, children: /* @__PURE__ */ u3("path", { d: "M20 6 9 17l-5-5" }) });
+}
+__name(CheckStrokeIcon, "CheckStrokeIcon");
+function PlusStrokeIcon({ size = 16 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: /* @__PURE__ */ u3("path", { d: "M5 12h14M12 5v14" }) });
+}
+__name(PlusStrokeIcon, "PlusStrokeIcon");
+function RefreshStrokeIcon({ size = 15 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }),
+    /* @__PURE__ */ u3("path", { d: "M21 3v5h-5" }),
+    /* @__PURE__ */ u3("path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }),
+    /* @__PURE__ */ u3("path", { d: "M8 16H3v5" })
+  ] });
+}
+__name(RefreshStrokeIcon, "RefreshStrokeIcon");
+function UsersStrokeIcon({ size = 14 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }),
+    /* @__PURE__ */ u3("circle", { cx: "9", cy: "7", r: "4" }),
+    /* @__PURE__ */ u3("path", { d: "M22 21v-2a4 4 0 0 0-3-3.87" }),
+    /* @__PURE__ */ u3("path", { d: "M16 3.13a4 4 0 0 1 0 7.75" })
+  ] });
+}
+__name(UsersStrokeIcon, "UsersStrokeIcon");
+function ShieldStrokeIcon({ size = 14 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: /* @__PURE__ */ u3("path", { d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" }) });
+}
+__name(ShieldStrokeIcon, "ShieldStrokeIcon");
+function UserCheckStrokeIcon({ size = 14 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }),
+    /* @__PURE__ */ u3("circle", { cx: "9", cy: "7", r: "4" }),
+    /* @__PURE__ */ u3("polyline", { points: "16 11 18 13 22 9" })
+  ] });
+}
+__name(UserCheckStrokeIcon, "UserCheckStrokeIcon");
+function UserXStrokeIcon({ size = 14 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("path", { d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" }),
+    /* @__PURE__ */ u3("circle", { cx: "9", cy: "7", r: "4" }),
+    /* @__PURE__ */ u3("line", { x1: "17", x2: "22", y1: "8", y2: "13" }),
+    /* @__PURE__ */ u3("line", { x1: "22", x2: "17", y1: "8", y2: "13" })
+  ] });
+}
+__name(UserXStrokeIcon, "UserXStrokeIcon");
+function SendStrokeIcon({ size = 13 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("path", { d: "M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z" }),
+    /* @__PURE__ */ u3("path", { d: "m21.854 2.147-10.94 10.939" })
+  ] });
+}
+__name(SendStrokeIcon, "SendStrokeIcon");
+function SlidersStrokeIcon({ size = 14 }) {
+  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
+    /* @__PURE__ */ u3("line", { x1: "21", x2: "14", y1: "4", y2: "4" }),
+    /* @__PURE__ */ u3("line", { x1: "10", x2: "3", y1: "4", y2: "4" }),
+    /* @__PURE__ */ u3("line", { x1: "21", x2: "12", y1: "12", y2: "12" }),
+    /* @__PURE__ */ u3("line", { x1: "8", x2: "3", y1: "12", y2: "12" }),
+    /* @__PURE__ */ u3("line", { x1: "21", x2: "16", y1: "20", y2: "20" }),
+    /* @__PURE__ */ u3("line", { x1: "12", x2: "3", y1: "20", y2: "20" }),
+    /* @__PURE__ */ u3("line", { x1: "14", x2: "14", y1: "2", y2: "6" }),
+    /* @__PURE__ */ u3("line", { x1: "8", x2: "8", y1: "10", y2: "14" }),
+    /* @__PURE__ */ u3("line", { x1: "16", x2: "16", y1: "18", y2: "22" })
+  ] });
+}
+__name(SlidersStrokeIcon, "SlidersStrokeIcon");
 
 // src/panel/components/SessionTarget.tsx
 function SessionTarget({
   botId,
   sessionKey,
   t: t3,
-  notify
+  notify,
+  extraActions
 }) {
   const [options, setOptions] = d2(null);
   const [busy, setBusy] = d2(false);
@@ -1443,7 +1580,8 @@ function SessionTarget({
           onClick: () => void toggleList(),
           children: t3.chooseSession
         }
-      )
+      ),
+      extraActions
     ] }),
     options !== null && (options.length > 0 ? /* @__PURE__ */ u3("div", { class: "fab-session-target-picker", children: /* @__PURE__ */ u3(
       "select",
@@ -1493,11 +1631,22 @@ function sessionPrimaryTitle(sess) {
   return sess.senderOpenId || sess.chatId || sess.sessionKey;
 }
 __name(sessionPrimaryTitle, "sessionPrimaryTitle");
+function truncatePreview(text, maxLen = 140) {
+  const normalized = text.replace(/\s+/g, " ").trim();
+  if (normalized.length <= maxLen) return normalized;
+  return `${normalized.slice(0, maxLen)}\u2026`;
+}
+__name(truncatePreview, "truncatePreview");
 function SessionCard({ session: sess, bot, t: t3, notify, onClear }) {
   const isGroup = sess.chatType === "group";
+  const isTopic = sess.chatType === "topic";
+  const hasGroup = (isGroup || isTopic) && Boolean(sess.chatId);
+  const canSendMessage = Boolean(sess.chatId);
   const [groupName, setGroupName] = d2(null);
+  const [composerOpen, setComposerOpen] = d2(false);
+  const [sentTo, setSentTo] = d2("");
   h2(() => {
-    if (!isGroup) return;
+    if (!hasGroup) return;
     let current = true;
     void requestWorker("sessions.groupName", { botId: sess.botId, sessionKey: sess.sessionKey }).then(({ name }) => {
       if (current) setGroupName(name);
@@ -1507,12 +1656,16 @@ function SessionCard({ session: sess, bot, t: t3, notify, onClear }) {
     return () => {
       current = false;
     };
-  }, [isGroup, sess.botId, sess.sessionKey, bot.config.appId, bot.config.domain, bot.runtime.connectedAt]);
+  }, [hasGroup, sess.botId, sess.sessionKey, bot.config.appId, bot.config.domain, bot.runtime.connectedAt]);
+  const primaryLabel = isGroup ? groupName || t3.groupNameUnavailable : isTopic && groupName ? `${groupName} \xB7 ${sessionPrimaryTitle(sess)}` : sessionPrimaryTitle(sess);
+  const primaryTitle = isGroup ? groupName || sess.chatId : isTopic && groupName ? `${groupName} (${sess.chatId}) \xB7 ${sess.sessionKey}` : sess.sessionKey;
+  const recentTurns = sess.turns.slice(-2);
+  const hasMoreTurns = sess.turns.length > recentTurns.length;
   return /* @__PURE__ */ u3("div", { class: "fab-session-card", children: [
     /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
       /* @__PURE__ */ u3("div", { class: "fab-scroll-row", style: "min-width: 0;", children: [
         /* @__PURE__ */ u3("span", { class: "fab-badge", children: chatTypeLabel(sess.chatType, t3) }),
-        /* @__PURE__ */ u3("strong", { class: isGroup ? "fab-group-name" : "fab-session-id", title: isGroup ? groupName || sess.chatId : sess.sessionKey, children: isGroup ? groupName || t3.groupNameUnavailable : sessionPrimaryTitle(sess) }),
+        /* @__PURE__ */ u3("strong", { class: hasGroup ? "fab-group-name" : "fab-session-id", title: primaryTitle, children: primaryLabel }),
         /* @__PURE__ */ u3("span", { class: "fab-badge", children: [
           Math.floor(sess.turns.length / 2),
           " ",
@@ -1547,21 +1700,73 @@ function SessionCard({ session: sess, bot, t: t3, notify, onClear }) {
       "ID: ",
       sess.chatId
     ] }),
+    recentTurns.length > 0 && /* @__PURE__ */ u3("div", { class: "fab-session-messages", children: [
+      recentTurns.map((turn, idx) => /* @__PURE__ */ u3("div", { class: "fab-session-msg", children: [
+        /* @__PURE__ */ u3("span", { class: `fab-session-msg-role fab-session-msg-role-${turn.role}`, children: turn.role === "user" ? "\u7528\u6237" : "\u56DE\u590D" }),
+        /* @__PURE__ */ u3("span", { class: "fab-session-msg-text", title: turn.content, children: truncatePreview(turn.content) })
+      ] }, `${turn.timestamp}-${idx}`)),
+      hasMoreTurns && /* @__PURE__ */ u3("details", { class: "fab-session-more", children: [
+        /* @__PURE__ */ u3("summary", { class: "fab-session-more-summary", children: [
+          "\u67E5\u770B\u5168\u90E8 ",
+          sess.turns.length,
+          " \u6761\u6D88\u606F"
+        ] }),
+        /* @__PURE__ */ u3("div", { class: "fab-session-messages fab-session-messages-all", children: sess.turns.map((turn, idx) => /* @__PURE__ */ u3("div", { class: "fab-session-msg", children: [
+          /* @__PURE__ */ u3("span", { class: `fab-session-msg-role fab-session-msg-role-${turn.role}`, children: turn.role === "user" ? "\u7528\u6237" : "\u56DE\u590D" }),
+          /* @__PURE__ */ u3("span", { class: "fab-session-msg-text", children: truncatePreview(turn.content, 400) })
+        ] }, `all-${turn.timestamp}-${idx}`)) })
+      ] })
+    ] }),
     /* @__PURE__ */ u3(
       SessionTarget,
       {
         botId: sess.botId,
         sessionKey: sess.sessionKey,
         t: t3,
-        notify
+        notify,
+        extraActions: canSendMessage && !composerOpen ? /* @__PURE__ */ u3(S, { children: [
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-sm",
+              disabled: !bot.config.enabled,
+              onClick: () => {
+                setSentTo("");
+                setComposerOpen(true);
+              },
+              children: [
+                /* @__PURE__ */ u3(SendStrokeIcon, { size: 13 }),
+                hasGroup ? t3.sendToGroup : t3.sendToUser
+              ]
+            }
+          ),
+          sentTo && /* @__PURE__ */ u3("span", { class: "fab-hint", role: "status", children: [
+            t3.groupMessageSent,
+            " ",
+            sentTo
+          ] })
+        ] }) : void 0
       }
     ),
-    isGroup && /* @__PURE__ */ u3(GroupMessageComposer, { session: sess, enabled: bot.config.enabled, target: groupName || sess.chatId, t: t3 }),
+    canSendMessage && /* @__PURE__ */ u3(
+      GroupMessageComposer,
+      {
+        session: sess,
+        enabled: bot.config.enabled,
+        target: hasGroup ? groupName || sess.chatId : sessionPrimaryTitle(sess),
+        sendLabel: hasGroup ? t3.sendToGroup : t3.sendToUser,
+        open: composerOpen,
+        onClose: () => setComposerOpen(false),
+        onSent: setSentTo,
+        t: t3
+      }
+    ),
     /* @__PURE__ */ u3("div", { class: "fab-session-meta", children: [
-      sess.chatType === "topic" && sess.chatId && /* @__PURE__ */ u3("span", { children: [
+      isTopic && sess.chatId && /* @__PURE__ */ u3("span", { children: [
         t3.sessionFromGroup,
         ": ",
-        sess.chatId,
+        groupName ? `${groupName} (${sess.chatId})` : sess.chatId,
         " \xB7",
         " "
       ] }),
@@ -1574,81 +1779,6 @@ function SessionCard({ session: sess, bot, t: t3, notify, onClear }) {
   ] });
 }
 __name(SessionCard, "SessionCard");
-
-// src/panel/components/Icons.tsx
-function StrokeIcon({ size, weight = 1.8, children }) {
-  return /* @__PURE__ */ u3(
-    "svg",
-    {
-      width: size,
-      height: size,
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": weight,
-      "stroke-linecap": "round",
-      "stroke-linejoin": "round",
-      "aria-hidden": "true",
-      style: "flex-shrink: 0; display: block;",
-      children
-    }
-  );
-}
-__name(StrokeIcon, "StrokeIcon");
-function BotStrokeIcon({ size = 18 }) {
-  return /* @__PURE__ */ u3(StrokeIcon, { size, children: [
-    /* @__PURE__ */ u3("path", { d: "M12 8V4H8" }),
-    /* @__PURE__ */ u3("rect", { width: "16", height: "12", x: "4", y: "8", rx: "2.5" }),
-    /* @__PURE__ */ u3("path", { d: "M2 14h2M20 14h2M15 13v2M9 13v2" })
-  ] });
-}
-__name(BotStrokeIcon, "BotStrokeIcon");
-function CheckStrokeIcon({ size = 11 }) {
-  return /* @__PURE__ */ u3(StrokeIcon, { size, weight: 2.5, children: /* @__PURE__ */ u3("path", { d: "M20 6 9 17l-5-5" }) });
-}
-__name(CheckStrokeIcon, "CheckStrokeIcon");
-function PlusStrokeIcon({ size = 16 }) {
-  return /* @__PURE__ */ u3(StrokeIcon, { size, children: /* @__PURE__ */ u3("path", { d: "M5 12h14M12 5v14" }) });
-}
-__name(PlusStrokeIcon, "PlusStrokeIcon");
-function RefreshStrokeIcon() {
-  return /* @__PURE__ */ u3(StrokeIcon, { size: 15, children: [
-    /* @__PURE__ */ u3("path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }),
-    /* @__PURE__ */ u3("path", { d: "M21 3v5h-5" }),
-    /* @__PURE__ */ u3("path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }),
-    /* @__PURE__ */ u3("path", { d: "M8 16H3v5" })
-  ] });
-}
-__name(RefreshStrokeIcon, "RefreshStrokeIcon");
-
-// src/panel/components/CheckboxRow.tsx
-function CheckboxRow({ checked, onChange, label, hint }) {
-  const toggle = /* @__PURE__ */ __name(() => onChange(!checked), "toggle");
-  return /* @__PURE__ */ u3(
-    "div",
-    {
-      class: "fab-checkbox-row",
-      role: "checkbox",
-      "aria-checked": checked,
-      tabIndex: 0,
-      onClick: toggle,
-      onKeyDown: (e3) => {
-        if (e3.key === " " || e3.key === "Enter") {
-          e3.preventDefault();
-          toggle();
-        }
-      },
-      children: [
-        /* @__PURE__ */ u3("span", { class: "fab-checkbox-box " + (checked ? "is-checked" : ""), "aria-hidden": "true", children: checked && /* @__PURE__ */ u3(CheckStrokeIcon, { size: 11 }) }),
-        /* @__PURE__ */ u3("span", { class: "fab-checkbox-text", children: [
-          /* @__PURE__ */ u3("span", { class: "fab-checkbox-label", children: label }),
-          hint && /* @__PURE__ */ u3("span", { class: "fab-checkbox-hint", children: hint })
-        ] })
-      ]
-    }
-  );
-}
-__name(CheckboxRow, "CheckboxRow");
 
 // src/panel/components/Modal.tsx
 function Modal({ title, onClose, children, dismissOnBackdrop, descriptionId, testId, style }) {
@@ -1679,6 +1809,301 @@ function Modal({ title, onClose, children, dismissOnBackdrop, descriptionId, tes
   );
 }
 __name(Modal, "Modal");
+
+// src/panel/components/ChatAccessModal.tsx
+function sameList(a3, b2) {
+  return a3.length === b2.length && a3.every((v3, i3) => v3 === b2[i3]);
+}
+__name(sameList, "sameList");
+function errorMessage(status, t3) {
+  if (status === "permission_denied") return t3.chatPickerErrorPermission;
+  if (status === "identity_unavailable") return t3.chatPickerErrorIdentity;
+  return t3.chatPickerErrorGeneric;
+}
+__name(errorMessage, "errorMessage");
+function ChatAvatar({ avatarDataUri }) {
+  return avatarDataUri ? /* @__PURE__ */ u3("img", { src: avatarDataUri, alt: "", class: "fab-chat-access-avatar" }) : /* @__PURE__ */ u3("span", { class: "fab-chat-access-avatar-fallback", "aria-hidden": "true", children: /* @__PURE__ */ u3(UsersStrokeIcon, { size: 15 }) });
+}
+__name(ChatAvatar, "ChatAvatar");
+function ChatAccessModal({
+  botId,
+  botName,
+  allowChats,
+  denyChats,
+  t: t3,
+  onClose,
+  onSaved,
+  notify
+}) {
+  const [tab, setTab] = d2(
+    allowChats.length === 0 && denyChats.length > 0 ? "deny" : "allow"
+  );
+  const [allow, setAllow] = d2(allowChats);
+  const [deny, setDeny] = d2(denyChats);
+  const [botChats, setBotChats] = d2([]);
+  const [status, setStatus] = d2("ok");
+  const [loading, setLoading] = d2(true);
+  const [query, setQuery] = d2("");
+  const [manualId, setManualId] = d2("");
+  const [saving, setSaving] = d2(false);
+  const [reloadKey, setReloadKey] = d2(0);
+  h2(() => {
+    let active = true;
+    setLoading(true);
+    void requestWorker("bots.listChats", { botId, page: 1, pageSize: 50 }).then((res) => {
+      if (!active) return;
+      setStatus(res.status);
+      setBotChats(res.status === "ok" && res.page ? res.page.items : []);
+    }).catch(() => {
+      if (!active) return;
+      setStatus("error");
+      setBotChats([]);
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [botId, reloadKey]);
+  const chatMap = T2(() => {
+    const map = /* @__PURE__ */ new Map();
+    for (const c3 of botChats) map.set(c3.chatId, c3);
+    return map;
+  }, [botChats]);
+  const current = tab === "allow" ? allow : deny;
+  const other = tab === "allow" ? deny : allow;
+  const setCurrent = tab === "allow" ? setAllow : setDeny;
+  const setOther = tab === "allow" ? setDeny : setAllow;
+  const dirty = !sameList(allow, allowChats) || !sameList(deny, denyChats);
+  const candidates = T2(() => {
+    const q4 = query.trim().toLowerCase();
+    return botChats.filter(
+      (c3) => !current.includes(c3.chatId) && (!q4 || c3.name.toLowerCase().includes(q4) || c3.chatId.toLowerCase().includes(q4))
+    );
+  }, [botChats, current, query]);
+  function addChat(chatId) {
+    if (current.includes(chatId)) return;
+    if (other.includes(chatId)) {
+      setOther((list) => list.filter((id) => id !== chatId));
+    }
+    setCurrent((list) => [...list, chatId]);
+  }
+  __name(addChat, "addChat");
+  function removeChat(chatId) {
+    setCurrent((list) => list.filter((id) => id !== chatId));
+  }
+  __name(removeChat, "removeChat");
+  function addManual() {
+    const id = manualId.trim();
+    if (!/^oc_[A-Za-z0-9]+$/.test(id)) {
+      notify(t3.groupListInvalidId);
+      return;
+    }
+    addChat(id);
+    setManualId("");
+  }
+  __name(addManual, "addManual");
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const { bot } = await requestWorker("bots.update", {
+        id: botId,
+        triggers: { allowChats: allow, denyChats: deny }
+      });
+      await onSaved(allow, deny, bot);
+      notify(t3.savedToast);
+      onClose();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+  __name(handleSave, "handleSave");
+  return /* @__PURE__ */ u3(Modal, { title: t3.groupListTitle, onClose, testId: "chat-access-modal", style: { maxWidth: 580 }, children: [
+    /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "align-items: flex-start;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 4px; min-width: 0;", children: [
+        /* @__PURE__ */ u3("h3", { class: "fab-card-title", style: "display: inline-flex; align-items: center; gap: 6px;", children: [
+          /* @__PURE__ */ u3(UsersStrokeIcon, { size: 15 }),
+          t3.groupListTitle
+        ] }),
+        /* @__PURE__ */ u3("div", { class: "fab-hint", children: [
+          botName,
+          " \xB7 ",
+          t3.groupListDesc
+        ] })
+      ] }),
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, children: t3.chatPickerClose })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-session-target-actions", children: [
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: `fab-btn fab-btn-sm ${tab === "allow" ? "fab-btn-primary" : ""}`,
+          onClick: () => setTab("allow"),
+          children: [
+            t3.groupListAllowTab,
+            " (",
+            allow.length,
+            ")"
+          ]
+        }
+      ),
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: `fab-btn fab-btn-sm ${tab === "deny" ? "fab-btn-primary" : ""}`,
+          onClick: () => setTab("deny"),
+          children: [
+            t3.groupListDenyTab,
+            " (",
+            deny.length,
+            ")"
+          ]
+        }
+      )
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 8px;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-label", children: tab === "allow" ? t3.groupListCurrentAllow : t3.groupListCurrentDeny }),
+      current.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-session-target-empty", children: t3.groupListEmpty }) : /* @__PURE__ */ u3("div", { class: "fab-chat-access-list", children: current.map((chatId) => {
+        const info = chatMap.get(chatId);
+        return /* @__PURE__ */ u3("div", { class: "fab-chat-access-row", children: [
+          /* @__PURE__ */ u3(ChatAvatar, { avatarDataUri: info?.avatarDataUri }),
+          /* @__PURE__ */ u3("div", { class: "fab-chat-access-info", children: [
+            /* @__PURE__ */ u3("div", { class: "fab-chat-access-name", children: info?.name || (loading ? t3.chatPickerLoading : chatId) }),
+            /* @__PURE__ */ u3("div", { class: "fab-chat-access-id", children: chatId })
+          ] }),
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-sm",
+              onClick: () => removeChat(chatId),
+              children: t3.groupListRemove
+            }
+          )
+        ] }, chatId);
+      }) })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "gap: 8px;", children: [
+      /* @__PURE__ */ u3(
+        "input",
+        {
+          class: "fab-input",
+          style: "flex: 1;",
+          value: manualId,
+          placeholder: t3.groupListManualPlaceholder,
+          onInput: (e3) => setManualId(e3.currentTarget.value),
+          onKeyDown: (e3) => {
+            if (e3.key === "Enter") {
+              e3.preventDefault();
+              addManual();
+            }
+          }
+        }
+      ),
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: addManual, children: [
+        /* @__PURE__ */ u3(PlusStrokeIcon, { size: 13 }),
+        t3.groupListManualAdd
+      ] })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 8px;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+        /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.groupListBotChats }),
+        /* @__PURE__ */ u3(
+          "button",
+          {
+            type: "button",
+            class: "fab-btn fab-btn-sm",
+            disabled: loading,
+            onClick: () => setReloadKey((k3) => k3 + 1),
+            children: [
+              /* @__PURE__ */ u3(RefreshStrokeIcon, { size: 13 }),
+              t3.groupListRefresh
+            ]
+          }
+        )
+      ] }),
+      /* @__PURE__ */ u3(
+        "input",
+        {
+          class: "fab-input",
+          type: "search",
+          value: query,
+          placeholder: t3.chatPickerSearchPlaceholder,
+          onInput: (e3) => setQuery(e3.currentTarget.value)
+        }
+      ),
+      loading ? /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.chatPickerLoading }) : status !== "ok" ? /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-warn", children: errorMessage(status, t3) }) : candidates.length === 0 ? /* @__PURE__ */ u3("div", { class: "fab-hint", children: t3.groupListNoCandidates }) : /* @__PURE__ */ u3("div", { class: "fab-chat-access-list", children: candidates.map((c3) => {
+        const inOther = other.includes(c3.chatId);
+        return /* @__PURE__ */ u3("div", { class: "fab-chat-access-row", children: [
+          /* @__PURE__ */ u3(ChatAvatar, { avatarDataUri: c3.avatarDataUri }),
+          /* @__PURE__ */ u3("div", { class: "fab-chat-access-info", children: [
+            /* @__PURE__ */ u3("div", { class: "fab-chat-access-name", children: c3.name || c3.chatId }),
+            /* @__PURE__ */ u3("div", { class: "fab-chat-access-id", children: [
+              c3.chatId,
+              inOther ? ` \xB7 ${tab === "allow" ? t3.groupListInDeny : t3.groupListInAllow}` : ""
+            ] })
+          ] }),
+          /* @__PURE__ */ u3(
+            "button",
+            {
+              type: "button",
+              class: "fab-btn fab-btn-sm",
+              onClick: () => addChat(c3.chatId),
+              children: t3.groupListAdd
+            }
+          )
+        ] }, c3.chatId);
+      }) })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-row-between", style: "justify-content: flex-end; gap: 8px;", children: [
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, children: t3.cancel }),
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-primary fab-btn-sm",
+          disabled: !dirty || saving,
+          onClick: () => void handleSave(),
+          children: saving ? t3.saving : t3.save
+        }
+      )
+    ] })
+  ] });
+}
+__name(ChatAccessModal, "ChatAccessModal");
+
+// src/panel/components/CheckboxRow.tsx
+function CheckboxRow({ checked, onChange, label, hint }) {
+  const toggle = /* @__PURE__ */ __name(() => onChange(!checked), "toggle");
+  return /* @__PURE__ */ u3(
+    "div",
+    {
+      class: "fab-checkbox-row",
+      role: "checkbox",
+      "aria-checked": checked,
+      tabIndex: 0,
+      onClick: toggle,
+      onKeyDown: (e3) => {
+        if (e3.key === " " || e3.key === "Enter") {
+          e3.preventDefault();
+          toggle();
+        }
+      },
+      children: [
+        /* @__PURE__ */ u3("span", { class: "fab-checkbox-box " + (checked ? "is-checked" : ""), "aria-hidden": "true", children: checked && /* @__PURE__ */ u3(CheckStrokeIcon, { size: 11 }) }),
+        /* @__PURE__ */ u3("span", { class: "fab-checkbox-text", children: [
+          /* @__PURE__ */ u3("span", { class: "fab-checkbox-label", children: label }),
+          hint && /* @__PURE__ */ u3("span", { class: "fab-checkbox-hint", children: hint })
+        ] })
+      ]
+    }
+  );
+}
+__name(CheckboxRow, "CheckboxRow");
 
 // src/panel/components/WorkspaceSelect.tsx
 function workspaceLabel(workspace) {
@@ -2920,12 +3345,12 @@ Before importing AI-generated code, confirm that it is disabled by default, cont
 
 // src/panel/components/ChatPicker.tsx
 var PAGE_SIZE = 10;
-function errorMessage(status, t3) {
+function errorMessage2(status, t3) {
   if (status === "permission_denied") return t3.chatPickerErrorPermission;
   if (status === "identity_unavailable") return t3.chatPickerErrorIdentity;
   return t3.chatPickerErrorGeneric;
 }
-__name(errorMessage, "errorMessage");
+__name(errorMessage2, "errorMessage");
 function totalLabel(page, t3) {
   return `${t3.chatPickerPage} ${page.page} ${t3.chatPickerPageOf} ${page.totalPages} \xB7 ${t3.chatPickerTotal} ${page.total} ${t3.chatPickerTotalUnit}`;
 }
@@ -3008,7 +3433,7 @@ function ChatPicker({
       }
     ) }),
     loading ? /* @__PURE__ */ u3("div", { class: "fab-hint", "data-testid": "chat-picker-loading", children: t3.chatPickerLoading }) : showError ? /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 10px;", "data-testid": "chat-picker-error", children: [
-      /* @__PURE__ */ u3("div", { class: "fab-hint", role: "alert", children: errorMessage(status, t3) }),
+      /* @__PURE__ */ u3("div", { class: "fab-hint", role: "alert", children: errorMessage2(status, t3) }),
       /* @__PURE__ */ u3("div", { children: /* @__PURE__ */ u3(
         "button",
         {
@@ -3927,6 +4352,7 @@ function App() {
   const [pendingBotId, setPendingBotId] = d2(null);
   const [activeTab, setActiveTab] = d2("overview");
   const [showWizard, setShowWizard] = d2(false);
+  const [showChatAccessModal, setShowChatAccessModal] = d2(false);
   const [showPluginDocs, setShowPluginDocs] = d2(false);
   const [showPluginImport, setShowPluginImport] = d2(false);
   const [confirmDeleteId, setConfirmDeleteId] = d2(null);
@@ -3988,6 +4414,8 @@ function App() {
   );
   const [draftIgnoreOfflineMessages, setDraftIgnoreOfflineMessages] = d2(true);
   const [draftAutoArtifactOnLongReply, setDraftAutoArtifactOnLongReply] = d2(true);
+  const [draftShowModelAndDuration, setDraftShowModelAndDuration] = d2(true);
+  const [draftHideCardHeader, setDraftHideCardHeader] = d2(true);
   const [draftPlugins, setDraftPlugins] = d2({});
   const [saving, setSaving] = d2(false);
   const [refreshingAgents, setRefreshingAgents] = d2(false);
@@ -4064,6 +4492,8 @@ function App() {
     setDraftHistoryMaxCharsPerMessage(String(c3.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE));
     setDraftIgnoreOfflineMessages(c3.ignoreOfflineMessages ?? true);
     setDraftAutoArtifactOnLongReply(c3.autoArtifactOnLongReply ?? true);
+    setDraftShowModelAndDuration(c3.showModelAndDuration ?? true);
+    setDraftHideCardHeader(c3.hideCardHeader ?? true);
     setDraftPlugins(c3.plugins ? JSON.parse(JSON.stringify(c3.plugins)) : {});
     setBotTestResult(null);
     setSaveError("");
@@ -4074,7 +4504,7 @@ function App() {
     const c3 = draftBase;
     return draftName !== c3.name || draftDesc !== c3.description || draftDomain !== c3.domain || draftAppId !== c3.appId || draftAppSecret.length > 0 || draftVerificationToken.length > 0 || draftEncryptKey.length > 0 || draftSystemPrompt !== c3.systemPrompt || draftAgentId !== c3.agentId || draftModel !== (c3.model ?? "") || draftEnvironment !== (c3.environment || "local") || draftImageSshHost !== (c3.imageSshHost ?? "") || draftShareGroupSession !== (c3.shareGroupSession ?? false) || draftWorkspaceId !== (c3.workspaceId ?? "") || draftCwd !== c3.cwd || draftContextDir !== (c3.contextDir ?? "") || draftReplyAllP2P !== c3.triggers.replyAllP2P || draftGroupMention !== c3.triggers.groupRequireMention || draftWhitelistOnly !== c3.triggers.whitelistOnly || draftAllowUsers !== formatIdList(c3.triggers.allowUsers) || draftAllowChats !== formatIdList(c3.triggers.allowChats) || draftDenyUsers !== formatIdList(c3.triggers.denyUsers) || draftDenyChats !== formatIdList(c3.triggers.denyChats) || draftAdminUsers !== formatIdList(c3.triggers.adminUsers) || draftReplyFormat !== (c3.replyFormat ?? "card") || draftReactionEnabled !== (c3.reactionEnabled ?? true) || draftCotProgressEnabled !== (c3.cotProgressEnabled ?? false) || draftReplyStyle !== c3.replyStyle || draftSafetyMode !== c3.safetyMode || draftTimeoutSec !== c3.timeoutSec || draftMaxConcurrency !== c3.maxConcurrency || draftMaxHistoryTurns !== c3.maxHistoryTurns || draftProactiveAlerts !== (c3.proactiveAlerts ?? true) || draftHistoryContextEnabled !== (c3.historyContextEnabled ?? c3.autoFetchThreadContext ?? true) || draftHistoryMaxMessages !== String(c3.historyMaxMessages ?? c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT) || draftFollowUpHistoryEnabled !== (c3.followUpHistoryEnabled ?? c3.autoFetchThreadContext ?? true) || draftFollowUpHistoryMaxMessages !== String(
       c3.followUpHistoryMaxMessages ?? c3.chatContextMessageLimit ?? DEFAULT_CHAT_CONTEXT_MESSAGE_LIMIT
-    ) || draftHistoryMaxCharsPerMessage !== String(c3.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE) || draftIgnoreOfflineMessages !== (c3.ignoreOfflineMessages ?? true) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
+    ) || draftHistoryMaxCharsPerMessage !== String(c3.historyMaxCharsPerMessage ?? DEFAULT_HISTORY_MAX_CHARS_PER_MESSAGE) || draftIgnoreOfflineMessages !== (c3.ignoreOfflineMessages ?? true) || draftAutoArtifactOnLongReply !== (c3.autoArtifactOnLongReply ?? true) || draftShowModelAndDuration !== (c3.showModelAndDuration ?? true) || draftHideCardHeader !== (c3.hideCardHeader ?? true) || JSON.stringify(draftPlugins) !== JSON.stringify(c3.plugins ?? {});
   }, [
     draftBase,
     draftName,
@@ -4117,6 +4547,8 @@ function App() {
     draftHistoryMaxCharsPerMessage,
     draftIgnoreOfflineMessages,
     draftAutoArtifactOnLongReply,
+    draftShowModelAndDuration,
+    draftHideCardHeader,
     draftPlugins
   ]);
   const selectedConfig = selectedBot?.config;
@@ -4292,9 +4724,7 @@ function App() {
           groupRequireMention: draftGroupMention,
           whitelistOnly: draftWhitelistOnly,
           allowUsers: parseIdList(draftAllowUsers),
-          allowChats: parseIdList(draftAllowChats),
           denyUsers: parseIdList(draftDenyUsers),
-          denyChats: parseIdList(draftDenyChats),
           adminUsers: parseIdList(draftAdminUsers)
         },
         replyFormat: draftReplyFormat,
@@ -4318,6 +4748,8 @@ function App() {
         historyMaxCharsPerMessage,
         ignoreOfflineMessages: draftIgnoreOfflineMessages,
         autoArtifactOnLongReply: draftAutoArtifactOnLongReply,
+        showModelAndDuration: draftShowModelAndDuration,
+        hideCardHeader: draftHideCardHeader,
         plugins: draftPlugins
       };
       const { bot } = await requestWorker("bots.update", payload);
@@ -5177,12 +5609,45 @@ function App() {
               /* @__PURE__ */ u3("details", { class: "fab-details fab-details-flat", children: [
                 /* @__PURE__ */ u3("summary", { class: "fab-details-summary", children: [
                   /* @__PURE__ */ u3("span", { class: "fab-details-chevron", "aria-hidden": "true" }),
+                  /* @__PURE__ */ u3(ShieldStrokeIcon, { size: 14 }),
                   /* @__PURE__ */ u3("span", { class: "fab-label", children: t3.listsSection })
                 ] }),
                 /* @__PURE__ */ u3("div", { class: "fab-details-body fab-stack", children: [
+                  /* @__PURE__ */ u3("div", { class: "fab-row-between", children: [
+                    /* @__PURE__ */ u3("span", { class: "fab-checkbox-text", children: [
+                      /* @__PURE__ */ u3("span", { class: "fab-checkbox-label", style: "display: inline-flex; align-items: center; gap: 6px;", children: [
+                        /* @__PURE__ */ u3(UsersStrokeIcon, { size: 14 }),
+                        t3.groupListEntry
+                      ] }),
+                      /* @__PURE__ */ u3("span", { class: "fab-checkbox-hint", children: [
+                        t3.groupListAllowTab,
+                        " ",
+                        selectedBot.config.triggers.allowChats.length,
+                        " \xB7 ",
+                        t3.groupListDenyTab,
+                        " ",
+                        selectedBot.config.triggers.denyChats.length
+                      ] })
+                    ] }),
+                    /* @__PURE__ */ u3(
+                      "button",
+                      {
+                        type: "button",
+                        class: "fab-btn fab-btn-sm",
+                        onClick: () => setShowChatAccessModal(true),
+                        children: [
+                          /* @__PURE__ */ u3(UsersStrokeIcon, { size: 13 }),
+                          t3.groupListManage
+                        ]
+                      }
+                    )
+                  ] }),
                   /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
                     /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowUsers }),
+                      /* @__PURE__ */ u3("label", { class: "fab-label", style: "display: inline-flex; align-items: center; gap: 6px;", children: [
+                        /* @__PURE__ */ u3(UserCheckStrokeIcon, { size: 13 }),
+                        t3.allowUsers
+                      ] }),
                       /* @__PURE__ */ u3(
                         "textarea",
                         {
@@ -5194,46 +5659,26 @@ function App() {
                       )
                     ] }),
                     /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.allowChats }),
+                      /* @__PURE__ */ u3("label", { class: "fab-label", style: "display: inline-flex; align-items: center; gap: 6px;", children: [
+                        /* @__PURE__ */ u3(UserXStrokeIcon, { size: 13 }),
+                        t3.denyUsers
+                      ] }),
                       /* @__PURE__ */ u3(
                         "textarea",
                         {
                           class: "fab-textarea",
                           style: "min-height: 64px;",
-                          value: draftAllowChats,
-                          onInput: (e3) => setDraftAllowChats(e3.currentTarget.value)
-                        }
-                      )
-                    ] })
-                  ] }),
-                  /* @__PURE__ */ u3("div", { class: "fab-field-row", children: [
-                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyUsers }),
-                      /* @__PURE__ */ u3(
-                        "textarea",
-                        {
-                          class: "fab-textarea",
-                          style: "min-height: 54px;",
                           value: draftDenyUsers,
                           onInput: (e3) => setDraftDenyUsers(e3.currentTarget.value)
-                        }
-                      )
-                    ] }),
-                    /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                      /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.denyChats }),
-                      /* @__PURE__ */ u3(
-                        "textarea",
-                        {
-                          class: "fab-textarea",
-                          style: "min-height: 54px;",
-                          value: draftDenyChats,
-                          onInput: (e3) => setDraftDenyChats(e3.currentTarget.value)
                         }
                       )
                     ] })
                   ] }),
                   /* @__PURE__ */ u3("div", { class: "fab-field", children: [
-                    /* @__PURE__ */ u3("label", { class: "fab-label", children: t3.adminUsers }),
+                    /* @__PURE__ */ u3("label", { class: "fab-label", style: "display: inline-flex; align-items: center; gap: 6px;", children: [
+                      /* @__PURE__ */ u3(ShieldStrokeIcon, { size: 13 }),
+                      t3.adminUsers
+                    ] }),
                     /* @__PURE__ */ u3(
                       "textarea",
                       {
@@ -5274,6 +5719,15 @@ function App() {
                     onChange: setDraftReactionEnabled,
                     label: t3.reactionEnabled,
                     hint: t3.reactionEnabledHint
+                  }
+                ),
+                draftReplyFormat === "card" && /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: draftHideCardHeader,
+                    onChange: setDraftHideCardHeader,
+                    label: t3.hideCardHeader,
+                    hint: t3.hideCardHeaderHint
                   }
                 ),
                 draftReplyFormat !== "card" && /* @__PURE__ */ u3(
@@ -5353,6 +5807,7 @@ function App() {
             /* @__PURE__ */ u3("details", { class: "fab-details", children: [
               /* @__PURE__ */ u3("summary", { class: "fab-details-summary", children: [
                 /* @__PURE__ */ u3("span", { class: "fab-details-chevron", "aria-hidden": "true" }),
+                /* @__PURE__ */ u3(SlidersStrokeIcon, { size: 14 }),
                 /* @__PURE__ */ u3("span", { class: "fab-card-title", children: t3.advancedSection })
               ] }),
               /* @__PURE__ */ u3("div", { class: "fab-details-body", children: /* @__PURE__ */ u3("div", { class: "fab-setting-list", children: [
@@ -5462,6 +5917,15 @@ function App() {
                     onChange: setDraftAutoArtifactOnLongReply,
                     label: t3.autoArtifactOnLongReply,
                     hint: t3.autoArtifactOnLongReplyHint
+                  }
+                ),
+                /* @__PURE__ */ u3(
+                  CheckboxRow,
+                  {
+                    checked: draftShowModelAndDuration,
+                    onChange: setDraftShowModelAndDuration,
+                    label: t3.showModelAndDuration,
+                    hint: t3.showModelAndDurationHint
                   }
                 )
               ] }) })
@@ -5611,6 +6075,28 @@ function App() {
         ] })
       ] })
     ] }),
+    showChatAccessModal && selectedBot && /* @__PURE__ */ u3(
+      ChatAccessModal,
+      {
+        botId: selectedBot.config.id,
+        botName: selectedBot.config.name,
+        allowChats: selectedBot.config.triggers.allowChats,
+        denyChats: selectedBot.config.triggers.denyChats,
+        t: t3,
+        onClose: () => setShowChatAccessModal(false),
+        onSaved: (allow, deny, bot) => {
+          setDraftAllowChats(formatIdList(allow));
+          setDraftDenyChats(formatIdList(deny));
+          setSnapshot((prev) => prev && {
+            ...prev,
+            bots: prev.bots.map(
+              (item) => item.config.id === bot.config.id ? bot : item
+            )
+          });
+        },
+        notify: showToast
+      }
+    ),
     showWizard && /* @__PURE__ */ u3(
       AddBotWizard,
       {

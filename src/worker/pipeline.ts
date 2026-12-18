@@ -389,6 +389,7 @@ export class MessagePipeline {
           title,
           body: markdown,
           status: 'done',
+          hideHeader: params.bot.hideCardHeader !== false,
           footer: footer ?? params.bot.name
         })
         await sendCardReply(params.client, {
@@ -1290,6 +1291,7 @@ export class MessagePipeline {
               chatId: rec.chatId, replyToMessageId: anchor, replyInThread: rec.chatType === 'topic', uuid: id,
               cardJson: buildReplyCard({
                 title: bot.name, status: 'done', body: cleanText,
+                hideHeader: bot.hideCardHeader !== false,
                 groupFollowUps: rec.chatType === 'p2p' ? undefined : { botId: bot.id, chatId: rec.chatId, chatType: rec.chatType,
                   threadId: rec.threadId, suggestions, topicCursor: id }
               })
@@ -1320,7 +1322,8 @@ export class MessagePipeline {
             botName: bot.name,
             status: state,
             sessionId: rec.orcaSessionId ?? event.sessionId ?? event.paneKey,
-            summary
+            summary,
+            hideHeader: bot.hideCardHeader !== false
           })
         })
       } catch (err) {
@@ -1681,7 +1684,8 @@ export class MessagePipeline {
         ? new StreamingCardSession({
             client: params.client,
             logs: this.logs,
-            botId: params.bot.id
+            botId: params.bot.id,
+            hideHeader: params.bot.hideCardHeader !== false
           })
         : null
 
@@ -1737,7 +1741,9 @@ export class MessagePipeline {
           replyInThread,
           title: `${params.bot.name} · 思考与执行中…`,
           initialBody: '正在连接 Orca 会话…',
-          footer: `${adapter.displayName} · ${params.bot.safetyMode}`,
+          footer: params.bot.showModelAndDuration !== false
+            ? `${adapter.displayName} · ${params.bot.safetyMode}`
+            : undefined,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount,
           sessionKey: params.sessionKey
@@ -1796,7 +1802,9 @@ export class MessagePipeline {
               steps: update?.steps ?? latestSteps,
               notes: update?.notes ?? latestNotes,
               waitingForInput: update?.waitingForInput,
-              footer: `${adapter.displayName} · running`,
+              footer: params.bot.showModelAndDuration !== false
+                ? `${adapter.displayName} · running`
+                : undefined,
               voiceTranscript: params.voiceTranscript,
               mergedCount: params.mergedCount
             })
@@ -1907,7 +1915,9 @@ export class MessagePipeline {
             title: `${params.bot.name} · ${isRecalled ? '原消息已撤回' : '已停止'}`,
             body: stoppedBody,
             status: 'cancelled',
-            footer: `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`,
+            footer: params.bot.showModelAndDuration !== false
+              ? `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`
+              : undefined,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
             steps: finalSteps,
@@ -2035,7 +2045,10 @@ export class MessagePipeline {
             }
           : undefined
 
-      const footer = `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`
+      const footer =
+        params.bot.showModelAndDuration !== false
+          ? `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`
+          : undefined
       let finalMessageId: string | undefined
 
       if (suppressDefaultReply) {
@@ -2061,8 +2074,9 @@ export class MessagePipeline {
         // File attachments were already sent directly; skip sending an empty text card/bubble.
         finalMessageId = undefined
       } else if (replyFormat === 'markdown' || replyFormat === 'text') {
-        const displayText =
-          replyFormat === 'markdown'
+        const displayText = !footer
+          ? rawReplyText
+          : replyFormat === 'markdown'
             ? `${rawReplyText}\n\n---\n*${footer}*`
             : `${rawReplyText}\n\n${footer}`
         finalMessageId = await sendBubbleReply({
@@ -2085,6 +2099,7 @@ export class MessagePipeline {
             title: result.ok ? params.bot.name : `${params.bot.name} · Error`,
             body: rawReplyText,
             status: result.ok ? 'done' : 'error',
+            hideHeader: params.bot.hideCardHeader !== false,
             footer,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
@@ -2198,7 +2213,9 @@ export class MessagePipeline {
             title: `${params.bot.name} · Error`,
             body: fallbackMsg,
             status: 'error',
-            footer: `${adapter.displayName} · ${(durationMs / 1000).toFixed(1)}s`
+            footer: params.bot.showModelAndDuration !== false
+              ? `${adapter.displayName} · ${(durationMs / 1000).toFixed(1)}s`
+              : undefined
           })
         } else if (replyFormat === 'markdown' || replyFormat === 'text') {
           await sendBubbleReply({
@@ -2355,7 +2372,13 @@ export class MessagePipeline {
     const replyInThread = rec.chatType === 'topic'
     const streamingCard = rec.card
       ? StreamingCardSession.resume(
-          { client, logs: this.logs, botId: bot.id, sessionKey: rec.sessionKey },
+          {
+            client,
+            logs: this.logs,
+            botId: bot.id,
+            sessionKey: rec.sessionKey,
+            hideHeader: bot.hideCardHeader !== false
+          },
           rec.card
         )
       : null
@@ -2406,7 +2429,9 @@ export class MessagePipeline {
               steps: update?.steps ?? latestSteps,
               notes: update?.notes ?? latestNotes,
               waitingForInput: update?.waitingForInput,
-              footer: `${rec.agentDisplayName} · running`,
+              footer: bot.showModelAndDuration !== false
+                ? `${rec.agentDisplayName} · running`
+                : undefined,
               voiceTranscript: rec.voiceTranscript,
               mergedCount: rec.mergedCount
             })
@@ -2617,7 +2642,10 @@ export class MessagePipeline {
         : mediaOut.rejectedPaths.length > 0
           ? '⚠️ 文件未能发送（路径不在允许的会话输出目录内或文件不存在）。'
           : rawReplyText)
-    const footer = `${rec.agentDisplayName} · ${(durationMs / 1000).toFixed(1)}s`
+    const footer =
+      bot.showModelAndDuration !== false
+        ? `${rec.agentDisplayName} · ${(durationMs / 1000).toFixed(1)}s`
+        : undefined
     let finalMessageId: string | undefined
     if (streamingCard) {
       finalMessageId = await streamingCard.finalize({
@@ -2634,8 +2662,9 @@ export class MessagePipeline {
     } else if (!rawReplyText && mediaOut.uploadedFiles.length > 0 && mediaOut.uploadedImages.length === 0) {
       finalMessageId = undefined
     } else if (replyFormat === 'markdown' || replyFormat === 'text') {
-      const displayText =
-        replyFormat === 'markdown'
+      const displayText = !footer
+        ? rawReplyText
+        : replyFormat === 'markdown'
           ? `${rawReplyText}\n\n---\n*${footer}*`
           : `${rawReplyText}\n\n${footer}`
       finalMessageId = await sendBubbleReply({
@@ -2658,6 +2687,7 @@ export class MessagePipeline {
           title: result.ok ? bot.name : `${bot.name} · Error`,
           body: rawReplyText,
           status: result.ok ? 'done' : 'error',
+          hideHeader: bot.hideCardHeader !== false,
           footer,
           voiceTranscript: rec.voiceTranscript,
           mergedCount: rec.mergedCount,

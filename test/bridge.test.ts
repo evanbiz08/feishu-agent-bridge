@@ -5254,8 +5254,9 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
     assert.equal(renames[0]![renames[0]!.indexOf('--name') + 1], '飞书 · 产品群')
   })
 
-  it('asks the user to reopen a closed chat before delivery and keeps its binding', { timeout: 10000 }, async (t) => {
+  it('automatically launches a fresh session when a bound chat tab is closed', { timeout: 10000 }, async (t) => {
     const id = '57b655c7-c738-47ba-9222-77b86ae8a6ee'
+    const freshId = '99b655c7-c738-47ba-9222-77b86ae8a6ff'
     const address = `orca_session_id:${id}`
     const workspaceId = 'folder:bot'
     const root = await mkdtemp(path.join(os.tmpdir(), 'fab-chat-tab-'))
@@ -5271,6 +5272,8 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
     })
     const spawn = childProcess.spawn.bind(childProcess)
     const commands: string[] = []
+    let launchPrompt = ''
+    let reboundId = ''
     t.mock.method(childProcess, 'spawn', (_file: string, args: string[]) => {
       const command = args.slice(0, 2).join(' ')
       commands.push(command)
@@ -5281,12 +5284,43 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
           result = { worktrees: [] }
           break
         case 'agent show':
-          assert.equal(args[2], address)
-          result = { orcaSessionId: id, kind: 'chat', places: [] }
+          if (args[2] === address) {
+            result = { orcaSessionId: id, kind: 'chat', places: [] }
+          } else {
+            result = {
+              orcaSessionId: freshId,
+              kind: 'chat',
+              places: [{ kind: 'chat', orcaSessionId: freshId, agent: 'codex', state: 'done', worktreeId: workspaceId, lastAssistantMessage: '新会话回复' }]
+            }
+          }
           break
         case 'agent read':
-          assert.equal(args[2], address)
-          result = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', entries: [] }
+          if (args[2] === address) {
+            result = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', entries: [] }
+          } else {
+            result = {
+              orcaSessionId: freshId,
+              kind: 'chat',
+              agent: 'codex',
+              state: 'done',
+              entries: [
+                { kind: 'message', role: 'user', text: launchPrompt },
+                { kind: 'message', role: 'assistant', text: '新会话回复' }
+              ]
+            }
+          }
+          break
+        case 'agent launch': {
+          const promptIdx = args.indexOf('--prompt')
+          launchPrompt = promptIdx >= 0 ? (args[promptIdx + 1] ?? '') : ''
+          result = { outcome: { kind: 'structured', sessionId: freshId } }
+          break
+        }
+        case 'chat rename':
+          result = {}
+          break
+        case 'agent wait':
+          result = { state: 'done' }
           break
         default:
           assert.fail(`Unexpected command: ${command} ${args.join(' ')}`)
@@ -5306,12 +5340,15 @@ describe('PR #19 adapted: chat replacement and tab reopen', () => {
       safetyMode: 'confirm',
       feishuTaskId: 'task-reopen',
       signal: AbortSignal.timeout(8000),
-      onBinding: () => assert.fail('The original binding must be kept')
+      onBinding: async (binding) => {
+        reboundId = binding.orcaSessionId
+      }
     })
     assert.equal(run.handledByOrca, true)
-    assert.equal(run.result?.ok, false)
-    assert.match(run.result?.error ?? '', /打开原会话，再重新发送消息/)
-    assert.deepEqual(commands.filter(command => command.startsWith('agent ')), ['agent show', 'agent read'])
+    assert.equal(run.result?.ok, true)
+    assert.equal(reboundId, freshId)
+    assert.match(launchPrompt, /已同步/)
+    assert.ok(commands.includes('agent launch'))
   })
 })
 
@@ -5379,11 +5416,12 @@ describe('Group session cards', () => {
     assert.equal(findAllByTag(root, 'textarea').length, 0)
     assert.match(textOf(root), /已发送到 产品讨论群/)
 
-    for (const chatType of ['topic', 'p2p'] as const) {
-      const other = renderToFakeDom(h(SessionCard, { ...props, session: { ...group, chatType } }))
-      assert.ok(!textOf(other).includes(props.t.sendToGroup))
-      render(null, other as unknown as Element)
-    }
+    const p2pCard = renderToFakeDom(h(SessionCard, { ...props, session: { ...group, chatType: 'p2p', senderOpenId: 'ou_user_1' } }))
+    assert.ok(textOf(p2pCard).includes(props.t.sendToUser))
+    render(null, p2pCard as unknown as Element)
+    const topicCard = renderToFakeDom(h(SessionCard, { ...props, session: { ...group, chatType: 'topic' } }))
+    assert.ok(textOf(topicCard).includes(props.t.sendToGroup))
+    render(null, topicCard as unknown as Element)
     render(null, root as unknown as Element)
   })
 

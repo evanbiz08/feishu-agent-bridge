@@ -7,6 +7,21 @@ import {
   type RawChatListEntry
 } from '../../shared/chatDirectory'
 import type { ChatDirectoryPage, ChatDirectoryStatus, FeishuChatType, ListBotChatsResult } from '../../shared/types'
+import { fetchImageAsDataUri } from './testConnection'
+
+const CHAT_AVATAR_TTL_MS = 30 * 60 * 1000
+const chatAvatarCache = new Map<string, { dataUri?: string; cachedAt: number }>()
+
+async function resolveChatAvatarDataUri(url: string): Promise<string | undefined> {
+  const now = Date.now()
+  const cached = chatAvatarCache.get(url)
+  if (cached && now - cached.cachedAt < CHAT_AVATAR_TTL_MS) {
+    return cached.dataUri
+  }
+  const dataUri = await fetchImageAsDataUri(url)
+  chatAvatarCache.set(url, { dataUri, cachedAt: now })
+  return dataUri
+}
 
 export interface ChatListReply {
   code?: number
@@ -118,6 +133,21 @@ export async function listBotChats(
       pageSize: options.pageSize,
       truncated
     })
+
+    const avatarUrls = new Map<string, string>()
+    for (const raw of rawEntries) {
+      const id = typeof raw?.chat_id === 'string' ? raw.chat_id.trim() : ''
+      const avatar = typeof raw?.avatar === 'string' ? raw.avatar.trim() : ''
+      if (id && avatar && !avatarUrls.has(id)) avatarUrls.set(id, avatar)
+    }
+    await Promise.all(
+      page.items.map(async (item) => {
+        const url = avatarUrls.get(item.chatId)
+        if (!url) return
+        const dataUri = await resolveChatAvatarDataUri(url)
+        if (dataUri) item.avatarDataUri = dataUri
+      })
+    )
     return { status: 'ok', page, verifiedSenders: [] }
   } catch (error) {
     const classified = classifyChatListError(error)

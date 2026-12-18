@@ -1276,6 +1276,106 @@ code {
   font-size: 11.5px;
   color: var(--orca-muted-foreground);
 }
+.fab-session-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--fab-radius-sm);
+  border: 1px solid var(--fab-line);
+  background: var(--orca-background);
+}
+.fab-session-messages-all {
+  margin-top: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.fab-session-msg {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.fab-session-msg-role {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--fab-surface-subtle);
+  color: var(--orca-muted-foreground);
+}
+.fab-session-msg-role-user {
+  color: var(--orca-foreground);
+}
+.fab-session-msg-text {
+  min-width: 0;
+  color: var(--orca-foreground);
+  overflow-wrap: anywhere;
+}
+.fab-session-more-summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--orca-muted-foreground);
+  user-select: none;
+}
+.fab-chat-access-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.fab-chat-access-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--fab-radius-sm);
+  border: 1px solid var(--fab-line);
+  background: var(--fab-surface-subtle);
+}
+.fab-chat-access-avatar,
+.fab-chat-access-avatar-fallback {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.fab-chat-access-avatar {
+  object-fit: cover;
+  display: block;
+}
+.fab-chat-access-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--orca-background);
+  border: 1px solid var(--fab-line);
+  color: var(--orca-muted-foreground);
+}
+.fab-chat-access-info {
+  min-width: 0;
+  flex: 1;
+}
+.fab-chat-access-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--orca-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fab-chat-access-id {
+  font-size: 11px;
+  font-family: var(--fab-mono);
+  color: var(--orca-muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .fab-group-name,
 .fab-group-id {
   overflow-wrap: anywhere;
