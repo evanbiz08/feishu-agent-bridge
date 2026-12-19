@@ -123,7 +123,9 @@ export function composeAgentPrompt(params: {
     (block): block is string => Boolean(block)
   )
   if (!contextBlocks.length) return params.prompt
-  const question = params.quotedMessageContext ? `[用户本次提问]\n${params.prompt}` : params.prompt
+  const question = params.quotedMessageContext
+    ? `[FEISHU_USER_QUERY]\n${params.prompt}\n[/FEISHU_USER_QUERY]`
+    : params.prompt
   return `${contextBlocks.join('\n\n')}\n\n${question}`
 }
 
@@ -1880,9 +1882,9 @@ export class MessagePipeline {
       })
 
       const topicRules = recordChatType !== 'group' && params.bot.proactiveAlerts !== false
-        ? 'On later worker reports, reply here for this Feishu conversation with progress, blockers or delivery. ' +
+        ? '[FEISHU_DELEGATED_REPLY] On later worker reports, reply here for this Feishu conversation with progress, blockers or delivery. ' +
           'Use NO_REPLY only for internal updates. Ask business questions here with choices and wait for ' +
-          'the Feishu reply instead of an Orca-only ask. Native permissions still require Orca approval.'
+          'the Feishu reply instead of an Orca-only ask. Native permissions still require Orca approval. [/FEISHU_DELEGATED_REPLY]'
         : undefined
 
       // Execute exclusively via Orca Workspace Session (zero raw CLI fallback)

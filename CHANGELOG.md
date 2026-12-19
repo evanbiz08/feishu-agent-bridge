@@ -2,6 +2,16 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.5] - 2026-12-19
+
+### Changed
+- Wrapped delegated reply rules in `[FEISHU_DELEGATED_REPLY] ... [/FEISHU_DELEGATED_REPLY]` host boundary tags.
+- Standardized quoted message and user query wrappers to `[FEISHU_QUOTED_MESSAGE]` and `[FEISHU_USER_QUERY]`.
+- Filtered Feishu Card 2.0 placeholder lines (`请升级至最新版本客户端，以查看内容`) and standalone `/status` / `/help` commands from injected conversation history.
+
+### Added
+- Added `AGENTS.md` documenting prompt boundary tags, security/media boundaries, card/UI conventions, and verification/release workflow.
+
 ## [0.8.4] - 2026-12-19
 
 ### Added
