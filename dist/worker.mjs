@@ -138249,32 +138249,48 @@ function buildReplyCard(params) {
   return fitCardJsonString(rawBody, renderCard);
 }
 __name(buildReplyCard, "buildReplyCard");
+function completionNotice(outcome) {
+  switch (outcome) {
+    case "success":
+      return { template: "green", icon: "\u2705", title: "\u4EFB\u52A1\u5DF2\u5B8C\u6210", text: "\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002" };
+    case "failure":
+      return { template: "red", icon: "\u274C", title: "\u4EFB\u52A1\u6267\u884C\u5931\u8D25", text: "\u6267\u884C\u5931\u8D25\uFF0C\u8BF7\u5728 Orca \u4E2D\u67E5\u770B\u539F\u56E0\u3002" };
+    case "cancellation":
+      return { template: "grey", icon: "\u23F9\uFE0F", title: "\u4EFB\u52A1\u5DF2\u53D6\u6D88", text: "\u4EFB\u52A1\u5DF2\u53D6\u6D88\u3002" };
+    case "interruption":
+      return { template: "grey", icon: "\u23F8\uFE0F", title: "\u4EFB\u52A1\u5DF2\u4E2D\u65AD", text: "\u4EFB\u52A1\u5DF2\u4E2D\u65AD\uFF0C\u8BF7\u5728 Orca \u4E2D\u67E5\u770B\u8BE6\u60C5\u3002" };
+    case "superseded":
+      return { template: "grey", icon: "\u21AA\uFE0F", title: "\u4EFB\u52A1\u5DF2\u88AB\u53D6\u4EE3", text: "\u672C\u6B21\u4EFB\u52A1\u5DF2\u88AB\u65B0\u4EFB\u52A1\u53D6\u4EE3\u3002" };
+    default:
+      return { template: "grey", icon: "\u2754", title: "\u4EFB\u52A1\u7ED3\u679C\u672A\u786E\u8BA4", text: "\u6267\u884C\u7ED3\u679C\u672A\u786E\u8BA4\uFF0C\u8BF7\u5728 Orca \u4E2D\u67E5\u770B\u8BE6\u60C5\u3002" };
+  }
+}
+__name(completionNotice, "completionNotice");
 function buildProactiveAlertCard(params) {
-  const isDone = params.status === "done";
+  const notice = params.status === "done" ? completionNotice(params.outcome) : {
+    template: "orange",
+    icon: "\u26A0\uFE0F",
+    title: "\u667A\u80FD\u4F53\u7B49\u5F85\u4ECB\u5165",
+    text: `\u5F53\u524D\u5904\u4E8E **${params.status}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`
+  };
   const header = params.hideHeader === false ? {
-    template: isDone ? "green" : "orange",
+    template: notice.template,
     title: {
       tag: "plain_text",
-      content: isDone ? `\u2705 ${params.botName} \xB7 Orca \u4EFB\u52A1\u5DF2\u5B8C\u6210` : `\u26A0\uFE0F ${params.botName} \xB7 Orca \u667A\u80FD\u4F53\u7B49\u5F85\u4ECB\u5165`
+      content: `${notice.icon} ${params.botName} \xB7 Orca ${notice.title}`
     }
   } : void 0;
-  const defaultBody = isDone ? `Orca \u4F1A\u8BDD \`${params.sessionId.slice(0, 8)}\` \u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u4F60\u53EF\u4EE5\u7EE7\u7EED\u53D1\u9001\u6D88\u606F\u67E5\u770B\u7ED3\u679C\u6216\u4E0B\u8FBE\u4E0B\u4E00\u6B65\u6307\u4EE4\u3002` : `Orca \u4F1A\u8BDD \`${params.sessionId.slice(0, 8)}\` \u5F53\u524D\u5904\u4E8E **${params.status}** \u72B6\u6001\uFF0C\u9700\u8981\u4F60\u5728 Orca \u4E2D\u786E\u8BA4\u6216\u8F93\u5165\u3002`;
-  return JSON.stringify({
+  const title = params.taskTitle?.trim();
+  const summary = `${title ? `**${title}** ` : ""}\uFF08\u4F1A\u8BDD \`${params.sessionId.slice(0, 8)}\`\uFF09${notice.text}`;
+  return fitCardJsonString(summary, (content) => ({
     schema: "2.0",
     config: {
       wide_screen_mode: true,
       update_multi: true
     },
     ...header ? { header } : {},
-    body: {
-      elements: [
-        {
-          tag: "markdown",
-          content: params.summary?.trim() || defaultBody
-        }
-      ]
-    }
-  });
+    body: { elements: [{ tag: "markdown", content }] }
+  }));
 }
 __name(buildProactiveAlertCard, "buildProactiveAlertCard");
 function buildConfirmCard(params) {
@@ -140075,6 +140091,7 @@ ${userMessage}`;
 var CONFIRM_TTL_MS = 5 * 60 * 1e3;
 var MAX_TASK_HISTORY = 50;
 var MAX_RESUME_AGE_MS = 24 * 60 * 60 * 1e3;
+var COMPLETION_REPLAY_MS = 3e4;
 function jsonClean(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -140150,6 +140167,7 @@ var MessagePipeline = class {
   static {
     __name(this, "MessagePipeline");
   }
+  completionAlerts = /* @__PURE__ */ new Map();
   runningChats = /* @__PURE__ */ new Map();
   preparingMessages = /* @__PURE__ */ new Map();
   runningByMessageId = /* @__PURE__ */ new Map();
@@ -140988,11 +141006,29 @@ ${enriched.warnings.join("\n")}` : "";
       cardJson
     });
   }
+  reserveCompletion(key, at, outcome = "unconfirmed") {
+    const previous = this.completionAlerts.get(key);
+    if (previous && at < previous.at) return;
+    if (previous && previous.outcome === outcome && at - previous.at < COMPLETION_REPLAY_MS) {
+      if (!previous.retryable) return;
+      previous.retryable = false;
+      return previous;
+    }
+    const uuid = createHash4("sha256").update(JSON.stringify(["done", key, outcome, at])).digest("hex").slice(0, 32);
+    const alert = { at, outcome, uuid, retryable: false };
+    this.completionAlerts.delete(key);
+    this.completionAlerts.set(key, alert);
+    if (this.completionAlerts.size > 1e3) {
+      const oldest = this.completionAlerts.keys().next().value;
+      if (oldest !== void 0) this.completionAlerts.delete(oldest);
+    }
+    return alert;
+  }
   async handleOrcaAgentStatusChanged(event2, deferredFor) {
     const state = event2.mainAgent?.state ?? event2.state;
-    if (state !== "blocked" && state !== "waiting" && state !== "done") {
-      return;
-    }
+    const outcome = event2.mainAgent?.outcome;
+    const stateAt = event2.mainAgent?.stateStartedAt ?? event2.receivedAt;
+    if (state === "working" && !this.completionAlerts.size) return;
     const rawTargets = [event2.sessionId, event2.terminalId, event2.paneKey].filter(
       (v) => typeof v === "string" && v.trim().length > 0
     );
@@ -141005,13 +141041,18 @@ ${enriched.warnings.join("\n")}` : "";
     }
     const paneSessionId = event2.paneKey?.startsWith("structured-agent-session-") ? normalizeUuid(event2.paneKey) : void 0;
     if (targetIds.size === 0) return;
-    const matchedSessions = this.sessions.listAll().filter((rec) => {
-      if (!rec.orcaSessionId) return false;
-      const recSessionId = normalizeUuid(rec.orcaSessionId);
-      return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) || rec.chatType !== "group" && paneSessionId === recSessionId;
-    });
-    for (const rec of matchedSessions) {
+    for (const rec of this.sessions.listAll()) {
+      if (!rec.orcaSessionId) continue;
       if (deferredFor && (deferredFor.botId !== rec.botId || deferredFor.sessionKey !== rec.sessionKey)) continue;
+      const sessionId = normalizeUuid(rec.orcaSessionId);
+      if (!targetIds.has(rec.orcaSessionId) && !targetIds.has(sessionId) && !(rec.chatType !== "group" && paneSessionId === sessionId)) continue;
+      const key = JSON.stringify([rec.botId, rec.sessionKey, sessionId]);
+      if (state === "working") {
+        const previous = this.completionAlerts.get(key);
+        if (previous && stateAt >= previous.at) this.completionAlerts.delete(key);
+        continue;
+      }
+      if (state !== "done" && state !== "blocked" && state !== "waiting") continue;
       const bot = this.botStore.getConfig(rec.botId);
       if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue;
       const topicDone = state === "done" && rec.chatType !== "group" && rec.orcaSurface === "chat";
@@ -141022,11 +141063,12 @@ ${enriched.warnings.join("\n")}` : "";
       if (this.isChatBusy(bot.id, rec.sessionKey)) continue;
       const client = this.botManager?.getClient(bot.id);
       if (!client) continue;
+      let alert;
       try {
         const fallback = rec.chatType === "topic" ? rec.lastFeishuTriggerId : void 0;
         const anchor = rec.chatType === "p2p" ? void 0 : rec.threadId?.startsWith("om_") ? rec.threadId : fallback;
         if (rec.chatType === "topic" && !anchor?.startsWith("om_")) continue;
-        const replies = topicDone && rec.topicCursor && rec.orcaSessionId && rec.contextSynced && !(rec.chatType === "topic" && bot.shareGroupSession) ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
+        const replies = topicDone && (outcome === "success" || outcome === void 0) && rec.topicCursor && rec.contextSynced && !(rec.chatType === "topic" && bot.shareGroupSession) ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
           this.logs.warn("pipeline", `Could not read delegated replies: ${String(err)}`, bot.id);
           return null;
         }) : null;
@@ -141038,7 +141080,7 @@ ${enriched.warnings.join("\n")}` : "";
             if (this.sessions.get(bot.id, rec.sessionKey) !== current || this.isChatBusy(bot.id, rec.sessionKey) || this.botStore.getConfig(bot.id) !== bot || this.botManager.getClient(bot.id) !== client) break;
             const { cleanText, suggestions } = extractAiFollowUps(text);
             if (!cleanText || cleanText === "NO_REPLY") continue;
-            const messageId = await sendCardReply(client, {
+            const messageId2 = await sendCardReply(client, {
               chatId: rec.chatId,
               replyToMessageId: anchor,
               replyInThread: rec.chatType === "topic",
@@ -141058,35 +141100,35 @@ ${enriched.warnings.join("\n")}` : "";
                 }
               })
             });
-            if (!messageId) throw new Error("No Feishu receipt for topic reply");
-            if (rec.chatType === "p2p") void pushFeishuFollowUps(client, messageId, suggestions);
+            if (!messageId2) throw new Error("No Feishu receipt for topic reply");
+            if (rec.chatType === "p2p") void pushFeishuFollowUps(client, messageId2, suggestions);
             current = await this.sessions.advanceTopic(current, id);
           }
           continue;
         }
         if (deferredFor) continue;
-        const sessionLabel = (rec.orcaSessionId ?? event2.sessionId ?? event2.paneKey).slice(0, 8);
-        const titlePrefix = !topicDone && event2.title?.trim() ? `**${event2.title.trim()}** ` : "";
-        const summary = state === "done" ? `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5DF2\u5B8C\u6210\u6267\u884C\uFF0C\u53EF\u76F4\u63A5\u53D1\u6D88\u606F\u7EE7\u7EED\u3002` : `${titlePrefix}\uFF08\u4F1A\u8BDD \`${sessionLabel}\`\uFF09\u5F53\u524D\u5904\u4E8E **${state}** \u72B6\u6001\uFF0C\u7B49\u5F85\u4F60\u5728 Orca \u4E2D\u4ECB\u5165\u6216\u786E\u8BA4\u3002`;
-        await sendCardReply(client, {
+        if (state === "done") {
+          const startedAt = this.botManager.getBotStartedAtMs?.(bot.id);
+          if (startedAt !== void 0 && stateAt < startedAt) continue;
+          alert = this.reserveCompletion(key, stateAt, outcome);
+          if (!alert) continue;
+        }
+        const messageId = await sendCardReply(client, {
           chatId: rec.chatId,
-          ...topicDone ? { uuid: createHash4("sha256").update(JSON.stringify([
-            "done",
-            bot.id,
-            rec.sessionKey,
-            rec.orcaSessionId,
-            event2.mainAgent?.stateStartedAt ?? event2.receivedAt
-          ])).digest("hex").slice(0, 32) } : {},
+          uuid: alert?.uuid,
           ...rec.chatType !== "p2p" && anchor?.startsWith("om_") ? { replyToMessageId: anchor, replyInThread: true } : {},
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,
-            sessionId: rec.orcaSessionId ?? event2.sessionId ?? event2.paneKey,
-            summary,
+            sessionId,
+            outcome,
+            taskTitle: topicDone ? void 0 : event2.title,
             hideHeader: bot.hideCardHeader !== false
           })
         });
+        if (alert && !messageId) throw new Error("No Feishu receipt for completion alert");
       } catch (err) {
+        if (alert) alert.retryable = true;
         this.logs.warn(
           "pipeline",
           `Proactive Orca alert send failed for session ${rec.sessionKey}: ${String(err)}`,

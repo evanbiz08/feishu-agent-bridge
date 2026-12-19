@@ -106,6 +106,16 @@ const CONFIRM_TTL_MS = 5 * 60 * 1000
 const MAX_TASK_HISTORY = 50
 const MAX_RESUME_AGE_MS = 24 * 60 * 60 * 1000
 
+// Status events have no turn ID. A new working event re-arms immediately.
+// Limit coalescing to a short window in case we miss that transition.
+const COMPLETION_REPLAY_MS = 30_000
+interface CompletionAlert {
+  at: number
+  outcome: string
+  uuid: string
+  retryable: boolean
+}
+
 function jsonClean<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
@@ -204,6 +214,7 @@ function sessionOutputDir(dataDir: string, botId: string, sessionKey: string): s
 }
 
 export class MessagePipeline {
+  private readonly completionAlerts = new Map<string, CompletionAlert>()
   private readonly runningChats = new Map<string, ActiveChatExecution>()
   private readonly preparingMessages = new Map<string, AbortController>()
   private readonly runningByMessageId = new Map<string, { sessionKey: string }>()
@@ -1267,14 +1278,35 @@ export class MessagePipeline {
     })
   }
 
+  private reserveCompletion(key: string, at: number, outcome = 'unconfirmed'): CompletionAlert | undefined {
+    const previous = this.completionAlerts.get(key)
+    if (previous && at < previous.at) return
+    if (previous && previous.outcome === outcome && at - previous.at < COMPLETION_REPLAY_MS) {
+      if (!previous.retryable) return
+      // A lost receipt need not mean a lost message. Reuse Feishu's idempotency key.
+      previous.retryable = false
+      return previous
+    }
+    const uuid = createHash('sha256').update(JSON.stringify(['done', key, outcome, at])).digest('hex').slice(0, 32)
+    const alert = { at, outcome, uuid, retryable: false }
+    // Reserve before awaiting Feishu so concurrent callbacks cannot both send.
+    this.completionAlerts.delete(key)
+    this.completionAlerts.set(key, alert)
+    if (this.completionAlerts.size > 1000) {
+      const oldest = this.completionAlerts.keys().next().value
+      if (oldest !== undefined) this.completionAlerts.delete(oldest)
+    }
+    return alert
+  }
+
   async handleOrcaAgentStatusChanged(
     event: OrcaAgentStatusChangedEvent,
     deferredFor?: { botId: string; sessionKey: string }
   ): Promise<void> {
     const state = event.mainAgent?.state ?? event.state
-    if (state !== 'blocked' && state !== 'waiting' && state !== 'done') {
-      return
-    }
+    const outcome = event.mainAgent?.outcome
+    const stateAt = event.mainAgent?.stateStartedAt ?? event.receivedAt
+    if (state === 'working' && !this.completionAlerts.size) return
 
     const rawTargets = [event.sessionId, event.terminalId, event.paneKey].filter(
       (v): v is string => typeof v === 'string' && v.trim().length > 0
@@ -1291,17 +1323,19 @@ export class MessagePipeline {
       : undefined
     if (targetIds.size === 0) return
 
-    const matchedSessions = this.sessions
-      .listAll()
-      .filter((rec) => {
-        if (!rec.orcaSessionId) return false
-        const recSessionId = normalizeUuid(rec.orcaSessionId)
-        return targetIds.has(rec.orcaSessionId) || targetIds.has(recSessionId) ||
-          (rec.chatType !== 'group' && paneSessionId === recSessionId)
-      })
-
-    for (const rec of matchedSessions) {
+    for (const rec of this.sessions.listAll()) {
+      if (!rec.orcaSessionId) continue
       if (deferredFor && (deferredFor.botId !== rec.botId || deferredFor.sessionKey !== rec.sessionKey)) continue
+      const sessionId = normalizeUuid(rec.orcaSessionId)
+      if (!targetIds.has(rec.orcaSessionId) && !targetIds.has(sessionId) &&
+          !(rec.chatType !== 'group' && paneSessionId === sessionId)) continue
+      const key = JSON.stringify([rec.botId, rec.sessionKey, sessionId])
+      if (state === 'working') {
+        const previous = this.completionAlerts.get(key)
+        if (previous && stateAt >= previous.at) this.completionAlerts.delete(key)
+        continue
+      }
+      if (state !== 'done' && state !== 'blocked' && state !== 'waiting') continue
       const bot = this.botStore.getConfig(rec.botId)
       if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue
 
@@ -1316,13 +1350,16 @@ export class MessagePipeline {
       const client = this.botManager?.getClient(bot.id)
       if (!client) continue
 
+      let alert: CompletionAlert | undefined
       try {
         const fallback = rec.chatType === 'topic' ? rec.lastFeishuTriggerId : undefined
         const anchor = rec.chatType === 'p2p'
           ? undefined
           : rec.threadId?.startsWith('om_') ? rec.threadId : fallback
         if (rec.chatType === 'topic' && !anchor?.startsWith('om_')) continue
-        const replies = topicDone && rec.topicCursor && rec.orcaSessionId && rec.contextSynced &&
+        // A failed turn may leave only the previous turn's answer in the transcript.
+        const replies = topicDone && (outcome === 'success' || outcome === undefined) &&
+          rec.topicCursor && rec.contextSynced &&
           !(rec.chatType === 'topic' && bot.shareGroupSession)
           ? await readTopicReplies(rec.orcaSessionId, rec.topicCursor, bot.environment).catch((err) => {
               this.logs.warn('pipeline', `Could not read delegated replies: ${String(err)}`, bot.id)
@@ -1356,29 +1393,32 @@ export class MessagePipeline {
         }
         // The active Feishu turn already provides its own completion card.
         if (deferredFor) continue
-        const sessionLabel = (rec.orcaSessionId ?? event.sessionId ?? event.paneKey).slice(0, 8)
-        const titlePrefix = !topicDone && event.title?.trim() ? `**${event.title.trim()}** ` : ''
-        const summary =
-          state === 'done'
-            ? `${titlePrefix}（会话 \`${sessionLabel}\`）已完成执行，可直接发消息继续。`
-            : `${titlePrefix}（会话 \`${sessionLabel}\`）当前处于 **${state}** 状态，等待你在 Orca 中介入或确认。`
-        await sendCardReply(client, {
+        if (state === 'done') {
+          // Ignore pre-connection snapshots only for status cards. Verified replies above
+          // have their own cursor and may legitimately be waiting after a restart.
+          const startedAt = this.botManager.getBotStartedAtMs?.(bot.id)
+          if (startedAt !== undefined && stateAt < startedAt) continue
+          alert = this.reserveCompletion(key, stateAt, outcome)
+          if (!alert) continue
+        }
+        const messageId = await sendCardReply(client, {
           chatId: rec.chatId,
-          ...(topicDone ? { uuid: createHash('sha256').update(JSON.stringify([
-            'done', bot.id, rec.sessionKey, rec.orcaSessionId, event.mainAgent?.stateStartedAt ?? event.receivedAt
-          ])).digest('hex').slice(0, 32) } : {}),
+          uuid: alert?.uuid,
           ...(rec.chatType !== 'p2p' && anchor?.startsWith('om_')
             ? { replyToMessageId: anchor, replyInThread: true }
             : {}),
           cardJson: buildProactiveAlertCard({
             botName: bot.name,
             status: state,
-            sessionId: rec.orcaSessionId ?? event.sessionId ?? event.paneKey,
-            summary,
+            sessionId,
+            outcome,
+            taskTitle: topicDone ? undefined : event.title,
             hideHeader: bot.hideCardHeader !== false
           })
         })
+        if (alert && !messageId) throw new Error('No Feishu receipt for completion alert')
       } catch (err) {
+        if (alert) alert.retryable = true
         this.logs.warn(
           'pipeline',
           `Proactive Orca alert send failed for session ${rec.sessionKey}: ${String(err)}`,
