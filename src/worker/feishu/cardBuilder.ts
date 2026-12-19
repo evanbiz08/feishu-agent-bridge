@@ -1,5 +1,5 @@
 import type * as Lark from '@larksuiteoapi/node-sdk'
-import type { FeishuChatType } from '../../shared/types'
+import type { FeishuChatType, OrcaAgentStatusChangedEvent } from '../../shared/types'
 import type { AgentProcessStep } from '../agents/types'
 import type { LogStore } from '../store/logStore'
 import { stripStreamingFollowUps } from './followUp'
@@ -441,46 +441,61 @@ export function buildReplyCard(params: ReplyCardOptions): string {
   return fitCardJsonString(rawBody, renderCard)
 }
 
+type OrcaOutcome = NonNullable<OrcaAgentStatusChangedEvent['mainAgent']>['outcome']
+
+function completionNotice(outcome: OrcaOutcome) {
+  switch (outcome) {
+    case 'success':
+      return { template: 'green', icon: '✅', title: '任务已完成', text: '已完成执行，可直接发消息继续。' }
+    case 'failure':
+      return { template: 'red', icon: '❌', title: '任务执行失败', text: '执行失败，请在 Orca 中查看原因。' }
+    case 'cancellation':
+      return { template: 'grey', icon: '⏹️', title: '任务已取消', text: '任务已取消。' }
+    case 'interruption':
+      return { template: 'grey', icon: '⏸️', title: '任务已中断', text: '任务已中断，请在 Orca 中查看详情。' }
+    case 'superseded':
+      return { template: 'grey', icon: '↪️', title: '任务已被取代', text: '本次任务已被新任务取代。' }
+    default:
+      return { template: 'grey', icon: '❔', title: '任务结果未确认', text: '执行结果未确认，请在 Orca 中查看详情。' }
+  }
+}
+
 export function buildProactiveAlertCard(params: {
   botName: string
   status: 'blocked' | 'waiting' | 'done'
   sessionId: string
-  summary?: string
+  outcome?: OrcaOutcome
+  taskTitle?: string
   hideHeader?: boolean
 }): string {
-  const isDone = params.status === 'done'
+  const notice = params.status === 'done'
+    ? completionNotice(params.outcome)
+    : {
+        template: 'orange', icon: '⚠️', title: '智能体等待介入',
+        text: `当前处于 **${params.status}** 状态，等待你在 Orca 中介入或确认。`
+      }
   const header =
     params.hideHeader === false
       ? {
-          template: isDone ? 'green' : 'orange',
+          template: notice.template,
           title: {
             tag: 'plain_text',
-            content: isDone
-              ? `✅ ${params.botName} · Orca 任务已完成`
-              : `⚠️ ${params.botName} · Orca 智能体等待介入`
+            content: `${notice.icon} ${params.botName} · Orca ${notice.title}`
           }
         }
       : undefined
-  const defaultBody = isDone
-    ? `Orca 会话 \`${params.sessionId.slice(0, 8)}\` 已完成执行，你可以继续发送消息查看结果或下达下一步指令。`
-    : `Orca 会话 \`${params.sessionId.slice(0, 8)}\` 当前处于 **${params.status}** 状态，需要你在 Orca 中确认或输入。`
+  const title = params.taskTitle?.trim()
+  const summary = `${title ? `**${title}** ` : ''}（会话 \`${params.sessionId.slice(0, 8)}\`）${notice.text}`
 
-  return JSON.stringify({
+  return fitCardJsonString(summary, (content) => ({
     schema: '2.0',
     config: {
       wide_screen_mode: true,
       update_multi: true
     },
     ...(header ? { header } : {}),
-    body: {
-      elements: [
-        {
-          tag: 'markdown',
-          content: params.summary?.trim() || defaultBody
-        }
-      ]
-    }
-  })
+    body: { elements: [{ tag: 'markdown', content }] }
+  }))
 }
 
 export function buildConfirmCard(params: {

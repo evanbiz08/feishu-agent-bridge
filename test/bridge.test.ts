@@ -5558,6 +5558,7 @@ describe('Delegated Orca Chat replies', () => {
     bot: BotConfig
     sessions: SessionStore
     client?: ReturnType<typeof recordingClient>
+    startedAtMs?: number
     dataDir?: string
     adapter?: { displayName: string; run: (params: Record<string, unknown>, onChunk?: unknown) => Promise<unknown> }
   }) {
@@ -5580,7 +5581,7 @@ describe('Delegated Orca Chat replies', () => {
       adjustActiveTasks: () => undefined,
       getRuntime: () => ({ activeTasks: 0 }),
       getClient: () => opts.client,
-      getBotStartedAtMs: () => undefined
+      getBotStartedAtMs: () => opts.startedAtMs
     } as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
     return pipeline
   }
@@ -5594,6 +5595,123 @@ describe('Delegated Orca Chat replies', () => {
       mainAgent: { state: 'done' as const, outcome: 'success' as const, stateStartedAt: Date.now() }
     }
   }
+
+  async function alertFixture(hideCardHeader = false, startedAtMs?: number) {
+    const sessionId = '11111111-1111-4111-8111-111111111111'
+    const bot = makeBot({ hideCardHeader })
+    const cards: RecordedCard[] = []
+    const client = recordingClient(cards)
+    const sessions = new SessionStore()
+    await sessions.bindOrcaSession({
+      botId: bot.id, sessionKey: 'topic:oc_team:om_topic', chatId: 'oc_team', chatType: 'topic',
+      threadId: 'om_topic', orcaSessionId: sessionId, orcaHandle: sessionId, orcaSurface: 'chat'
+    })
+    const pipeline = makePipeline({ bot, sessions, client, startedAtMs })
+    const done = (at: number) => ({
+      ...completedEvent(sessionId), receivedAt: at,
+      mainAgent: { state: 'done' as const, outcome: 'failure' as const, stateStartedAt: at }
+    })
+    return { cards, client, pipeline, done, sessionId, sessions, bot }
+  }
+
+  it('only announces success for a confirmed successful completion, even with the header hidden', async () => {
+    for (const [outcome, template, label] of [
+      ['success', 'green', '已完成'], ['failure', 'red', '失败'],
+      ['interruption', 'grey', '中断'], ['cancellation', 'grey', '取消'],
+      ['superseded', 'grey', '取代'], ['unconfirmed', 'grey', '未确认'], [undefined, 'grey', '未确认']
+    ] as const) {
+      for (const hideHeader of [true, false]) {
+        const { cards, pipeline, done } = await alertFixture(hideHeader)
+        const event = done(1000)
+        await pipeline.handleOrcaAgentStatusChanged({
+          ...event, title: 'private task', mainAgent: outcome && { ...event.mainAgent, outcome }
+        })
+        assert.equal(cards.length, 1)
+        const card = JSON.parse(String(cards[0]?.req.data.content))
+        assert.equal(card.header?.template, hideHeader ? undefined : template)
+        if (!hideHeader) assert.ok(card.header.title.content.includes(label))
+        assert.ok(card.body.elements[0].content.includes(label))
+        assert.doesNotMatch(JSON.stringify(card), /private task/)
+        if (outcome !== 'success') assert.doesNotMatch(JSON.stringify(card), /✅|已完成执行|任务已完成/)
+      }
+    }
+  })
+
+  it('dedupes concurrent and timestamp-shifted completion alerts and re-arms on a new turn', async () => {
+    const { cards, pipeline, done } = await alertFixture(false, 1000)
+    const notify = (at: number) => pipeline.handleOrcaAgentStatusChanged(done(at))
+    await pipeline.handleOrcaAgentStatusChanged({ ...done(900), receivedAt: 1050 }) // replay on startup
+    assert.equal(cards.length, 0)
+    await Promise.all([notify(1100), notify(1200)])
+    await pipeline.handleOrcaAgentStatusChanged({
+      ...done(1250), mainAgent: { state: 'working', stateStartedAt: 1050 } // delayed older transition
+    })
+    await notify(1300)
+    assert.equal(cards.length, 1)
+    assert.equal(cards[0]?.req.path?.message_id, 'om_topic')
+    assert.match(String(cards[0]?.req.data.uuid), /^[0-9a-f]{32}$/)
+    await pipeline.handleOrcaAgentStatusChanged({
+      ...done(1400), mainAgent: { state: 'working', stateStartedAt: 1400 }
+    })
+    await notify(1500)
+    assert.equal(cards.length, 2)
+    assert.notEqual(cards[0]?.req.data.uuid, cards[1]?.req.data.uuid)
+    await notify(61000) // missed the next working event
+    assert.equal(cards.length, 3)
+  })
+
+  it('reuses the UUID on redelivery when Feishu returned no receipt', async (t) => {
+    const { cards, client, pipeline, done } = await alertFixture()
+    let attemptedUuid: unknown
+    t.mock.method(client.im.v1.message, 'reply', async (req: RecordedCard['req']) => {
+      attemptedUuid = req.data.uuid
+      return { data: {} }
+    }, { times: 1 })
+    await pipeline.handleOrcaAgentStatusChanged(done(1000))
+    await pipeline.handleOrcaAgentStatusChanged(done(1001))
+    await pipeline.handleOrcaAgentStatusChanged(done(1002))
+    assert.equal(cards.length, 1)
+    assert.ok(attemptedUuid)
+    assert.equal(cards[0]?.req.data.uuid, attemptedUuid)
+  })
+
+  it('keeps distinct bindings, changed outcomes and requests for input independent', async () => {
+    const { cards, pipeline, done, bot, sessions, sessionId } = await alertFixture()
+    await sessions.bindOrcaSession({
+      botId: bot.id, sessionKey: 'p2p:ou_member', chatId: 'oc_dm', chatType: 'p2p',
+      orcaSessionId: sessionId, orcaHandle: sessionId, orcaSurface: 'chat'
+    })
+    await pipeline.handleOrcaAgentStatusChanged(done(1000))
+    await pipeline.handleOrcaAgentStatusChanged(done(1001))
+    assert.deepEqual(cards.map(c => c.api).sort(), ['create', 'reply'])
+    assert.notEqual(cards[0]?.req.data.uuid, cards[1]?.req.data.uuid)
+    await pipeline.handleOrcaAgentStatusChanged({
+      ...done(1100), mainAgent: { state: 'done', outcome: 'success', stateStartedAt: 1100 }
+    })
+    assert.equal(cards.length, 4)
+    assert.match(String(cards[2]?.req.data.content), /任务已完成/)
+    for (const state of ['waiting', 'blocked'] as const) {
+      await pipeline.handleOrcaAgentStatusChanged({ ...done(1200), mainAgent: { state, stateStartedAt: 1200 } })
+      const card = JSON.parse(String(cards.at(-1)?.req.data.content))
+      assert.equal(card.header.template, 'orange')
+      assert.ok(card.body.elements[0].content.includes(state))
+    }
+    assert.equal(cards.length, 8)
+  })
+
+  it('does not relay stale transcript text as a successful answer when a turn fails', async (t) => {
+    const { bot, sessions, sessionId, pipeline, cards, done } = await alertFixture()
+    await seedBoundSession(sessions, {
+      botId: bot.id, sessionKey: 'topic:oc_team:om_topic', chatId: 'oc_team', chatType: 'topic',
+      threadId: 'om_topic', sessionId, taskId: 'run-failed'
+    })
+    const calls = mockOrcaCli(t, () => ({ orcaSessionId: sessionId, kind: 'chat', state: 'done', entries: [] }))
+    await pipeline.handleOrcaAgentStatusChanged(done(1000))
+    assert.equal(calls.length, 0)
+    assert.equal(cards.length, 1)
+    assert.match(String(cards[0]?.req.data.content), /失败/)
+    assert.equal(sessions.get(bot.id, 'topic:oc_team:om_topic')?.topicCursor, 'run-failed')
+  })
 
   it('relays a worker_done reply to the originating p2p chat exactly once via its structured paneKey', { timeout: 15000 }, async (t) => {
     const sessionId = '33333333-3333-4333-8333-333333333333'
@@ -6015,16 +6133,13 @@ describe('Delegated Orca Chat replies', () => {
     assert.doesNotMatch(String(cards[0]?.req.data.content), /迟到的 worker 结果|本地任务标题/)
     assert.equal(sessions.get(bot.id, record.sessionKey)?.topicCursor, 'run-old')
 
-    // A pre-upgrade binding has no cursor; it still gets the legacy status
-    // card without reading any transcript. Redelivery uses the same Feishu UUID.
+    // Losing the cursor must not make a redelivery look like another completion.
     await sessions.appendTurn({ ...record, userText: 'old', assistantText: 'old', maxHistoryTurns: 5 })
     assert.equal(sessions.get(bot.id, record.sessionKey)?.topicCursor, undefined)
     await pipeline.handleOrcaAgentStatusChanged(event)
     assert.equal(reads, 3)
-    assert.equal(cards.length, 2)
-    assert.match(String(cards[1]?.req.data.content), /已完成执行/)
-    assert.match(String(cards[1]?.req.data.uuid), /^[0-9a-f]{32}$/)
-    assert.equal(cards[1]?.req.data.uuid, cards[0]?.req.data.uuid)
+    assert.equal(cards.length, 1)
+    assert.match(String(cards[0]?.req.data.uuid), /^[0-9a-f]{32}$/)
   })
 })
 
