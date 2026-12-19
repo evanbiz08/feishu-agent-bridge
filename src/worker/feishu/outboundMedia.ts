@@ -1,9 +1,10 @@
-import { createReadStream } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { lstat, open, realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as Lark from '@larksuiteoapi/node-sdk'
 import type { LogStore } from '../store/logStore'
+import { maskCodeSpans } from './codeMask'
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'])
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
@@ -95,11 +96,82 @@ export function stripStreamingOutboundFilesXml(text: string): string {
  * strictly inside at least one directory in `allowedDirs`.
  * Returns the canonical real path if allowed, or null if outside / nonexistent.
  */
+const SENSITIVE_DIR_SEGMENTS = new Set([
+  '.ssh',
+  '.aws',
+  '.gnupg',
+  '.kube',
+  '.git',
+  'keychains'
+])
+
+const SENSITIVE_BASENAME_RE =
+  /^(?:\.env(?:\..+)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?|\.netrc|\.npmrc|credentials\.json|bots\.json|open-runs\.json|runtime\.json|settings\.json)$/i
+
+const SENSITIVE_EXT_RE = /\.(?:pem|key|p12|pfx|kdbx|keystore|jks)$/i
+
+/** Blocks sensitive credential/config directories and secret files on outbound upload. */
+export function isSensitiveCredentialPath(candidatePath: string): boolean {
+  const normalized = candidatePath.replace(/\\/g, '/')
+  if (/^\/(?:etc|proc|sys|dev)(?:\/|$)/i.test(normalized)) return true
+  if (normalized.includes('/.feishu-agent-bridge/') && /\/(?:bots|open-runs)\.json$/i.test(normalized)) {
+    return true
+  }
+  const segments = normalized.split('/').filter(Boolean)
+  for (const seg of segments) {
+    if (SENSITIVE_DIR_SEGMENTS.has(seg.toLowerCase())) return true
+  }
+  const base = path.basename(candidatePath)
+  if (SENSITIVE_BASENAME_RE.test(base) || SENSITIVE_EXT_RE.test(base)) return true
+  return false
+}
+
+/**
+ * Single-handle TOCTOU-safe read: opens with `O_NOFOLLOW | O_NONBLOCK`, verifies
+ * the opened descriptor matches `lstat` (`dev`/`ino`), checks regular-file &
+ * size bounds on the fd itself, and reads bytes strictly from that descriptor.
+ */
+export async function readVerifiedRegularFile(
+  candidatePath: string,
+  maxBytes: number
+): Promise<Buffer | null> {
+  if (isSensitiveCredentialPath(candidatePath)) return null
+  const lst = await lstat(candidatePath).catch(() => null)
+  if (!lst || lst.isSymbolicLink() || !lst.isFile()) return null
+
+  const flags =
+    fsConstants.O_RDONLY |
+    (fsConstants.O_NOFOLLOW ?? 0) |
+    (fsConstants.O_NONBLOCK ?? 0)
+  let handle: Awaited<ReturnType<typeof open>> | null = null
+  try {
+    handle = await open(candidatePath, flags)
+    const fst = await handle.stat()
+    if (!fst.isFile() || fst.size <= 0 || fst.size > maxBytes) return null
+    if (fst.dev !== lst.dev || fst.ino !== lst.ino) return null
+
+    const buf = Buffer.allocUnsafe(fst.size)
+    let offset = 0
+    while (offset < fst.size) {
+      const { bytesRead } = await handle.read(buf, offset, fst.size - offset, offset)
+      if (bytesRead <= 0) break
+      offset += bytesRead
+    }
+    if (offset === 0 || offset > maxBytes) return null
+    return offset === fst.size ? buf : buf.subarray(0, offset)
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
+}
+
 export async function resolveAllowedMediaPath(
   candidatePath: string,
   allowedDirs: string[]
 ): Promise<string | null> {
   if (!candidatePath || allowedDirs.length === 0) return null
+  if (isSensitiveCredentialPath(candidatePath)) return null
 
   let realCandidate: string
   try {
@@ -107,6 +179,7 @@ export async function resolveAllowedMediaPath(
   } catch {
     return null
   }
+  if (isSensitiveCredentialPath(realCandidate)) return null
 
   for (const rawDir of allowedDirs) {
     const trimmed = rawDir.trim()
@@ -151,11 +224,15 @@ function extractOutboundFileEntries(
 ): Array<{ fullPath: string; fileName: string }> {
   const results: Array<{ fullPath: string; fileName: string }> = []
   const seen = new Set<string>()
+  const masked = maskCodeSpans(replyText)
   const fileTagRe = /<file\b(?:\s+[^>]*?\bname\s*=\s*(?:"([^"]+)"|'([^']+)'))?[^>]*>([\s\S]*?)<\/file>/gi
   let match: RegExpExecArray | null
-  while ((match = fileTagRe.exec(replyText)) !== null) {
-    const customName = (match[1] ?? match[2] ?? '').trim()
-    const rawPath = (match[3] ?? '').trim().replace(/^['"`]|['"`]$/g, '')
+  while ((match = fileTagRe.exec(masked)) !== null) {
+    const rawMatch = replyText.slice(match.index, match.index + match[0].length)
+    const innerMatch = /<file\b(?:\s+[^>]*?\bname\s*=\s*(?:"([^"]+)"|'([^']+)'))?[^>]*>([\s\S]*?)<\/file>/i.exec(rawMatch)
+    if (!innerMatch) continue
+    const customName = (innerMatch[1] ?? innerMatch[2] ?? '').trim()
+    const rawPath = (innerMatch[3] ?? '').trim().replace(/^['"`]|['"`]$/g, '')
     const resolved = normalizeCandidateFilePath(rawPath, baseDir)
     if (!resolved || seen.has(resolved)) continue
     seen.add(resolved)
@@ -235,25 +312,28 @@ export async function extractAndUploadAgentMedia(params: {
       continue
     }
 
-    const st = await stat(allowedRealPath).catch(() => null)
-    if (!st || !st.isFile() || st.size <= 0) continue
-    if (st.size > MAX_FILE_BYTES) {
+    const isImage = IMAGE_EXTENSIONS.has(path.extname(allowedRealPath).toLowerCase())
+    const contentBuf = await readVerifiedRegularFile(
+      allowedRealPath,
+      isImage ? MAX_IMAGE_BYTES : MAX_FILE_BYTES
+    )
+    if (!contentBuf) {
+      rejectedPaths.push(fileItem.fullPath)
       logs.warn(
         'feishu',
-        `Skipped outbound file exceeding 30MB limit (${st.size} bytes): ${fileItem.fileName}`,
+        `Blocked or unreadable outbound file: ${fileItem.fileName}`,
         botId
       )
       continue
     }
 
-    const isImage = IMAGE_EXTENSIONS.has(path.extname(allowedRealPath).toLowerCase())
-    if (isImage && st.size <= MAX_IMAGE_BYTES) {
+    if (isImage) {
       if (uploadedImages.some((img) => img.localPath === allowedRealPath)) continue
       try {
         const res = await client.im.v1.image.create({
           data: {
             image_type: 'message',
-            image: createReadStream(allowedRealPath)
+            image: contentBuf
           }
         })
         const imageKey =
@@ -283,7 +363,7 @@ export async function extractAndUploadAgentMedia(params: {
         chatId: params.chatId,
         replyToMessageId: params.replyToMessageId,
         replyInThread: params.replyInThread,
-        filePath: allowedRealPath,
+        fileBuffer: contentBuf,
         fileName: fileItem.fileName,
         uuid
       })
@@ -318,15 +398,22 @@ export async function sendFeishuFileAttachment(params: {
   chatId: string
   replyToMessageId?: string
   replyInThread?: boolean
-  filePath: string
+  filePath?: string
+  fileBuffer?: Buffer
   fileName: string
   uuid?: string
 }): Promise<string> {
+  const buf =
+    params.fileBuffer ??
+    (params.filePath ? await readVerifiedRegularFile(params.filePath, MAX_FILE_BYTES) : null)
+  if (!buf) {
+    throw new Error('Refused to upload unreadable, oversized, or sensitive file')
+  }
   const fileRes = await params.client.im.v1.file.create({
     data: {
       file_type: inferFeishuFileType(params.fileName),
       file_name: params.fileName,
-      file: createReadStream(params.filePath)
+      file: buf
     }
   })
   const fileKey =

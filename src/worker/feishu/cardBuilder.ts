@@ -6,6 +6,108 @@ import { stripStreamingFollowUps } from './followUp'
 import type { UploadedReplyImage } from './outboundMedia'
 
 const MAX_CARD_MARKDOWN_LEN = 24_000
+const MAX_CARD_JSON_BYTES = 28 * 1024
+const SMART_FOLD_THRESHOLD_LEN = 2_400
+const SMART_FOLD_PREVIEW_LEN = 1_400
+
+const utf8Encoder = new TextEncoder()
+
+export function utf8ByteLength(text: string): number {
+  return utf8Encoder.encode(text).byteLength
+}
+
+function countFenceMarkers(text: string): number {
+  const matches = text.match(/(?:^|\n)[ \t]{0,3}```/g)
+  return matches ? matches.length : 0
+}
+
+export function ensureBalancedFences(text: string): string {
+  return countFenceMarkers(text) % 2 === 1 ? `${text}\n\`\`\`` : text
+}
+
+function snapCodePointBoundary(text: string, idx: number): number {
+  if (idx <= 0) return 0
+  if (idx >= text.length) return text.length
+  const code = text.charCodeAt(idx)
+  if (code >= 0xdc00 && code <= 0xdfff) {
+    const prev = text.charCodeAt(idx - 1)
+    if (prev >= 0xd800 && prev <= 0xdbff) return idx - 1
+  }
+  return idx
+}
+
+function buildTruncatedBody(text: string, endIdx: number): string {
+  const prefix = text.slice(0, snapCodePointBoundary(text, endIdx))
+  const suffix = countFenceMarkers(prefix) % 2 === 1 ? '\n…\n```\n\n*(内容过长已截断)*' : '\n\n… *(内容过长已截断)*'
+  return `${prefix}${suffix}`
+}
+
+export function splitSmartFoldBody(
+  text: string,
+  threshold = SMART_FOLD_THRESHOLD_LEN,
+  previewTarget = SMART_FOLD_PREVIEW_LEN
+): { preview: string; rest: string } | null {
+  if (!text || text.length <= threshold) return null
+  const lines = text.split('\n')
+  let inFence = false
+  let chars = 0
+  let splitIdx = -1
+  let lastSafeOutsideFence = -1
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!
+    const isFence = /^[ \t]{0,3}(?:```|~~~)/.test(line)
+    if (isFence) inFence = !inFence
+    chars += line.length + 1
+    if (!inFence && !isFence) {
+      const nextLine = lines[i + 1] ?? ''
+      const isHeading = /^[ \t]{0,3}#{1,6}[ \t]/.test(line)
+      const isTableRow = /^\s*\|/.test(line) && /^\s*\|/.test(nextLine)
+      if (!isHeading && !isTableRow && (line.trim() === '' || nextLine.trim() === '')) {
+        lastSafeOutsideFence = i
+        if (chars >= previewTarget) {
+          splitIdx = i
+          break
+        }
+      }
+    }
+  }
+
+  const chosen = splitIdx >= 0 ? splitIdx : lastSafeOutsideFence
+  if (chosen < 0 || chosen >= lines.length - 1) return null
+  const preview = lines.slice(0, chosen + 1).join('\n').trimEnd()
+  const rest = lines.slice(chosen + 1).join('\n').trimStart()
+  if (!preview || !rest || rest.length < 200) return null
+  return { preview: ensureBalancedFences(preview), rest: ensureBalancedFences(rest) }
+}
+
+export function fitCardJsonString(
+  rawBody: string,
+  render: (body: string) => Record<string, unknown>,
+  maxBytes = MAX_CARD_JSON_BYTES
+): string {
+  const capped = rawBody.length > MAX_CARD_MARKDOWN_LEN ? buildTruncatedBody(rawBody, MAX_CARD_MARKDOWN_LEN - 40) : ensureBalancedFences(rawBody)
+  const fullJson = JSON.stringify(render(capped))
+  if (utf8ByteLength(fullJson) <= maxBytes) return fullJson
+
+  const source = rawBody.length > MAX_CARD_MARKDOWN_LEN ? rawBody.slice(0, snapCodePointBoundary(rawBody, MAX_CARD_MARKDOWN_LEN)) : rawBody
+  let lo = 0
+  let hi = source.length
+  let bestJson: string | null = null
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1
+    const candidateJson = JSON.stringify(render(buildTruncatedBody(source, mid)))
+    if (utf8ByteLength(candidateJson) <= maxBytes) {
+      bestJson = candidateJson
+      lo = mid + 1
+    } else {
+      hi = mid - 1
+    }
+  }
+  if (bestJson) return bestJson
+  const fallbackJson = JSON.stringify(render('… *(内容过长已截断)*'))
+  return utf8ByteLength(fallbackJson) <= maxBytes ? fallbackJson : JSON.stringify(render('…'))
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
@@ -148,17 +250,12 @@ export function buildReplyCard(params: ReplyCardOptions): string {
     })
   }
 
-  // Primary Markdown body (`element_id: "main_md"` targeted by CardKit typewriter streaming)
-  elements.push({
-    tag: 'markdown',
-    element_id: 'main_md',
-    content: truncateCardText(params.body || '…')
-  })
+  const trailingElements: Record<string, unknown>[] = []
 
   // Agent outbound images
   if (params.images && params.images.length > 0) {
     for (const img of params.images) {
-      elements.push({
+      trailingElements.push({
         tag: 'img',
         img_key: img.imageKey,
         alt: {
@@ -177,7 +274,7 @@ export function buildReplyCard(params: ReplyCardOptions): string {
     params.status === 'done'
   ) {
     const gf = params.groupFollowUps
-    elements.push({
+    trailingElements.push({
       tag: 'column_set',
       flex_mode: 'flow',
       horizontal_spacing: '8px',
@@ -212,7 +309,7 @@ export function buildReplyCard(params: ReplyCardOptions): string {
 
   // Inline stop button for active streaming/thinking cards (removed on finalize)
   if (params.status === 'streaming' && params.stopContext) {
-    elements.push({
+    trailingElements.push({
       tag: 'column_set',
       flex_mode: 'flow',
       horizontal_spacing: '8px',
@@ -246,7 +343,7 @@ export function buildReplyCard(params: ReplyCardOptions): string {
   // Interactive workspace switcher dropdown (used on status cards)
   if (params.workspaceSwitcher && params.workspaceSwitcher.workspaces.length > 0) {
     const wsCtx = params.workspaceSwitcher
-    elements.push({
+    trailingElements.push({
       tag: 'select_static',
       placeholder: { tag: 'plain_text', content: '切换绑定的 Orca 工作区…' },
       ...(wsCtx.currentWorkspaceId ? { initial_option: wsCtx.currentWorkspaceId } : {}),
@@ -267,7 +364,7 @@ export function buildReplyCard(params: ReplyCardOptions): string {
   }
 
   if (params.footer) {
-    elements.push({
+    trailingElements.push({
       tag: 'markdown',
       content: `<font color='grey'>${params.footer}</font>`
     })
@@ -296,14 +393,52 @@ export function buildReplyCard(params: ReplyCardOptions): string {
         }
       : undefined
 
-  return JSON.stringify({
-    schema: '2.0',
-    config,
-    ...(header ? { header } : {}),
-    body: {
-      elements
+  const rawBody = params.body || '…'
+  const smartFold =
+    params.status === 'done' && !params.streamingMode ? splitSmartFoldBody(rawBody) : null
+
+  const renderCard = (bodyContent: string): Record<string, unknown> => {
+    const cardElements: Record<string, unknown>[] = [...elements]
+    if (smartFold && bodyContent === ensureBalancedFences(rawBody)) {
+      cardElements.push({
+        tag: 'markdown',
+        element_id: 'main_md',
+        content: smartFold.preview
+      })
+      cardElements.push({
+        tag: 'collapsible_panel',
+        element_id: 'more_content_panel',
+        expanded: false,
+        header: {
+          title: {
+            tag: 'plain_text',
+            content: `展开剩余内容（约 ${smartFold.rest.length} 字）`
+          }
+        },
+        border: { color: 'grey', corner_radius: '6px' },
+        vertical_spacing: '6px',
+        padding: '8px 12px 8px 12px',
+        elements: [{ tag: 'markdown', content: smartFold.rest }]
+      })
+    } else {
+      cardElements.push({
+        tag: 'markdown',
+        element_id: 'main_md',
+        content: bodyContent
+      })
     }
-  })
+    cardElements.push(...trailingElements)
+    return {
+      schema: '2.0',
+      config,
+      ...(header ? { header } : {}),
+      body: {
+        elements: cardElements
+      }
+    }
+  }
+
+  return fitCardJsonString(rawBody, renderCard)
 }
 
 export function buildProactiveAlertCard(params: {

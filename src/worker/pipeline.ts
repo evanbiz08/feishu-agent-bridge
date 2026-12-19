@@ -1082,6 +1082,56 @@ export class MessagePipeline {
       await reply(
         '🆕 已开启新会话准备状态！下一条消息将在 Orca 中自动创建全新对话窗口（历史 Orca 会话不会删除）。'
       )
+      return
+    }
+
+    if (cmd.kind === 'status') {
+      const runtime = this.botManager.getRuntime(bot.id)
+      const session = this.sessions.get(bot.id, sessionKey)
+      const agentLabel = this.agents.displayNameOf(bot.agentId || this.agents.getDefaultAvailableId())
+      const activeRuns = [...this.runningChats.keys()].filter((k) => k.startsWith(`${bot.id}::`)).length
+      const lines = [
+        `**机器人**：${bot.name}`,
+        `**连接状态**：${runtime.state}`,
+        `**环境**：${bot.environment || 'local'}${bot.workspaceId ? ` · \`${bot.workspaceId}\`` : ''}`,
+        `**Agent / 模型**：${agentLabel}${bot.model ? ` · \`${bot.model}\`` : '（跟随默认）'}`,
+        `**回复形态**：${bot.replyFormat ?? 'card'} · **安全模式**：${bot.safetyMode}`,
+        `**当前会话**：${session?.orcaSessionId ? `已绑定 \`${session.orcaSessionId.slice(0, 8)}\`` : '未绑定（下条消息将新开）'}`,
+        `**活跃任务**：${activeRuns} / 并发上限 ${bot.maxConcurrency}`
+      ]
+      await sendCardReply(client, {
+        chatId: msg.chatId,
+        replyToMessageId: msg.messageId,
+        replyInThread,
+        cardJson: buildReplyCard({
+          title: `${bot.name} · 状态`,
+          body: lines.join('\n'),
+          status: 'done',
+          hideHeader: bot.hideCardHeader !== false
+        })
+      })
+      return
+    }
+
+    if (cmd.kind === 'help') {
+      const lines = [
+        '可用内置指令（本地即时响应，不消耗 Token）：',
+        '- `/status` — 查看当前机器人连接状态、工作区、Agent 与会话绑定',
+        '- `/new` — 清除当前会话绑定，下一条消息在 Orca 新开对话',
+        '- `/stop` — 取消当前会话正在执行或等待确认的任务',
+        '- `/help` — 显示本帮助信息'
+      ]
+      await sendCardReply(client, {
+        chatId: msg.chatId,
+        replyToMessageId: msg.messageId,
+        replyInThread,
+        cardJson: buildReplyCard({
+          title: `${bot.name} · 指令帮助`,
+          body: lines.join('\n'),
+          status: 'done',
+          hideHeader: bot.hideCardHeader !== false
+        })
+      })
     }
   }
 

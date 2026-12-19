@@ -41,6 +41,9 @@ import {
 } from './store/hostCall'
 import { LogStore } from './store/logStore'
 import { FeishuRunJournal } from './store/runJournal'
+import { exportSanitizedBackup, parseBackupJson, planBackupImport } from './store/backup'
+import { checkPluginUpdate, readInstalledVersion } from './pluginUpdate'
+import { installSystemCaTrust } from './systemCa'
 
 let activeTeardown: (() => Promise<void>) | null = null
 
@@ -51,6 +54,10 @@ function jsonClean<T>(value: T): T {
 
 export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   const logs = new LogStore(orca)
+  const caResult = installSystemCaTrust()
+  if (caResult.installed) {
+    logs.info('system', `System CA trust merged (default=${caResult.default}, system=${caResult.system}, total=${caResult.total})`)
+  }
   const botStore = new BotStore(orca, logs)
   const sessionStore = new SessionStore(orca)
   const agentRegistry = new AgentRegistry()
@@ -578,6 +585,40 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       // No open panel
     }
     return { plugins }
+  })
+
+  orca.panels.handle('bridge.checkUpdate', async () => {
+    const pluginRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
+    const currentVersion = await readInstalledVersion(pluginRoot)
+    const info = await checkPluginUpdate({ currentVersion })
+    return jsonClean(info)
+  })
+
+  orca.panels.handle('backup.export', async () => {
+    const configs = botStore.listConfigs()
+    const payload = exportSanitizedBackup(configs)
+    return { json: JSON.stringify(payload, null, 2), botCount: payload.bots.length }
+  })
+
+  orca.panels.handle('backup.import', async (raw) => {
+    const p = raw as { json?: unknown; dryRun?: unknown } | undefined
+    if (typeof p?.json !== 'string') {
+      return { ok: false, error: 'Backup JSON must be a string.' }
+    }
+    const parsed = parseBackupJson(p.json)
+    if (!parsed.ok) return { ok: false, error: parsed.error }
+    const plan = planBackupImport(botStore.listConfigs(), parsed.payload)
+    if (p.dryRun) {
+      return { ok: true, dryRun: true, added: plan.added, updated: plan.updated }
+    }
+    for (const upd of plan.updates) {
+      await botStore.update(upd)
+    }
+    for (const crt of plan.creates) {
+      await botStore.create(crt)
+    }
+    logs.info('backup', `Imported backup: +${plan.added.length} added, ~${plan.updated.length} updated`)
+    return { ok: true, dryRun: false, added: plan.added, updated: plan.updated }
   })
 
   orca.commands.register('feishu.status', () => {

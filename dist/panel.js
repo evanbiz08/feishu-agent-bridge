@@ -2076,6 +2076,131 @@ function ChatAccessModal({
 }
 __name(ChatAccessModal, "ChatAccessModal");
 
+// src/panel/components/BackupModal.tsx
+function BackupModal({
+  onClose,
+  onImported,
+  notify,
+  t: t3
+}) {
+  const [jsonText, setJsonText] = d2("");
+  const [busy, setBusy] = d2(false);
+  const [preview, setPreview] = d2(null);
+  const [error, setError] = d2("");
+  async function handleExport() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await requestWorker("backup.export", void 0);
+      setJsonText(res.json);
+      setPreview(null);
+      notify(`\u5DF2\u5BFC\u51FA ${res.botCount} \u4E2A\u673A\u5668\u4EBA\u914D\u7F6E\uFF08\u5DF2\u5265\u79BB\u6240\u6709\u5BC6\u94A5\uFF09`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  __name(handleExport, "handleExport");
+  async function handleDryRun() {
+    setBusy(true);
+    setError("");
+    setPreview(null);
+    try {
+      const res = await requestWorker("backup.import", { json: jsonText, dryRun: true });
+      if (!res.ok) {
+        setError(res.error || "\u5907\u4EFD\u6821\u9A8C\u5931\u8D25");
+      } else {
+        setPreview({ added: res.added ?? [], updated: res.updated ?? [] });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  __name(handleDryRun, "handleDryRun");
+  async function handleApply() {
+    setBusy(true);
+    setError("");
+    try {
+      const res = await requestWorker("backup.import", { json: jsonText, dryRun: false });
+      if (!res.ok) {
+        setError(res.error || "\u5BFC\u5165\u5931\u8D25");
+      } else {
+        await onImported();
+        notify(`\u5BFC\u5165\u6210\u529F\uFF1A\u65B0\u589E ${res.added?.length ?? 0}\uFF0C\u66F4\u65B0 ${res.updated?.length ?? 0}`);
+        onClose();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  __name(handleApply, "handleApply");
+  return /* @__PURE__ */ u3(Modal, { title: "\u914D\u7F6E\u5907\u4EFD\u4E0E\u5BFC\u5165\uFF08\u8131\u654F\uFF09", onClose, testId: "backup-modal", style: { maxWidth: 580 }, children: [
+    /* @__PURE__ */ u3("div", { class: "fab-card-header", style: "align-items: flex-start;", children: [
+      /* @__PURE__ */ u3("div", { class: "fab-stack", style: "gap: 4px;", children: [
+        /* @__PURE__ */ u3("h3", { class: "fab-card-title", children: "\u914D\u7F6E\u5907\u4EFD\u4E0E\u5BFC\u5165\uFF08\u8131\u654F\uFF09" }),
+        /* @__PURE__ */ u3("div", { class: "fab-hint", children: "\u5BFC\u51FA\u4E0D\u5305\u542B App Secret\u3001Verification Token\u3001Encrypt Key\uFF1B\u5BFC\u5165\u652F\u6301\u5148\u9884\u89C8\u53D8\u66F4\uFF0C\u65B0\u589E\u673A\u5668\u4EBA\u9700\u624B\u52A8\u8865\u586B\u5BC6\u94A5\u540E\u518D\u542F\u7528\u3002" })
+      ] }),
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", onClick: onClose, children: t3.chatPickerClose })
+    ] }),
+    /* @__PURE__ */ u3("div", { class: "fab-session-target-actions", children: [
+      /* @__PURE__ */ u3("button", { type: "button", class: "fab-btn fab-btn-sm", disabled: busy, onClick: () => void handleExport(), children: "\u5BFC\u51FA\u5F53\u524D\u914D\u7F6E" }),
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-sm",
+          disabled: busy || !jsonText.trim(),
+          onClick: () => void handleDryRun(),
+          children: "\u9884\u89C8\u5BFC\u5165\uFF08Dry-Run\uFF09"
+        }
+      ),
+      /* @__PURE__ */ u3(
+        "button",
+        {
+          type: "button",
+          class: "fab-btn fab-btn-primary fab-btn-sm",
+          disabled: busy || !preview,
+          onClick: () => void handleApply(),
+          children: "\u786E\u8BA4\u5BFC\u5165"
+        }
+      )
+    ] }),
+    /* @__PURE__ */ u3(
+      "textarea",
+      {
+        class: "fab-textarea",
+        style: "min-height: 200px; font-family: var(--fab-mono); font-size: 11.5px;",
+        placeholder: "\u70B9\u51FB\u300C\u5BFC\u51FA\u5F53\u524D\u914D\u7F6E\u300D\u751F\u6210\u5907\u4EFD JSON\uFF0C\u6216\u7C98\u8D34\u5DF2\u6709\u5907\u4EFD JSON \u540E\u70B9\u51FB\u300C\u9884\u89C8\u5BFC\u5165\u300D\u3002",
+        value: jsonText,
+        onInput: (e3) => {
+          setJsonText(e3.currentTarget.value);
+          setPreview(null);
+          setError("");
+        }
+      }
+    ),
+    error && /* @__PURE__ */ u3("div", { class: "fab-error-text", role: "alert", children: error }),
+    preview && /* @__PURE__ */ u3("div", { class: "fab-alert fab-alert-info", role: "status", children: [
+      "\u9884\u89C8\u7ED3\u679C\uFF1A\u5C06\u65B0\u589E ",
+      /* @__PURE__ */ u3("strong", { children: preview.added.length }),
+      " \u4E2A",
+      preview.added.length > 0 ? `\uFF08${preview.added.join("\u3001")}\uFF09` : "",
+      "\uFF0C\u66F4\u65B0",
+      " ",
+      /* @__PURE__ */ u3("strong", { children: preview.updated.length }),
+      " \u4E2A",
+      preview.updated.length > 0 ? `\uFF08${preview.updated.join("\u3001")}\uFF09` : "",
+      "\u3002"
+    ] })
+  ] });
+}
+__name(BackupModal, "BackupModal");
+
 // src/panel/components/CheckboxRow.tsx
 function CheckboxRow({ checked, onChange, label, hint }) {
   const toggle = /* @__PURE__ */ __name(() => onChange(!checked), "toggle");
@@ -4353,6 +4478,8 @@ function App() {
   const [activeTab, setActiveTab] = d2("overview");
   const [showWizard, setShowWizard] = d2(false);
   const [showChatAccessModal, setShowChatAccessModal] = d2(false);
+  const [showBackupModal, setShowBackupModal] = d2(false);
+  const [checkingUpdate, setCheckingUpdate] = d2(false);
   const [showPluginDocs, setShowPluginDocs] = d2(false);
   const [showPluginImport, setShowPluginImport] = d2(false);
   const [confirmDeleteId, setConfirmDeleteId] = d2(null);
@@ -5927,6 +6054,45 @@ function App() {
                     label: t3.showModelAndDuration,
                     hint: t3.showModelAndDurationHint
                   }
+                ),
+                /* @__PURE__ */ u3(
+                  "div",
+                  {
+                    class: "fab-row-between",
+                    style: "padding: 12px 14px; gap: 12px; flex-wrap: wrap;",
+                    children: /* @__PURE__ */ u3("div", { class: "fab-session-target-actions", style: "gap: 8px;", children: [
+                      /* @__PURE__ */ u3(
+                        "button",
+                        {
+                          type: "button",
+                          class: "fab-btn fab-btn-sm",
+                          onClick: () => setShowBackupModal(true),
+                          children: "\u914D\u7F6E\u5907\u4EFD / \u5BFC\u5165"
+                        }
+                      ),
+                      /* @__PURE__ */ u3(
+                        "button",
+                        {
+                          type: "button",
+                          class: "fab-btn fab-btn-sm",
+                          disabled: checkingUpdate,
+                          onClick: () => {
+                            setCheckingUpdate(true);
+                            void requestWorker("bridge.checkUpdate", void 0).then((info) => {
+                              if (info.error) {
+                                showToast(`\u68C0\u67E5\u66F4\u65B0\u5931\u8D25\uFF1A${info.error}`);
+                              } else if (info.hasUpdate && info.latestVersion) {
+                                showToast(`\u53D1\u73B0\u65B0\u7248\u672C v${info.latestVersion}\uFF08\u5F53\u524D v${info.currentVersion}\uFF09`);
+                              } else {
+                                showToast(`\u5DF2\u662F\u6700\u65B0\u7248\u672C\uFF08v${info.currentVersion}\uFF09`);
+                              }
+                            }).catch((err) => showToast(err instanceof Error ? err.message : String(err))).finally(() => setCheckingUpdate(false));
+                          },
+                          children: checkingUpdate ? "\u68C0\u67E5\u4E2D\u2026" : "\u68C0\u67E5\u66F4\u65B0"
+                        }
+                      )
+                    ] })
+                  }
                 )
               ] }) })
             ] })
@@ -6075,6 +6241,18 @@ function App() {
         ] })
       ] })
     ] }),
+    showBackupModal && /* @__PURE__ */ u3(
+      BackupModal,
+      {
+        t: t3,
+        notify: showToast,
+        onClose: () => setShowBackupModal(false),
+        onImported: async () => {
+          const next = await requestWorker("bridge.getState", void 0);
+          setSnapshot(next);
+        }
+      }
+    ),
     showChatAccessModal && selectedBot && /* @__PURE__ */ u3(
       ChatAccessModal,
       {

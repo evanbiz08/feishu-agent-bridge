@@ -134,6 +134,31 @@ declare module 'orca' {
       input: { id: string }
       output: { plugins: BridgePluginMeta[] }
     }
+    'bridge.checkUpdate': {
+      input: undefined
+      output: {
+        currentVersion: string
+        latestVersion?: string
+        hasUpdate: boolean
+        releaseUrl?: string
+        checkedAt: number
+        error?: string
+      }
+    }
+    'backup.export': {
+      input: undefined
+      output: { json: string; botCount: number }
+    }
+    'backup.import': {
+      input: { json: string; dryRun?: boolean }
+      output: {
+        ok: boolean
+        error?: string
+        dryRun?: boolean
+        added?: string[]
+        updated?: string[]
+      }
+    }
   }
 
   interface PluginPanelEvents {

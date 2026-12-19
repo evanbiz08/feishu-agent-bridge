@@ -40,7 +40,20 @@ import {
   resolveWindowsOrcaCliPath
 } from '../src/worker/agents/orcaSessionRunner.ts'
 import { extractAiFollowUps } from '../src/worker/feishu/followUp.ts'
-import { buildConfirmCard, buildReplyCard, sendTextReply } from '../src/worker/feishu/cardBuilder.ts'
+import {
+  buildConfirmCard,
+  buildReplyCard,
+  ensureBalancedFences,
+  fitCardJsonString,
+  sendTextReply,
+  splitSmartFoldBody,
+  utf8ByteLength
+} from '../src/worker/feishu/cardBuilder.ts'
+import { maskCodeSpans } from '../src/worker/feishu/codeMask.ts'
+import { isSensitiveCredentialPath, readVerifiedRegularFile } from '../src/worker/feishu/outboundMedia.ts'
+import { installSystemCaTrust } from '../src/worker/systemCa.ts'
+import { exportSanitizedBackup, parseBackupJson, planBackupImport } from '../src/worker/store/backup.ts'
+import { isNewerVersion, pickLatestVersion } from '../src/worker/pluginUpdate.ts'
 import {
   validateBotCreateInput,
   validateBotUpdateInput,
@@ -6012,5 +6025,75 @@ describe('Delegated Orca Chat replies', () => {
     assert.match(String(cards[1]?.req.data.content), /已完成执行/)
     assert.match(String(cards[1]?.req.data.uuid), /^[0-9a-f]{32}$/)
     assert.equal(cards[1]?.req.data.uuid, cards[0]?.req.data.uuid)
+  })
+})
+
+describe('Batch 1 competitor parity features', () => {
+  it('merges OS system CA certificates without failing when unavailable', () => {
+    let installed: string[] = []
+    const res = installSystemCaTrust({
+      getCACertificates: (type) => (type === 'default' ? ['A', 'B'] : ['B', 'C']),
+      setDefaultCACertificates: (certs) => {
+        installed = certs
+      }
+    })
+    assert.equal(res.installed, true)
+    assert.deepEqual(installed, ['A', 'B', 'C'])
+    assert.equal(installSystemCaTrust({}).installed, false)
+  })
+
+  it('fits oversized UTF-8 card JSON within byte limit, closes fences, and smart-folds long replies', () => {
+    assert.equal(ensureBalancedFences('```ts\nconst x = 1'), '```ts\nconst x = 1\n```')
+    const huge = '🚀中文测试'.repeat(3000)
+    const json = fitCardJsonString(huge, (body) => ({ schema: '2.0', body: { elements: [{ tag: 'markdown', content: body }] } }), 4096)
+    assert.ok(utf8ByteLength(json) <= 4096)
+    const longReply = `${'第一段内容。\n\n'.repeat(220)}最后一段内容。\n\n${'补充细节。\n\n'.repeat(160)}`
+    const folded = splitSmartFoldBody(longReply)
+    assert.ok(folded && folded.preview.length > 0 && folded.rest.length > 0)
+  })
+
+  it('parses /status and /help as zero-token builtin commands', () => {
+    assert.deepEqual(parseBuiltinCommand('/status'), { kind: 'status' })
+    assert.deepEqual(parseBuiltinCommand('/help'), { kind: 'help' })
+  })
+
+  it('masks code spans and blocks sensitive credential paths with TOCTOU-safe reading', async (t) => {
+    const masked = maskCodeSpans('before\n```xml\n<file>/tmp/fake.txt</file>\n```\nafter `<file>/tmp/inline.txt</file>`')
+    assert.ok(!masked.includes('/tmp/fake.txt'))
+    assert.ok(!masked.includes('/tmp/inline.txt'))
+    assert.equal(isSensitiveCredentialPath('/Users/a/.ssh/id_rsa'), true)
+    assert.equal(isSensitiveCredentialPath('/app/.env.local'), true)
+    assert.equal(isSensitiveCredentialPath('/Users/a/.feishu-agent-bridge/bots.json'), true)
+    assert.equal(isSensitiveCredentialPath('/tmp/safe-report.md'), false)
+
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'fab-toctou-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const good = path.join(dir, 'ok.txt')
+    await writeFile(good, 'hello-safe')
+    const buf = await readVerifiedRegularFile(good, 1024)
+    assert.equal(buf?.toString('utf8'), 'hello-safe')
+    assert.equal(await readVerifiedRegularFile(good, 4), null)
+  })
+
+  it('exports sanitized backups, rejects forbidden secret fields, and plans dry-run merges', () => {
+    const bot = makeBot({ id: 'bot-1', name: 'Demo', appId: 'cli_demo', domain: 'feishu' })
+    const exported = exportSanitizedBackup([bot])
+    const json = JSON.stringify(exported)
+    assert.ok(!json.includes('appSecret'))
+    const parsed = parseBackupJson(json)
+    assert.equal(parsed.ok, true)
+    if (parsed.ok) {
+      const plan = planBackupImport([bot], parsed.payload)
+      assert.equal(plan.updated.length, 1)
+      assert.equal(plan.added.length, 0)
+    }
+    const bad = parseBackupJson(JSON.stringify({ schemaVersion: 1, bots: [{ name: 'X', appId: 'cli_x', appSecret: 'leak' }] }))
+    assert.equal(bad.ok, false)
+  })
+
+  it('compares semver versions and picks the latest tag for update checks', () => {
+    assert.equal(isNewerVersion('0.8.3', 'v0.8.4'), '0.8.4')
+    assert.equal(isNewerVersion('0.8.3', 'v0.8.3'), undefined)
+    assert.equal(pickLatestVersion('0.8.3', ['refs/tags/v0.8.2', 'refs/tags/v0.9.0', 'refs/tags/v0.8.5']), '0.9.0')
   })
 })

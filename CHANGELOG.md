@@ -2,6 +2,16 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.4] - 2026-12-19
+
+### Added
+- Built-in update checker (`bridge.checkUpdate`) comparing the installed version against GitHub release tags from the panel.
+- Sanitized configuration backup export/import modal (`BackupModal`) with strict secret-field rejection, Dry-Run preview, and `domain:appId` merge preserving local keychain secrets.
+- Zero-token built-in `/status` and `/help` commands responding immediately with connection state, workspace/agent/model, session binding, and concurrency info.
+- Automatic OS System CA trust store merging at worker startup for corporate TLS inspection environments (`installSystemCaTrust`).
+- Offset-preserving Markdown code-span masking (`maskCodeSpans`), sensitive credential path denylist, and single-descriptor TOCTOU-safe reading (`O_NOFOLLOW | O_NONBLOCK` + `dev`/`ino` check) for outbound media uploads.
+- UTF-8 byte-budgeted card JSON fitting (`28 KiB`), code-fence auto-balancing, and smart folding into collapsible panels for long non-streaming replies.
+
 ## [0.8.3] - 2026-12-18
 
 ### Added

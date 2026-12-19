@@ -29,6 +29,7 @@ import {
 import { detectInitialLocale, getDictionary, type Locale } from './i18n'
 import { chatTypeLabel, SessionCard } from './components/SessionCard'
 import { ChatAccessModal } from './components/ChatAccessModal'
+import { BackupModal } from './components/BackupModal'
 import { AddBotWizard } from './components/AddBotWizard'
 import { CheckboxRow } from './components/CheckboxRow'
 import {
@@ -108,6 +109,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview')
   const [showWizard, setShowWizard] = useState(false)
   const [showChatAccessModal, setShowChatAccessModal] = useState(false)
+  const [showBackupModal, setShowBackupModal] = useState(false)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
   const [showPluginDocs, setShowPluginDocs] = useState(false)
   const [showPluginImport, setShowPluginImport] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -1826,6 +1829,42 @@ export function App() {
                           label={t.showModelAndDuration}
                           hint={t.showModelAndDurationHint}
                         />
+                        <div
+                          class="fab-row-between"
+                          style="padding: 12px 14px; gap: 12px; flex-wrap: wrap;"
+                        >
+                          <div class="fab-session-target-actions" style="gap: 8px;">
+                            <button
+                              type="button"
+                              class="fab-btn fab-btn-sm"
+                              onClick={() => setShowBackupModal(true)}
+                            >
+                              配置备份 / 导入
+                            </button>
+                            <button
+                              type="button"
+                              class="fab-btn fab-btn-sm"
+                              disabled={checkingUpdate}
+                              onClick={() => {
+                                setCheckingUpdate(true)
+                                void requestWorker('bridge.checkUpdate', undefined)
+                                  .then((info) => {
+                                    if (info.error) {
+                                      showToast(`检查更新失败：${info.error}`)
+                                    } else if (info.hasUpdate && info.latestVersion) {
+                                      showToast(`发现新版本 v${info.latestVersion}（当前 v${info.currentVersion}）`)
+                                    } else {
+                                      showToast(`已是最新版本（v${info.currentVersion}）`)
+                                    }
+                                  })
+                                  .catch((err) => showToast(err instanceof Error ? err.message : String(err)))
+                                  .finally(() => setCheckingUpdate(false))
+                              }}
+                            >
+                              {checkingUpdate ? '检查中…' : '检查更新'}
+                            </button>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </details>
@@ -2001,6 +2040,18 @@ export function App() {
             )}
           </section>
         </div>
+      )}
+
+      {showBackupModal && (
+        <BackupModal
+          t={t}
+          notify={showToast}
+          onClose={() => setShowBackupModal(false)}
+          onImported={async () => {
+            const next = await requestWorker('bridge.getState', undefined)
+            setSnapshot(next)
+          }}
+        />
       )}
 
       {showChatAccessModal && selectedBot && (
