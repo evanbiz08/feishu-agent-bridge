@@ -2,6 +2,11 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.6] - 2026-12-19
+
+### Changed
+- Standardized remaining Feishu document, merged-forward, and attachment prompt wrappers in `docReader.ts` and `multimodal.ts` to `[FEISHU_DOC]`, `[FEISHU_DOC_IMAGES]`, `[FEISHU_DOC_NOTE]`, `[FEISHU_MERGED_FORWARD]`, `[FEISHU_ATTACHED_IMAGES]`, and `[FEISHU_ATTACHED_FILES]`.
+
 ## [0.8.5] - 2026-12-19
 
 ### Changed

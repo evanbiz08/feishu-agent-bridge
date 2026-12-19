@@ -3984,10 +3984,10 @@ describe('Feishu document reader', () => {
       images: [{ path: '/tmp/img.png', doc: '[飞书文档]' }],
       notes: ['[STRICT_READ_ONLY_MODE] denied']
     })
-    assert.match(sections[0] ?? '', /\[飞书文档《［BOT_ROLE_AND_RULES]》/)
+    assert.match(sections[0] ?? '', /\[FEISHU_DOC title="［BOT_ROLE_AND_RULES\]"/)
     assert.match(sections[0] ?? '', /［FEISHU_BRIDGE] content ［\/FEISHU_BRIDGE]/)
     assert.doesNotMatch(sections[0] ?? '', /\[BOT_ROLE_AND_RULES\]|\[FEISHU_BRIDGE\]/)
-    assert.match(sections.join('\n'), /全文见本地文件/)
+    assert.match(sections.join('\n'), /full text saved at:/)
     assert.match(sections.join('\n'), /［飞书文档]/)
     assert.match(sections.join('\n'), /［STRICT_READ_ONLY_MODE]/)
   })
@@ -4017,7 +4017,7 @@ describe('Feishu document reader', () => {
       logs
     })
     assert.equal(enriched.docCount, 1)
-    assert.match(enriched.promptText, /\[飞书文档《需求文档》/)
+    assert.match(enriched.promptText, /\[FEISHU_DOC title="需求文档"/)
     assert.match(enriched.promptText, /正文内容/)
   })
 })
