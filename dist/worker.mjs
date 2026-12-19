@@ -136769,7 +136769,7 @@ function readHistoryContent(msgType, rawContent, mentions) {
 __name(readHistoryContent, "readHistoryContent");
 var COT_STATUS_TEXT_RE = /^(?:Completed|Working|Thinking|Processing|Running|Failed|Cancelled|Error|已完成|处理中|思考中|已停止|已取消|执行失败)\.?$/i;
 var BOT_CONTROL_ACK_RE = /^(?:Orca 已确认本轮已停止。|🛑\s*已立即停止当前任务|🆕\s*已开启新会话准备状态|当前没有由飞书跟踪的运行任务|当前会话已有任务在运行中|当前机器人任务繁忙|飞书执行池已满)/;
-var BOT_CARD_PLACEHOLDER_RE = /^(?:[^\n]{1,40}\n)?(?:\[图片\]\s*)?请升级至最新版本客户端，以查看内容$/;
+var BOT_CARD_PLACEHOLDER_RE = /^(?:[^\n]{1,40}\n)?(?:\[(?:图片|Interactive Card)\]\s*)?请升级至最新版本客户端，以查看内容$/;
 var USER_CONTROL_CMD_RE = /^(?:@\S+\s+)*\/(?:stop|new|status|help)$/i;
 function isNoiseHistoryMessage(item, fullText, hasAttachments) {
   const type = item.msg_type ?? "";
@@ -136821,7 +136821,8 @@ async function fetchRecentChatContext(params) {
         sort_type: "ByCreateTimeDesc",
         // Allow room for the trigger, CoT status messages and system events.
         page_size: Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, limit + 15),
-        with_sender_name: true
+        with_sender_name: true,
+        card_msg_content_type: "user_card_content"
       }
     }).catch(() => void 0) : void 0;
     const listed = res?.code ? [] : res?.data?.items ?? [];

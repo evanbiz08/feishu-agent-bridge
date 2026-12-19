@@ -215,7 +215,7 @@ const COT_STATUS_TEXT_RE =
 const BOT_CONTROL_ACK_RE =
   /^(?:Orca 已确认本轮已停止。|🛑\s*已立即停止当前任务|🆕\s*已开启新会话准备状态|当前没有由飞书跟踪的运行任务|当前会话已有任务在运行中|当前机器人任务繁忙|飞书执行池已满)/
 const BOT_CARD_PLACEHOLDER_RE =
-  /^(?:[^\n]{1,40}\n)?(?:\[图片\]\s*)?请升级至最新版本客户端，以查看内容$/
+  /^(?:[^\n]{1,40}\n)?(?:\[(?:图片|Interactive Card)\]\s*)?请升级至最新版本客户端，以查看内容$/
 const USER_CONTROL_CMD_RE = /^(?:@\S+\s+)*\/(?:stop|new|status|help)$/i
 
 /** Zero-value noise messages that should not be injected into conversation history. */
@@ -291,8 +291,9 @@ export async function fetchRecentChatContext(
         sort_type: 'ByCreateTimeDesc',
         // Allow room for the trigger, CoT status messages and system events.
         page_size: Math.min(MAX_CHAT_CONTEXT_MESSAGE_LIMIT, limit + 15),
-        with_sender_name: true
-      }
+        with_sender_name: true,
+        card_msg_content_type: 'user_card_content'
+      } as NonNullable<Parameters<typeof params.client.im.v1.message.list>[0]>['params']
     }).catch(() => undefined) : undefined
 
     const listed = res?.code ? [] : res?.data?.items ?? []

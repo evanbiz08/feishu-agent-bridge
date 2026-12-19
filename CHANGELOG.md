@@ -2,6 +2,13 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.7] - 2026-12-19
+
+### Fixed
+- Only report green "任务已完成" alerts on confirmed `success` outcomes; report failure in red and cancellation/interruption/superseded/unconfirmed in grey, keeping outcome text visible even when card headers are hidden (#24).
+- Deduplicate proactive completion alerts per `(botId, sessionKey, orcaSessionId)` with pre-send reservation, re-arm on `working`, coalesce identical outcomes within 30s, and reuse UUIDs on retry (#24).
+- Request `card_msg_content_type=user_card_content` in `messages.list` history fetches so Feishu returns original Card 1.0/2.0 JSON instead of fallback placeholder text, and filter `[Interactive Card]` placeholder fallbacks.
+
 ## [0.8.6] - 2026-12-19
 
 ### Changed
