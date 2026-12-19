@@ -11,7 +11,7 @@ export {
   TRUSTED_SOURCE_NOTIFICATION_PLUGIN_ID
 } from './builtins/trustedSourceNotification'
 
-export { PluginManager } from './manager'
+export { createPluginStorage, PluginManager } from './manager'
 export * from './types'
 
 export function createPluginManager(logs: LogStore): PluginManager {

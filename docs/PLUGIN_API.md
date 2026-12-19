@@ -1,8 +1,8 @@
 # Feishu Agent Bridge 插件开发接口文档
 
-插件是在 Worker 进程中直接执行的单文件 ESM 模块，用来拦截或增强飞书消息、调整 Agent 提示词、改变审批卡展示、改写最终回复，以及记录任务结果。
+插件是在 Worker 进程中直接执行的单文件 ESM 模块，用来扩展飞书消息鉴权、斜杠命令、多模态后处理、动态 Agent/模型路由、流式进度监听、自定义交互卡片与按钮回调，以及全生命周期事件审计。
 
-外部插件放在：
+外部插件目录：
 
 ```text
 ~/.feishu-agent-bridge/plugins/<plugin-name>.mjs
@@ -10,11 +10,11 @@
 
 也可以在面板的「插件」页通过本地文件路径或粘贴源码导入。导入成功后，还需要为目标 Bot 单独启用并保存配置。
 
-> 安全提示：插件没有沙箱，会以 Feishu Agent Bridge Worker 的本机权限运行。模块导入时，顶层代码会立即执行；插件也可以读写本机文件、访问网络，并通过 `ctx.exec` 启动本机命令。只安装你信任且审查过的源码。`password` 配置只是在界面中掩码显示，不是加密的密钥保险箱。
+> 安全提示：插件没有沙箱，会以 Feishu Agent Bridge Worker 的本机权限运行。模块导入时，顶层代码会立即执行；插件可读写本机文件、访问网络，并通过 `ctx.exec` 启动本机命令。只安装你信任且审查过的源码。`password` 配置仅在界面掩码显示，不是加密密钥保险箱；`ctx.sendFile` / `ctx.sendImage` 会受敏感凭据路径黑名单与单句柄防符号链接校验保护。
 
 ## 1. 官方内置插件
 
-当前有 4 个官方插件。它们都默认关闭，并且只能禁用，不能卸载。
+当前有 4 个官方内置插件。它们默认关闭，只能禁用，不能卸载，且外部插件不能占用它们的 `meta.id`。
 
 ### 1.1 自定义斜杠命令（`slash-custom`）
 
@@ -28,37 +28,26 @@
 - `=>`：直接回复并拦截，后续插件和 Agent 不再处理。
 - `->`：把 `{{args}}` 替换成命令参数，将展开后的文本继续交给 Agent。
 - 可配置放行给 Agent 前是否先发送提示消息。
-- 适合固定回复、提示词快捷入口和轻量工作流；复杂逻辑应使用外部插件。
 
 ### 1.2 审批卡隐藏工作目录（`approval-card-privacy`）
 
 控制确认卡是否显示本地工作区、工作目录和模型信息。
 
 - 默认配置 `showWorkingDirectory: false`，卡片直接从任务正文开始。
-- 同时影响待审批卡以及批准、拒绝后的卡片展示。
-- 只改变展示内容，不改变实际工作目录、审批权限、任务内容或执行参数。
-- 适合群聊、截图或转发场景，避免暴露本机路径。
+- 同时影响待审批卡以及批准、拒绝后的卡片展示，不改变实际工作目录或执行参数。
 
 ### 1.3 群聊回复位置（`group-reply-position`）
 
 控制普通群聊中「顶层 @ 机器人」时，审批卡和最终结果发到哪里。
 
 - 默认配置 `position: 'thread'`：在原消息的话题中回复。
-- `position: 'group'`：直接在群里回复，并引用原提问。
-- 已经在话题内发起的请求始终留在该话题。
-- 私聊不受影响。
-- 只改变发送位置，不改变 session key、权限判断或 Agent 执行逻辑。
+- `position: 'group'`：直接在群里回复，并引用原提问（已有话题与私聊保持不变）。
 
 ### 1.4 可信来源通知（`trusted-source-notification`）
 
-在普通用户消息解析前校验其他飞书机器人发送的 PR 通知。
+在普通用户消息解析前校验其他飞书机器人发送的 PR 通知，按结构化事件字段核实发送者与群范围，不修改 Agent 白名单。
 
-- 发送者 Open ID、群范围和已选群全部保存在该 Bot 的插件配置中，不读取或修改 Agent 的允许用户/允许群。
-- 只相信事件中的结构化应用发送者、结构化 @、租户、群 ID 和可见 PR URL；显示名、正文自称身份、隐藏卡片值都不能授权。
-- `chat` 范围可用插件内的群选择器选择当前 Bot 已加入的群；`anyGroup` 必须显式选择。
-- 当前只记录脱敏诊断和已核实发送者，不启动 Agent，也不执行 GitHub 写操作。
-
-## 2. 交给 AI 时可直接使用的任务说明
+## 2. 交给 AI 生成插件时的任务说明
 
 建议把本文件一并提供给 AI，并附上下面的约束：
 
@@ -67,18 +56,17 @@
 
 要求：
 1. 只导出一个 `export default { meta, ...hooks }` 对象，不使用项目内私有模块。
-2. `meta.id` 使用 2–64 位 [a-zA-Z0-9._-]；明确填写 name、version、author、description、docs、category、defaultEnabled、commands、configSchema。
-3. 外部插件默认使用 `defaultEnabled: false`，由用户为每个 Bot 手动启用。
-4. 只实现需求真正需要的 Hook；不要填写 `meta.hooks`，宿主会从实际函数自动识别。
-5. `commands` 只用于界面展示；`onCommand` 内必须再次判断 `ctx.command`，不匹配时返回 `{ action: 'pass' }`。
-6. 对 `ctx.config`、消息文本、命令参数和 storage 数据做类型检查；不要假设配置一定存在。
-7. 只有确实需要处理原始应用/机器人事件时才使用 `beforeMessageParse`；用户事件必须返回 `{ action: 'pass' }`，且所有原始字段都要当作不可信输入。
-8. 不要依赖 `onEvent`，当前没有运行时分发器。
-9. 不要设计依赖自定义卡片按钮回调的功能；当前任意自定义 action 不会从飞书入口转发给插件的 `onCardAction`。
-10. 不拼接 shell 命令。需要执行 CLI 时使用 `ctx.exec(command, args, options)`，命令和参数分开传入，并限制超时。
-11. 不记录 token、密码、完整消息、隐私路径等敏感数据；`password` 字段不是加密存储。
-12. 返回完整可导入源码，并在代码后说明：使用的 Hook、配置项、拦截/放行行为、安全风险和人工验证步骤。
-13. 不虚构本文未声明的 API；不确定时选择更小、更安全的实现。
+2. `meta.id` 使用 2–64 位 [a-zA-Z0-9._-]，不能与内置插件 ID 冲突；明确填写 name、version、author、description、docs、category、defaultEnabled、commands、configSchema。
+3. 外部插件默认设置 `defaultEnabled: false`，由用户为每个 Bot 手动启用。
+4. 只实现需求真正需要的 Hook；不要手写 `meta.hooks`，宿主会从实际导出的函数自动识别。
+5. 如果注册了定时器、HTTP 连接或外部资源，实现 `onLoad` / `onUnload` 以在插件重载、卸载或 Worker 退出时干净释放。
+6. `commands` 只用于界面展示；`onCommand` 内必须判断小写 `ctx.command`，不匹配时返回 `{ action: 'pass' }`。
+7. 对 `ctx.config`、消息文本、命令参数、卡片回调载荷和 storage 数据做类型与空值检查。
+8. 并发计数或读写状态优先使用原子方法 `ctx.storage.update(key, updater)`。
+9. 只有确实需要处理原始应用/机器人事件时才使用 `beforeMessageParse`；普通用户事件必须返回 `{ action: 'pass' }`。
+10. 自定义卡片按钮 `action.value.action` 不要使用宿主保留前缀/名称（`approve`、`reject`、`followup`、`fab_*`）；`onCardAction` 必须在 3 秒内返回 `{ handled: true, toast?, toastType?, card? }`，耗时任务用 `ctx.dispatchPrompt(...)` 或异步后台处理。
+11. 不拼接 shell 命令。执行 CLI 必须使用 `ctx.exec(command, args, options)`，命令和参数分开传入，并限制超时。
+12. 不记录 token、密码、完整隐私消息或本机敏感路径；返回完整可导入源码并说明使用的 Hook、安全边界与验证步骤。
 ```
 
 ## 3. 最小可运行插件
@@ -90,7 +78,7 @@ export default {
     name: 'Hello 命令',
     version: '1.0.0',
     author: 'Community',
-    description: '响应 /hello 命令。',
+    description: '响应 /hello 命令并原子累计调用次数。',
     docs: '启用后发送 `/hello 名字`。',
     category: 'command',
     defaultEnabled: false,
@@ -98,15 +86,16 @@ export default {
     configSchema: []
   },
 
-  onCommand(ctx) {
+  async onCommand(ctx) {
     if (ctx.command !== 'hello') return { action: 'pass' }
     const name = ctx.args.trim() || '世界'
-    return { action: 'handled', reply: `你好，${name}！` }
+    const count = await ctx.storage.update(`${ctx.bot.id}:count`, (prev) =>
+      typeof prev === 'number' && Number.isFinite(prev) ? prev + 1 : 1
+    )
+    return { action: 'handled', reply: `你好，${name}！（第 ${count} 次调用）` }
   }
 }
 ```
-
-只有 `meta.id` 和 `meta.name` 是加载必填项，但建议显式写全元数据，方便审查、维护和 AI 后续修改。
 
 ## 4. `meta` 元数据
 
@@ -117,207 +106,328 @@ export default {
 | `nameEn` | `string?` | 英文名称。 |
 | `version` | `string?` | 默认 `1.0.0`。 |
 | `author` | `string?` | 默认 `Community`。 |
-| `description` | `string?` | 简介，默认空字符串。 |
-| `descriptionEn` | `string?` | 英文简介。 |
+| `description` / `descriptionEn` | `string?` | 中英文简介。 |
 | `docs` / `docsEn` | `string?` | 插件卡片内折叠显示的 Markdown 使用说明。 |
 | `i18n` | `Record<string, LocalePack>?` | 多语言名称、简介和字段文案。 |
 | `category` | `string?` | `command`、`context`、`postprocess`、`event` 或 `presentation`；默认 `command`。 |
-| `defaultEnabled` | `boolean?` | 没有 Bot 级设置时是否启用；宿主默认 `true`，但外部插件强烈建议显式设置为 `false`。 |
+| `defaultEnabled` | `boolean?` | 没有 Bot 级设置时是否启用；外部插件强烈建议显式设为 `false`。 |
 | `commands` | `string[]?` | 仅用于界面展示，不会自动注册或过滤命令。 |
 | `configSchema` | `Field[]?` | 声明式配置表单，默认 `[]`。 |
 
-以下字段由宿主生成，外部插件不要依赖自己填写的值：
+宿主生成字段：`builtin`、`sourcePath`、`hooks`（手写 `meta.hooks` 会被忽略）。外部插件若与官方内置插件 `id` 冲突会被拒绝加载；多个外部文件若共用同一 `id`，后发现的重复文件会被跳过并写入告警日志。
 
-- `builtin`：外部插件固定为 `false`。
-- `sourcePath`：宿主记录安装后的绝对路径。
-- `hooks`：从导出对象上真实存在的 Hook 函数自动识别；手写的 `meta.hooks` 会被忽略。
+## 5. 全部 18 个 Hook 与真实执行顺序
 
-`id` 必须与官方和其他外部插件保持唯一。当前注册逻辑遇到重复 ID 时会以后加载的插件替换先注册的插件，因此不要用官方插件 ID，也不要让多个外部文件共用同一 ID。
+同一个 Hook 中，官方内置插件先运行，外部插件随后按文件名升序运行。Hook 抛出的异常会被捕获并记录日志，不会导致 Worker 崩溃。
 
-### 多语言
+### 5.1 插件生命周期
 
-简单中英文可使用 `nameEn`、`descriptionEn`、`labelEn`、`descriptionEn`。更多语言可以使用：
+```text
+插件加载 / 热重载 → onLoad(ctx)
+插件重载替换 / 卸载 / Worker 退出 → onUnload(ctx)
+```
+
+### 5.2 消息与 Agent 主链路
+
+```text
+beforeMessageParse（原始 im.message.receive_v1 事件；早于用户解析器）
+→ 用户消息解析
+→ 默认触发规则 / 黑白名单 / @ 检查
+→ onAccessCheck（动态鉴权 / 限流；显式黑名单不可被放行）
+→ resolveReplyTarget（决定回复在话题还是群聊）
+→ 内置 /new、/stop、/status、/help（命中后直接响应并触发 command.builtin 事件）
+→ onMessage（原始文本与附件数量）
+→ onCommand（自定义 /命令）
+→ 多模态解析（语音转文字、图片/文件下载、合并转发、飞书云文档展开）
+→ afterEnrich（读取本地附件路径、ASR 文本与文档摘要，可拦截或追加上下文）
+→ 抓取近期会话历史与引用消息
+→ beforePrompt（最终用户提示词拼装前修改或中止）
+→ resolveAgentRoute（按轮动态路由 Agent、模型、工作区、cwd、systemPrompt、safetyMode、timeoutSec）
+→ beforeConfirm（仅 safetyMode === 'confirm' 需要审批卡时）
+→ Agent 执行（期间节流触发 onAgentStream）
+→ afterReply（改写正文、追加消息或 suppress 抑制默认回复）
+→ beforeBuildCard（卡片发送前定制标题、正文、Footer、追问气泡与自定义交互按钮 extraElements）
+→ 发送飞书回复
+→ afterSend（归档、审计、拿到 sentMessageId）
+→ onError（仅 Agent 执行失败或异常时）
+```
+
+### 5.3 异步交互与全局事件
+
+- `onCardAction`：用户点击卡片上的自定义按钮、下拉菜单或提交 Card 2.0 表单时触发。
+- `onEvent`：Bot 连接/断连/报错、消息撤回、消息被过滤、内置命令、审批流转、任务开始/完成/失败/取消、Orca 会话状态变化时异步触发。
+
+## 6. 通用 `ctx`（`PluginBaseContext`）
+
+除早期/独立上下文 Hook（`onLoad`、`onUnload`、`beforeMessageParse`、`onAccessCheck`、`onCardAction`、`onEvent`）外，其余 12 个消息与 Agent 链路 Hook 均包含以下完整基础上下文：
+
+| 字段 / 方法 | 说明 |
+| --- | --- |
+| `ctx.locale` | `'zh'` 或 `'en'`（Worker 宿主环境语言）。 |
+| `ctx.bot` / `ctx.stats` / `ctx.runtime` | 当前 Bot 配置、统计数据、连接与并发状态。 |
+| `ctx.sessionKey` | 当前会话隔离 Key。 |
+| `ctx.chatId` / `ctx.chatType` / `ctx.threadId?` | 飞书会话 ID、类型（`p2p` / `group` / `topic`）与话题 ID。 |
+| `ctx.senderOpenId?` / `ctx.messageId` | 发送者 `open_id` 与触发消息 ID。 |
+| `ctx.config` | `configSchema` 默认值与该 Bot 已保存配置的浅合并结果。 |
+| `await ctx.reply(text)` | 按当前回复目标（引用/话题）发送纯文本。 |
+| `await ctx.sendMarkdownCard(title, md, footer?)` | 按当前回复目标发送标准 Markdown 卡片。 |
+| `await ctx.sendCard(card)` | 按当前回复目标发送完整飞书 Card JSON（支持 Card 2.0 按钮/表单回调）。 |
+| `await ctx.patchCard(messageId, card)` | 原地更新指定消息 ID 的飞书卡片内容。 |
+| `await ctx.sendMessage(chatId, text)` | 主动向任意目标 `chat_id` 发送文本。 |
+| `await ctx.addReaction(emojiType, messageId?)` | 给消息贴表情回应（如 `'DONE'`、`'THUMBSUP'`），返回 `reactionId`。 |
+| `await ctx.removeReaction(reactionId, messageId?)` | 移除指定表情回应。 |
+| `await ctx.sendFile(filePath, fileName?, chatId?)` | 发送本机普通文件到飞书（自动拦截敏感凭据路径并校验单句柄防 TOCTOU）。 |
+| `await ctx.sendImage(filePath, chatId?)` | 上传并发送本机图片到飞书（同样经过安全路径与单句柄校验）。 |
+| `ctx.storage` | 带插件级互斥锁与原子重命名的 JSON 存储（`get`/`set`/`update`/`delete`/`keys`/`getAll`/`clear`）。 |
+| `await ctx.exec(command, args, options?)` | 无 shell 的安全子进程执行接口。 |
+| `ctx.log(level, message)` | 写入带 `[plugin:<id>]` 前缀的日志（`info` / `warn` / `error`）。 |
+
+## 7. Hook 详细参考
+
+### 7.1 `onLoad(ctx)` 与 `onUnload(ctx)`
+
+生命周期 Hook，用于初始化缓存、检查环境，或在插件重载/卸载/进程退出时清理定时器与连接。
+
+- 上下文：`{ locale, pluginId, storage, exec, log }`。
+
+### 7.2 `beforeMessageParse(ctx)`
+
+在 `im.message.receive_v1` 原始事件进入用户消息解析器之前运行。
+
+- 上下文：`{ locale, bot, rawEvent, config, storage, fetchCardContent(chatId, messageId), log }`。
+- 返回：`{ action: 'pass' } | { action: 'handled' } | void`。普通用户事件必须返回 `pass`。
+
+### 7.3 `onAccessCheck(ctx)`
+
+在默认黑白名单与群聊 `@` 规则计算后运行，用于实现自定义 RBAC、动态值班表或按人/群限流。
+
+- 上下文：`{ locale, bot, config, chatId, chatType, threadId?, senderOpenId?, messageId, mentionedBot, rawText, messageType, defaultAllowed, defaultReason?, isExplicitDeny, reply, storage, log }`。
+- 返回：
+  - `{ action: 'pass' } | void`：保持当前判定。
+  - `{ action: 'deny', reason?, reply? }`：拒绝处理该消息（可选回复提示），并触发 `message.filtered` 事件。
+  - `{ action: 'allow' }`：动态放行原本因未在白名单或未 `@` 而被忽略的消息。**安全边界**：若发送者或群命中了显式黑名单（`isExplicitDeny === true`），`allow` 会被宿主忽略并记录告警。
+
+### 7.4 `resolveReplyTarget(ctx)`
+
+决定后续审批卡、流式卡片和最终结果是否发在话题内。
+
+- 附加字段：`sourceChatType`、`effectiveChatType`、`isTopLevelGroupMention`、`replyInThread`、`replyToMessageId?`。
+- 返回：`{ replyInThread?, replyToMessageId? } | void`。
+
+### 7.5 `onMessage(ctx)` 与 `onCommand(ctx)`
+
+- `onMessage` 附加字段：`rawText`、`messageType`、`attachmentCount`（此时尚未下载多模态附件）。
+- `onCommand` 附加字段：`command`（小写不含 `/`）、`args`、`rawText`。内置 `/new`、`/stop`、`/status`、`/help` 已在此前处理。
+- 共用返回协议：
+  - `{ action: 'pass' }`
+  - `{ action: 'handled', reply?, card? }`：直接响应并结束入站链路，不调用 Agent。
+  - `{ action: 'continue', reply?, card?, modifiedText?, extraContext? }`：改写文本或附加前置上下文后继续。
+
+### 7.6 `afterEnrich(ctx)`
+
+多模态解析（语音 ASR、图片/文件下载、合并转发、飞书文档读取）完成后运行，适合做 OCR 预处理、文件类型校验或语音指令增强。
+
+- 附加字段：`rawText`、`promptText`、`voiceTranscript?`、`downloadedImages: string[]`、`downloadedFiles: string[]`、`docImages: string[]`、`docCount`、`mergedCount?`、`warnings: string[]`。
+- 返回：
+  - `{ action: 'pass' } | void`
+  - `{ action: 'handled', reply?, card? }`：直接拦截并结束。
+  - `{ action: 'continue', promptText?, extraContext?, reply?, card? }`：替换解析后的 `promptText` 或追加上下文。
+
+### 7.7 `beforePrompt(ctx)`
+
+近期聊天历史和引用消息拉取完成后、进入 Agent 调度前运行。
+
+- 附加字段：`prompt`、`recentChatContext?`、`quotedMessageContext?`。
+- 返回：`{ prompt?, extraContext?, abort?, reply?, card? } | void`。
+
+### 7.8 `resolveAgentRoute(ctx)`
+
+在创建审批卡和启动 Agent 前运行，允许**按轮动态覆盖**本次执行的 Agent、模型、工作目录、系统提示词、审批级别和超时，而不会污染持久化的 `BotConfig`（例如：简单只读查询自动切轻量模型并免除 `confirm` 审批；代码仓库关键词自动切对应 `cwd`）。
+
+- 附加字段：`prompt`、`agentId`、`model?`、`workspaceId?`、`cwd`、`systemPrompt`、`safetyMode`、`replyFormat`、`timeoutSec`。
+- 返回：`{ agentId?, model?, workspaceId?, cwd?, systemPrompt?, appendSystemPrompt?, safetyMode?, timeoutSec? } | void`。
+
+### 7.9 `beforeConfirm(ctx)`
+
+仅当本轮最终 `safetyMode === 'confirm'` 需要用户点击确认卡时运行。
+
+- 附加字段：`agentName`、`workspaceName?`、`workspaceId?`、`cwd`、`promptPreview`、`model?`、`replyInThread`、`isTopLevelGroupMention`。
+- 返回：`{ agentName?, workspaceName?, cwd?, showWorkspace?, card? } | void`。
+
+### 7.10 `onAgentStream(ctx)`
+
+Agent 执行期间异步节流触发（每当工具步骤数变化或间隔 ≥ 1.2 秒），用于监控长耗时任务、同步外部进度看板或统计工具调用。
+
+- 附加字段：`prompt`、`textPreview`（前 600 字符预览）、`steps`（工具执行步骤列表）、`processNotes`、`elapsedMs`。
+
+### 7.11 `afterReply(ctx)`
+
+Agent 执行完毕、默认飞书回复发送前运行。
+
+- 附加字段：`prompt`、`replyText`、`ok`、`durationMs`。
+- 返回：`{ replyText?, suppress?, extraReply?, extraCard? } | void`。
+- 当设置 `suppress: true` 时，若先前已发出流式占位卡片，宿主会自动尝试撤回该占位卡或将其收敛为完成态，不会残留“思考与执行中…”悬空卡片。
+
+### 7.12 `beforeBuildCard(ctx)`
+
+当本轮采用卡片模式（含流式卡片最终收敛与普通卡片回复）且未被 `suppress` 时，在生成最终 Card 2.0 JSON 前运行。插件可以直接在宿主默认回复卡底部追加**自定义交互按钮、折叠面板或表单**，无需自己手拼整张卡片！
+
+- 附加字段：`prompt`、`title`、`body`、`status`（`'done' | 'error'`）、`footer?`、`suggestions: string[]`、`extraElements: Record<string, unknown>[]`。
+- 返回：`{ title?, body?, footer?: string | null, suggestions?, extraElements? } | void`。
+  - `footer: null` 可在单轮隐藏底部模型与耗时行。
+  - `suggestions` 可增删改追问快捷项（自动同步群聊卡片按钮与私聊快捷气泡）。
+  - `extraElements` 为合法的飞书 Card 2.0 组件数组（如 `button`、`column_set`、`collapsible_panel`、`form`），按钮点击会进入 `onCardAction`。
+
+### 7.13 `afterSend(ctx)` 与 `onError(ctx)`
+
+- `afterSend`：发送完成后异步触发，附加字段：`prompt`、`replyText`、`ok`、`durationMs`、`sentMessageId?`。
+- `onError`：Agent 返回失败或执行抛错时异步触发，附加字段：`prompt`、`error`、`durationMs`。
+
+### 7.14 `onCardAction(ctx)`（自定义交互卡片回调）
+
+当用户点击飞书交互卡片上的非保留组件（按钮、下拉单选、Card 2.0 表单提交）时触发。宿主保留 action（`approve`、`reject`、`fab_*`）仍由宿主直接处理；`followup` 若插件未返回 `handled: true` 则回退宿主默认追问逻辑。
+
+- 上下文：
+  - `locale`、`bot`、`config`、`storage`、`exec`、`log`
+  - `action`：`action.value.action` 字符串（若未填则为 `'custom'`）
+  - `actionValue`：按钮绑定的完整 `action.value` 对象
+  - `selectedOption?`：下拉组件选中的值
+  - `formValue?`：Card 2.0 `<form>` 提交的键值对象
+  - `actionTag?` / `actionName?`：触发组件的 `tag` 与 `name`
+  - `operatorOpenId?` / `openMessageId?` / `openChatId?`：点击者 `open_id`、所在卡片 `message_id` 与会话 `chat_id`
+  - `sendMessage(chatId, text)` / `sendCard(chatId, card)` / `sendMarkdownCard(chatId, title, md, footer?)` / `patchCard(messageId, card)`
+  - `dispatchPrompt({ chatId, chatType?, threadId?, replyToMessageId?, prompt })`：直接由按钮点击异步发起一轮新的 Orca Agent 任务（不阻塞飞书 3 秒回调限制）
+- 返回：`{ handled: true, toast?: string, toastType?: 'info' | 'success' | 'warning' | 'error', card?: Record<string, unknown> } | { handled?: false } | void`。
+  - 返回 `card` 可在飞书 3 秒回调响应中原地刷新被点击的卡片。
+
+### 7.15 `onEvent(ctx)`（全生命周期事件总线）
+
+订阅 Bridge 与 Orca 会话状态事件，异步触发：
+
+- 支持的 `ctx.event`：
+  - 连接态：`bot.connected`、`bot.disconnected`、`bot.error`
+  - 消息与指令：`message.recalled`、`message.filtered`、`command.builtin`
+  - 审批流：`confirm.requested`、`confirm.approved`、`confirm.rejected`、`confirm.expired`
+  - 任务流：`task.started`、`task.completed`、`task.failed`、`task.cancelled`
+  - Orca 状态：`orca.status.changed`
+- 上下文：`{ locale, bot, event, payload, config, storage, exec, sendMessage?, sendCard?, sendMarkdownCard?, log }`。
+
+## 8. 自定义卡片按钮与回调完整示例
+
+下面演示用 `beforeBuildCard` 在每条成功回复卡片底部追加「👍 有帮助」和「🔄 让 Agent 精简重写」按钮，并在 `onCardAction` 中处理点击：
 
 ```js
-i18n: {
-  zh: {
-    name: '示例插件',
-    description: '中文简介',
-    fields: {
-      greeting: {
-        label: '问候语',
-        description: '回复前缀',
-        placeholder: '你好'
+export default {
+  meta: {
+    id: 'reply-feedback-actions',
+    name: '回复反馈与一键精简',
+    version: '1.0.0',
+    author: 'Community',
+    description: '在回复卡片底部附加点赞统计与一键精简按钮。',
+    category: 'presentation',
+    defaultEnabled: false,
+    configSchema: []
+  },
+
+  beforeBuildCard(ctx) {
+    if (ctx.status !== 'done') return
+    return {
+      extraElements: [
+        { tag: 'hr' },
+        {
+          tag: 'column_set',
+          horizontal_spacing: '8px',
+          columns: [
+            {
+              tag: 'column',
+              width: 'auto',
+              elements: [
+                {
+                  tag: 'button',
+                  type: 'default',
+                  size: 'small',
+                  text: { tag: 'plain_text', content: '👍 有帮助' },
+                  behaviors: [
+                    {
+                      type: 'callback',
+                      value: {
+                        action: 'feedback_like',
+                        botId: ctx.bot.id,
+                        chatId: ctx.chatId
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              tag: 'column',
+              width: 'auto',
+              elements: [
+                {
+                  tag: 'button',
+                  type: 'primary',
+                  size: 'small',
+                  text: { tag: 'plain_text', content: '🔄 精简为 3 要点' },
+                  behaviors: [
+                    {
+                      type: 'callback',
+                      value: {
+                        action: 'rewrite_concise',
+                        botId: ctx.bot.id,
+                        chatId: ctx.chatId,
+                        chatType: ctx.chatType,
+                        ...(ctx.threadId ? { threadId: ctx.threadId } : {})
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  },
+
+  async onCardAction(ctx) {
+    if (ctx.action === 'feedback_like') {
+      const likes = await ctx.storage.update(`${ctx.bot.id}:likes`, (n) =>
+        typeof n === 'number' ? n + 1 : 1
+      )
+      return {
+        handled: true,
+        toastType: 'success',
+        toast: `感谢反馈！累计收到 ${likes} 次点赞`
+      }
+    }
+
+    if (ctx.action === 'rewrite_concise') {
+      const chatId = typeof ctx.actionValue.chatId === 'string' ? ctx.actionValue.chatId : ctx.openChatId
+      if (!chatId) return { handled: true, toastType: 'warning', toast: '缺少会话 ID' }
+      await ctx.dispatchPrompt({
+        chatId,
+        chatType:
+          ctx.actionValue.chatType === 'group' || ctx.actionValue.chatType === 'topic'
+            ? ctx.actionValue.chatType
+            : 'p2p',
+        ...(typeof ctx.actionValue.threadId === 'string' ? { threadId: ctx.actionValue.threadId } : {}),
+        ...(ctx.openMessageId ? { replyToMessageId: ctx.openMessageId } : {}),
+        prompt: '请把你上一条回复提炼成不超过 3 条核心要点。'
+      })
+      return {
+        handled: true,
+        toastType: 'info',
+        toast: '已提交精简请求，正在生成…'
       }
     }
   }
 }
 ```
 
-## 5. 实际执行顺序
+> 提示：在多机器人环境下，建议在按钮 `value` 中带上 `botId: ctx.bot.id`，以便 `FeishuBotManager` 精确路由到所属 Bot 实例（若省略则路由到收到该回调连接的当前 Bot）。
 
-同一个 Hook 中，官方插件先运行，外部插件随后按文件名升序运行。插件抛出的异常会被捕获并记录，通常不会主动终止后续插件链。
-
-```text
-beforeMessageParse（原始事件；早于用户解析器）
-→ 用户消息解析
-→ 触发规则 / 白名单 / @ 检查
-→ resolveReplyTarget
-→ 内置 /new、/stop（命中后直接结束，不进入插件命令 Hook）
-→ onMessage
-→ onCommand
-→ 多模态与历史消息处理
-→ beforePrompt
-→ 进入 Agent 调度
-→ beforeConfirm（仅任务需要确认时）
-→ Agent 执行
-→ afterReply
-→ 默认发送（未被 suppress 时）
-→ afterSend
-→ onError（仅 Agent 返回失败结果时）
-```
-
-注意：`resolveReplyTarget` 实际发生在内置命令前；`beforeConfirm` 属于 Agent 调度阶段，不会在每条消息上触发。
-
-## 6. 通用 `ctx`
-
-除 `onCardAction` 和保留的 `onEvent` 外，Hook 都会收到以下基础字段和方法：
-
-`beforeMessageParse` 是例外：此时还没有用户消息、会话 key 或回复目标，只提供它自己章节中列出的早期上下文。
-
-| 字段 / 方法 | 说明 |
-| --- | --- |
-| `ctx.locale` | `'zh'` 或 `'en'`，来自 Worker 所在系统的 locale，不一定等于面板语言。 |
-| `ctx.bot` | 当前完整 Bot 配置。不要输出其中可能敏感的本机路径或标识。 |
-| `ctx.stats` | 当前 Bot 统计信息。 |
-| `ctx.runtime` | 当前连接状态和活跃任务数。 |
-| `ctx.sessionKey` | 当前会话 key。 |
-| `ctx.chatId` | 当前飞书会话 ID。 |
-| `ctx.chatType` | `p2p`、`group` 或 `topic`。顶层群 @ 可能已被映射为 `topic`。 |
-| `ctx.threadId` | 话题 ID，可能不存在。 |
-| `ctx.senderOpenId` | 发送者 open_id，可能不存在。 |
-| `ctx.messageId` | 当前来源消息 ID。 |
-| `ctx.config` | `configSchema` 默认值与该 Bot 保存值的浅合并结果。 |
-| `await ctx.reply(text)` | 按当前回复目标发送纯文本。 |
-| `await ctx.sendMarkdownCard(title, markdown, footer?)` | 发送标准 Markdown 卡片。 |
-| `await ctx.sendCard(card)` | 发送完整飞书交互卡片 JSON。发送成功不代表自定义按钮回调可用。 |
-| `await ctx.sendMessage(chatId, text)` | 主动向指定 `chat_id` 发送文本。使用前应确认目标范围和权限。 |
-| `ctx.storage.get/set/delete` | 插件 ID 级 JSON 持久化。详见第 10 节。 |
-| `await ctx.exec(command, args, options?)` | 无 shell 的 CLI 执行接口。详见第 10 节。 |
-| `ctx.log(level, message)` | 写入插件日志；level 为 `info`、`warn` 或 `error`。 |
-
-## 7. Hook 参考
-
-### 7.1 `beforeMessageParse(ctx)`
-
-在 `im.message.receive_v1` 原始事件到达后、宿主用户消息解析器之前运行。适用于需要基于结构化事件字段识别应用/机器人发送者的插件，不适合普通文本增强。
-
-上下文仅包含：
-
-- `locale`、`bot`、`config`、`storage`、`log`；
-- `rawEvent: unknown`：原始飞书事件，插件必须逐字段做类型、空值和长度检查；
-- `fetchCardContent(chatId, messageId)`：只读取同一条交互卡片，并由宿主核对返回条目的 `message_id`、`chat_id`、删除状态与消息类型；不匹配或无权限返回 `undefined`。
-
-返回：`{ action: 'pass' } | { action: 'handled' } | void`。
-
-- `pass` / `void`：继续下一个早期插件，全部结束后进入宿主用户解析器。
-- `handled`：停止整个消息入口，不再进入用户解析、规则或 Agent。
-- Hook 异常会记录后继续；插件不能把异常当作授权成功。
-- 处理应用事件时，必须明确让 `sender_type: user` 返回 `pass`，否则会截断正常用户消息。
-
-### 7.2 `resolveReplyTarget(ctx)`
-
-最早运行，用于选择审批卡、过程消息和最终结果的回复位置。
-
-附加字段：
-
-- `sourceChatType`：用户真实发送位置。
-- `effectiveChatType`：经过顶层群 @ 到话题映射后的类型。
-- `isTopLevelGroupMention`：是否为普通群顶层 @。
-- `replyInThread`：当前是否在话题中回复。
-- `replyToMessageId?`：当前引用或回复的消息 ID。
-
-返回：`{ replyInThread?, replyToMessageId? } | void`。后运行的插件会看到前一个插件已更新的值。
-
-### 7.3 `onMessage(ctx)`
-
-对每条通过规则检查、且未被内置命令处理的消息触发。
-
-附加字段：`rawText`、`messageType`、`attachmentCount`。
-
-此时图片、语音、文件和合并转发内容尚未完成解析，只有附件数量，不要在这里读取附件正文。
-
-### 7.4 `onCommand(ctx)`
-
-当当前文本能解析成 `/command` 时触发。`command` 已转为小写且不含 `/`，`args` 已去除首尾空白，`rawText` 是当前插件链处理后的文本。
-
-内置 `/new`、`/stop` 在此之前处理，因此插件收不到这两个命令。`commands` 只是展示信息，必须自行判断 `ctx.command`。
-
-`onMessage` 与 `onCommand` 共用返回协议：
-
-```ts
-{ action: 'pass' }
-{ action: 'handled', reply?, card? }
-{ action: 'continue', reply?, card?, modifiedText?, extraContext? }
-```
-
-- `pass`：不处理，继续下一个插件。
-- `handled`：可先发送 `reply`/`card`，然后结束整个入站链，不再进入 Agent。
-- `continue`：可发送提示、改写后续文本并注入上下文，然后继续下一个插件和 Agent。
-- `modifiedText` 会成为后续插件看到的文本。
-- 多个 `extraContext` 按插件顺序收集，随后放到最终用户内容之前。
-
-### 7.5 `beforePrompt(ctx)`
-
-多模态和历史上下文处理后、发给 Agent 前运行。附加字段为当前 `prompt`。
-
-返回：`{ prompt?, extraContext?, abort?, reply?, card? } | void`。
-
-- `prompt` 替换当前提示词。
-- `extraContext` 会添加到当前提示词前面。
-- `abort: true` 结束本次请求；建议同时返回 `reply` 或 `card`，否则用户会看到静默终止。
-
-### 7.6 `beforeConfirm(ctx)`
-
-只在需要审批确认卡时运行。
-
-附加字段：`agentName`、`workspaceName?`、`workspaceId?`、`cwd`、`promptPreview`、`model?`、`replyInThread`、`isTopLevelGroupMention`。
-
-返回：`{ agentName?, workspaceName?, cwd?, showWorkspace?, card? } | void`。
-
-- `showWorkspace: false` 隐藏默认卡片中的工作区、目录和模型。
-- 修改 `cwd` 等字段只改变卡片展示，不改变 Agent 的真实执行参数。
-- `card` 必须是完整确认卡，并自行保留有效的批准/拒绝 action、`token` 和 `botId`；遗漏会导致无法审批。
-- 多个插件返回 `card` 时，后运行者覆盖前一个结果。
-
-### 7.7 `afterReply(ctx)`
-
-Agent 完成后、默认结果发送前运行。附加字段：`prompt`、`replyText`、`ok`、`durationMs`。
-
-返回：`{ replyText?, suppress?, extraReply?, extraCard? } | void`。
-
-- `replyText` 改写传给后续插件及默认发送逻辑的正文。
-- `extraReply` / `extraCard` 会立即额外发送。
-- 任意插件设置 `suppress: true` 后，该次默认发送保持被抑制；后续插件不能恢复。
-
-### 7.8 `afterSend(ctx)`
-
-默认发送阶段结束后异步运行。附加字段：`prompt`、`replyText`、`ok`、`durationMs`、`sentMessageId?`。
-
-即使 `afterReply` 抑制了默认发送也会运行，此时 `sentMessageId` 可能是 `undefined`。适合尽力而为的归档和统计，不应承担必须完成的主流程。
-
-### 7.9 `onError(ctx)`
-
-只在 Agent 返回失败结果后异步运行，附加字段：`prompt`、`error`、`durationMs`。
-
-插件自身抛出的异常只会被宿主记录，不会进入 `onError`。
-
-### 7.10 当前不可依赖的 Hook
-
-- `onEvent`：类型和 Hook 检测中保留，但当前没有运行时分发器，不会被调用。
-- `onCardAction`：运行时只可能把宿主已识别的非保留 action（目前主要是宿主生成的 `followup`）交给插件。任意自定义卡片 action 会在到达插件前被飞书入口拒绝；`approve`、`reject` 和 `fab_*` 由宿主直接处理。它不是通用自定义按钮 API，当前不要生成依赖自定义按钮回调的插件。
-
-## 8. `configSchema`
+## 9. `configSchema` 声明式配置
 
 | `type` | 值 / UI | 常用属性 |
 | --- | --- | --- |
@@ -334,83 +444,20 @@ Agent 完成后、默认结果发送前运行。附加字段：`prompt`、`reply
 | `notice` | 只读说明 | `label`、`description` |
 | `divider` | 只读分组标题 | `label` |
 
-所有字段通用属性包括 `key`、`label`、`labelEn`、`description`、`descriptionEn`。`visibleWhen: { key, equals }` 可让字段仅在同一插件的另一个字段等于指定布尔、字符串或数字时显示。需要读取的字段应使用稳定且唯一的 `key`。配置合并是浅合并，嵌套对象不会递归合并。
+所有字段均支持 `key`、`label`、`labelEn`、`description`、`descriptionEn` 以及条件展示 `visibleWhen: { key, equals }`。
 
-`chat-picker` 保存字符串数组。用户既可手动填写真实 `chat_id`，也可按需调用 `bots.listChats` 从该 Bot 已加入且返回可核实 ID 的群中选择；选择只修改当前插件草稿，仍需保存 Bot 配置，不会自动申请权限、读取群消息或写入 Agent 的 allow/deny 列表。
-
-## 9. 完整命令插件示例
-
-```js
-export default {
-  meta: {
-    id: 'hello-counter',
-    name: '问候计数器',
-    nameEn: 'Hello Counter',
-    version: '1.0.0',
-    author: 'Community',
-    description: '响应 /hello，并记录每个 Bot 的调用次数。',
-    descriptionEn: 'Handles /hello and stores a counter per Bot.',
-    docs: '发送 `/hello Evan`。开启“交给 Agent”后，会把问候请求继续交给 Agent。',
-    docsEn: 'Send `/hello Evan`. Enable “Continue to Agent” to forward the request.',
-    category: 'command',
-    defaultEnabled: false,
-    commands: ['hello'],
-    configSchema: [
-      {
-        key: 'greeting',
-        label: '问候语',
-        labelEn: 'Greeting',
-        type: 'string',
-        defaultValue: '你好'
-      },
-      {
-        key: 'continueToAgent',
-        label: '交给 Agent 继续处理',
-        labelEn: 'Continue to Agent',
-        type: 'boolean',
-        defaultValue: false
-      }
-    ]
-  },
-
-  async onCommand(ctx) {
-    if (ctx.command !== 'hello') return { action: 'pass' }
-
-    const greeting =
-      typeof ctx.config.greeting === 'string' && ctx.config.greeting.trim()
-        ? ctx.config.greeting.trim()
-        : '你好'
-    const target = ctx.args.trim() || '世界'
-    const storageKey = `${ctx.bot.id}:count`
-    const oldValue = await ctx.storage.get(storageKey)
-    const count = typeof oldValue === 'number' && Number.isFinite(oldValue) ? oldValue + 1 : 1
-    await ctx.storage.set(storageKey, count)
-
-    if (ctx.config.continueToAgent === true) {
-      return {
-        action: 'continue',
-        reply: `已收到第 ${count} 次 /hello，正在交给 Agent。`,
-        modifiedText: `请用自然、简短的语气对 ${target} 说：${greeting}`
-      }
-    }
-
-    return {
-      action: 'handled',
-      reply: `${greeting}，${target}！这是当前 Bot 的第 ${count} 次问候。`
-    }
-  }
-}
-```
-
-## 10. 存储、CLI 与并发边界
+## 10. 存储、CLI 与并发安全
 
 ### `ctx.storage`
 
-- 存储文件按插件 ID 隔离，但同一插件的所有 Bot 共用一份数据。
-- 需要 Bot 隔离时使用 `${ctx.bot.id}:key` 这样的 key。
-- 仅保存可 JSON 序列化的值；不要保存函数、循环引用或敏感凭据。
-- `get → 修改 → set` 不是原子操作。并发消息可能互相覆盖，计数器只适合低并发或允许近似的场景。
-- 卸载插件只删除插件源码，不删除 `~/.feishu-agent-bridge/plugin-data/` 中的数据。
+- 存储文件位于 `~/.feishu-agent-bridge/plugin-data/<pluginId>.json`，按插件 ID 隔离；同一插件下的多个 Bot 如需隔离请使用 `${ctx.bot.id}:key`。
+- 内置**插件级异步互斥队列 + `.tmp` 原子重命名**，不会产生文件写坏。
+- 支持方法：
+  - `await ctx.storage.get(key)`
+  - `await ctx.storage.set(key, value)`
+  - `await ctx.storage.update(key, (prev) => nextValue)`：**原子读-改-写**（返回 `undefined` 则删除该 key），高并发计数或追加列表请优先使用它！
+  - `await ctx.storage.delete(key)`
+  - `await ctx.storage.keys()` / `await ctx.storage.getAll()` / `await ctx.storage.clear()`
 
 ### `ctx.exec`
 
@@ -421,54 +468,15 @@ const result = await ctx.exec('git', ['status', '--short'], {
 })
 ```
 
-- 不经过 shell，必须把命令和每个参数分开传入；不要传 `git status` 这样的整串命令。
-- 可执行文件必须存在于 Worker 的 `PATH`。
-- 默认超时 8000ms；最小 500ms，最大 30000ms。
-- 返回 `{ stdout, stderr, exitCode }`；启动失败或超时可能抛异常，应按需求捕获。
-- 不要把未经校验的用户输入变成可执行文件名、工作目录或危险参数。
+- 不经过 shell，命令与参数数组必须分开传入；默认超时 8000ms（范围 500–30000ms）。
+- 返回 `{ stdout, stderr, exitCode }`。切勿将未经校验的用户输入作为可执行程序名或危险参数。
 
-## 11. 安装、重载与排错
+## 11. AI 生成代码审查清单
 
-1. 保存为 `.mjs` 或 `.js`，导出默认插件对象。
-2. 在面板「插件」页导入文件或粘贴源码。
-3. 检查插件卡片中的名称、版本、Hook、命令和配置是否符合预期。
-4. 为目标 Bot 启用插件并保存。
-5. 用不影响真实业务的消息验证 `pass`、`handled`、`continue` 和失败路径。
-6. 查看面板日志中的 `[plugin:<id>]` 记录。
-7. 修改外部文件后，在插件页执行重载；外部插件会重新按文件名排序加载。
-
-常见问题：
-
-- 加载失败：检查默认导出、`meta.id` 格式、语法和顶层 import。
-- 插件可见但不执行：检查目标 Bot 是否启用、Hook 名称是否正确，以及内置命令是否提前拦截。
-- 命令无响应：`commands` 不负责路由，确认 `onCommand` 判断了小写 `ctx.command`。
-- 配置看似丢失：确认已保存当前 Bot；不同 Bot 的启用状态和配置独立。
-- 卡片按钮无回调：当前自定义 action 不会路由给外部插件，这是能力边界，不是插件代码问题。
-- 插件异常后链路仍继续：Hook 异常会被捕获和记录；如需正常拦截，请返回协议值，不要依赖抛异常。
-
-## 12. AI 生成代码审查清单
-
-导入 AI 生成的插件前，至少确认：
-
-- [ ] 只有可信的单文件源码，没有混淆代码、远程下载后执行或可疑顶层副作用。
-- [ ] `meta.id` 合法且不会与已安装插件冲突。
-- [ ] `defaultEnabled` 明确为 `false`。
-- [ ] 只实现必要 Hook，没有依赖 `onEvent` 或自定义 `onCardAction`。
-- [ ] `onCommand` 对不匹配命令返回 `pass`。
-- [ ] `handled`、`continue`、`abort` 和 `suppress` 的选择符合预期，不会静默吞消息。
-- [ ] 所有 `ctx.config`、storage 和用户输入都做了类型、空值、长度及范围校验。
-- [ ] 没有记录或发送 token、密码、本机路径、完整隐私消息等敏感信息。
-- [ ] `ctx.exec` 不使用 shell 拼接，有固定命令、参数白名单、合理 cwd 和超时。
-- [ ] storage key 是否需要按 Bot 隔离；并发覆盖是否可接受。
-- [ ] 自定义确认卡保留了审批 action、token 和 botId；不需要时优先使用宿主默认卡。
-- [ ] 失败路径有清晰日志和用户反馈，但不会把内部异常细节直接暴露给群聊。
-- [ ] 已人工验证私聊、顶层群 @、已有话题、插件关闭、配置缺失和 Agent 失败等相关场景。
-
-## 13. 当前能力边界
-
-- 插件 API 没有稳定版本协商字段；升级 Bridge 后应重新核对本文和实际行为。
-- 外部插件不是 npm 包系统，宿主不自动安装依赖。优先使用 Node 内置模块或部署环境已有能力。
-- 插件运行在 Worker 内，没有资源配额和进程隔离；耗时 Hook 会延迟消息链路。
-- `onEvent` 尚未分发，自定义卡片 action 尚未开放给外部插件。
-- 配置不是密钥管理系统，storage 也不是事务数据库。
-- Hook 异常默认记录后继续，不能把抛异常当作控制流程。
+- [ ] 单文件无混淆源码，无远程下载执行或可疑顶层副作用。
+- [ ] `meta.id` 合法且不与内置插件或其他外部插件冲突；`defaultEnabled` 为 `false`。
+- [ ] 若创建了定时器或后台连接，已在 `onUnload` 中清理。
+- [ ] `onCommand` 对未匹配命令返回 `{ action: 'pass' }`；`beforeMessageParse` 对普通用户事件返回 `{ action: 'pass' }`。
+- [ ] 自定义卡片按钮未使用 `approve`、`reject`、`followup`、`fab_*` 等宿主保留动作名，并在 `value` 中附带 `botId: ctx.bot.id`。
+- [ ] 并发状态修改使用 `ctx.storage.update(key, updater)`。
+- [ ] `ctx.exec` 无 shell 拼接，且设置了合理超时；日志中不打印任何密钥或隐私原文。

@@ -47,6 +47,19 @@ export type CardActionPayload =
       operatorOpenId: string
       openMessageId?: string
     }
+  | {
+      botId: string
+      action: 'custom'
+      customAction: string
+      actionValue: Record<string, unknown>
+      selectedOption?: string
+      formValue?: Record<string, unknown>
+      actionTag?: string
+      actionName?: string
+      operatorOpenId: string
+      openMessageId?: string
+      openChatId?: string
+    }
 
 export interface CardActionResponse {
   toast?: { type: 'info' | 'success' | 'warning' | 'error'; content: string }
@@ -199,12 +212,19 @@ export class FeishuBotManager {
 
     const markConnected = () => {
       if (managed.stopped) return
+      const connectedAt = Date.now()
       this.logs.info('feishu', `WebSocket connected for "${config.name}" (${config.domain})`, botId)
       this.emitRuntime(botId, {
         state: 'connected',
-        connectedAt: Date.now(),
+        connectedAt,
         reconnectAttempt: 0,
         activeTasks: this.getRuntime(botId).activeTasks
+      })
+      const latestCfg = this.botStore.getConfig(botId) ?? config
+      void this.plugins.runEventHooks({
+        bot: latestCfg,
+        event: 'bot.connected',
+        payload: { connectedAt, domain: latestCfg.domain }
       })
     }
     const wsClient = new Lark.WSClient({
@@ -280,6 +300,14 @@ export class FeishuBotManager {
         this.deduper.markIfNew(`${botId}::${messageId}`)
         try {
           await this.handlers.onMessageRecalled?.(botId, messageId, chatId)
+          const latestCfg = this.botStore.getConfig(botId)
+          if (latestCfg) {
+            void this.plugins.runEventHooks({
+              bot: latestCfg,
+              event: 'message.recalled',
+              payload: { messageId, ...(chatId ? { chatId } : {}) }
+            })
+          }
         } catch (err) {
           this.logs.error('feishu', `Unhandled error handling recalled message ${messageId}: ${String(err)}`, botId)
         }
@@ -292,15 +320,34 @@ export class FeishuBotManager {
         const evt = rawData as {
           operator?: { open_id?: string }
           context?: { open_message_id?: string; open_chat_id?: string }
-          action?: { value?: Record<string, unknown>; option?: string }
+          action?: {
+            value?: Record<string, unknown>
+            option?: string
+            form_value?: Record<string, unknown>
+            tag?: string
+            name?: string
+          }
         }
-        const val = evt?.action?.value
-        if (!val || typeof val.action !== 'string') {
+        const rawVal = evt?.action?.value
+        const val =
+          rawVal && typeof rawVal === 'object' && !Array.isArray(rawVal)
+            ? rawVal
+            : undefined
+        const actionNameStr = typeof val?.action === 'string' ? val.action.trim() : ''
+        const hasFormOrOption =
+          Boolean(evt?.action?.form_value && typeof evt.action.form_value === 'object') ||
+          typeof evt?.action?.option === 'string' ||
+          typeof evt?.action?.name === 'string'
+
+        if (!actionNameStr && !val && !hasFormOrOption) {
           return { toast: { type: 'warning', content: 'Invalid action payload' } }
         }
 
         try {
-          if (val.action === 'fab_stop_task' && typeof val.sessionKey === 'string') {
+          if (actionNameStr === 'fab_stop_task') {
+            if (typeof val?.sessionKey !== 'string') {
+              return { toast: { type: 'warning', content: 'Invalid action payload' } }
+            }
             return await this.handlers.onCardAction(latestCfg, client, {
               botId,
               action: 'fab_stop_task',
@@ -310,11 +357,11 @@ export class FeishuBotManager {
             })
           }
 
-          if (val.action === 'fab_switch_workspace') {
+          if (actionNameStr === 'fab_switch_workspace') {
             const workspaceId =
               typeof evt.action?.option === 'string' && evt.action.option.trim()
                 ? evt.action.option.trim()
-                : typeof val.workspaceId === 'string'
+                : typeof val?.workspaceId === 'string'
                   ? val.workspaceId.trim()
                   : ''
             if (!workspaceId) {
@@ -329,7 +376,14 @@ export class FeishuBotManager {
             })
           }
 
-          if (val.action === 'followup' && typeof val.prompt === 'string') {
+          if (actionNameStr.startsWith('fab_')) {
+            return { toast: { type: 'warning', content: 'Unknown reserved host action' } }
+          }
+
+          if (actionNameStr === 'followup') {
+            if (typeof val?.prompt !== 'string') {
+              return { toast: { type: 'warning', content: 'Invalid action payload' } }
+            }
             if (evt.context?.open_chat_id && val.chatId && evt.context.open_chat_id !== val.chatId) {
               return { toast: { type: 'warning', content: '请在原会话中使用快捷追问。' } }
             }
@@ -352,16 +406,39 @@ export class FeishuBotManager {
             })
           }
 
-          if ((val.action !== 'approve' && val.action !== 'reject') || typeof val.token !== 'string') {
-            return { toast: { type: 'warning', content: 'Invalid action payload' } }
+          if (actionNameStr === 'approve' || actionNameStr === 'reject') {
+            if (typeof val?.token !== 'string') {
+              return { toast: { type: 'warning', content: 'Invalid action payload' } }
+            }
+            return await this.handlers.onCardAction(latestCfg, client, {
+              botId,
+              action: actionNameStr,
+              token: val.token,
+              operatorOpenId: evt.operator?.open_id ?? '',
+              openMessageId: evt.context?.open_message_id
+            })
           }
 
+          // Non-reserved custom card button / select / form callback -> forward to plugins
+          const customAction =
+            actionNameStr ||
+            (typeof evt.action?.name === 'string' && evt.action.name.trim()
+              ? evt.action.name.trim()
+              : 'custom')
           return await this.handlers.onCardAction(latestCfg, client, {
             botId,
-            action: val.action,
-            token: val.token,
+            action: 'custom',
+            customAction,
+            actionValue: val ?? {},
+            ...(typeof evt.action?.option === 'string' ? { selectedOption: evt.action.option } : {}),
+            ...(evt.action?.form_value && typeof evt.action.form_value === 'object'
+              ? { formValue: evt.action.form_value }
+              : {}),
+            ...(typeof evt.action?.tag === 'string' ? { actionTag: evt.action.tag } : {}),
+            ...(typeof evt.action?.name === 'string' ? { actionName: evt.action.name } : {}),
             operatorOpenId: evt.operator?.open_id ?? '',
-            openMessageId: evt.context?.open_message_id
+            openMessageId: evt.context?.open_message_id,
+            openChatId: evt.context?.open_chat_id
           })
         } catch (err) {
           this.logs.error('feishu', `Card action error: ${String(err)}`, botId)
@@ -394,6 +471,14 @@ export class FeishuBotManager {
       activeTasks: this.getRuntime(botId).activeTasks
     })
     void notifyUser(this.orca, `Feishu Bot "${botName}"`, errMsg)
+    const latestCfg = this.botStore.getConfig(botId)
+    if (latestCfg) {
+      void this.plugins.runEventHooks({
+        bot: latestCfg,
+        event: 'bot.error',
+        payload: { error: errMsg }
+      })
+    }
   }
 
   private closeConnection(botId: string): void {
@@ -410,6 +495,7 @@ export class FeishuBotManager {
   }
 
   stopBot(botId: string): void {
+    const hadConn = this.connections.has(botId)
     this.closeConnection(botId)
     this.botStartedAtMs.delete(botId)
     this.emitRuntime(botId, {
@@ -417,6 +503,16 @@ export class FeishuBotManager {
       reconnectAttempt: 0,
       activeTasks: 0
     })
+    if (hadConn) {
+      const latestCfg = this.botStore.getConfig(botId)
+      if (latestCfg) {
+        void this.plugins.runEventHooks({
+          bot: latestCfg,
+          event: 'bot.disconnected',
+          payload: { stoppedAt: Date.now() }
+        })
+      }
+    }
   }
 
   async syncAllEnabled(): Promise<void> {

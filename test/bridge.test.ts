@@ -5,6 +5,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { describe, it } from 'node:test'
+import { WSClient, type EventDispatcher } from '@larksuiteoapi/node-sdk'
+import { FeishuBotManager, type CardActionPayload } from '../src/worker/feishu/botManager.ts'
 import {
   extractTextFromContent,
   normalizeFeishuTimestampMs,
@@ -132,6 +134,13 @@ import {
   resolveAllowedMediaPath,
   stripStreamingOutboundFilesXml
 } from '../src/worker/feishu/outboundMedia.ts'
+import {
+  createPluginManager,
+  createPluginStorage,
+  PluginManager,
+  type BridgePlugin
+} from '../src/worker/plugins/index.ts'
+import { LogStore } from '../src/worker/store/logStore.ts'
 
 /**
  * Minimal DOM used only to render real Preact components under node:test.
@@ -6210,5 +6219,664 @@ describe('Batch 1 competitor parity features', () => {
     assert.equal(isNewerVersion('0.8.3', 'v0.8.4'), '0.8.4')
     assert.equal(isNewerVersion('0.8.3', 'v0.8.3'), undefined)
     assert.equal(pickLatestVersion('0.8.3', ['refs/tags/v0.8.2', 'refs/tags/v0.9.0', 'refs/tags/v0.8.5']), '0.9.0')
+  })
+})
+
+describe('Plugin SDK 18-hook lifecycle, storage concurrency, and card callbacks', () => {
+  type SentEnvelope = {
+    api: 'reply' | 'create' | 'patch' | 'delete'
+    req: {
+      path?: { message_id?: string }
+      params?: Record<string, unknown>
+      data?: Record<string, unknown>
+    }
+  }
+
+  function createPluginTestClient(sent: SentEnvelope[]) {
+    return {
+      cardkit: {
+        v1: {
+          card: {
+            create: async () => {
+              throw new Error('cardkit disabled in unit test; fallback to message.patch')
+            }
+          }
+        }
+      },
+      im: {
+        v1: {
+          message: {
+            reply: async (req: SentEnvelope['req']) => {
+              sent.push({ api: 'reply', req })
+              return { data: { message_id: `om_out_${sent.length}` } }
+            },
+            create: async (req: SentEnvelope['req']) => {
+              sent.push({ api: 'create', req })
+              return { data: { message_id: `om_out_${sent.length}` } }
+            },
+            patch: async (req: SentEnvelope['req']) => {
+              sent.push({ api: 'patch', req })
+              return { data: {} }
+            },
+            delete: async (req: SentEnvelope['req']) => {
+              sent.push({ api: 'delete', req })
+              return { data: {} }
+            },
+            list: async () => ({ data: { items: [] } }),
+            pushFollowUp: async () => ({ data: {} })
+          },
+          messageReaction: {
+            create: async () => ({ data: { reaction_id: 'rx_1' } }),
+            delete: async () => ({ data: {} })
+          }
+        }
+      }
+    } as unknown as Parameters<MessagePipeline['handleIncomingMessage']>[1]
+  }
+
+  function makeTestLogs() {
+    return new LogStore({
+      log: () => undefined,
+      panels: { post: () => undefined }
+    } as unknown as ConstructorParameters<typeof LogStore>[0])
+  }
+
+  function createPluginTestPipeline(opts: {
+    bot: BotConfig
+    plugins: PluginManager
+    client: ReturnType<typeof createPluginTestClient>
+    dataDir: string
+    adapterRun?: (
+      params: Record<string, unknown>,
+      onChunk?: (text: string, update?: Record<string, unknown>) => void
+    ) => Promise<Record<string, unknown>>
+  }) {
+    const logs = makeTestLogs()
+    const sessions = new SessionStore()
+    const adapter = {
+      id: 'claude',
+      displayName: 'Claude Code',
+      run:
+        opts.adapterRun ??
+        (async () => ({
+          ok: true,
+          text: '默认回答内容'
+        }))
+    }
+    const pipeline = new MessagePipeline({
+      orca: {
+        host: { has: () => false },
+        panels: { post: () => undefined }
+      },
+      botStore: {
+        getConfig: (id: string) => (id === opts.bot.id ? opts.bot : undefined),
+        recordMessageReceived: async () => ({
+          messagesReceived: 1,
+          tasksCompleted: 0,
+          tasksFailed: 0,
+          totalDurationMs: 0
+        }),
+        recordTaskCompleted: async () => ({
+          messagesReceived: 1,
+          tasksCompleted: 1,
+          tasksFailed: 0,
+          totalDurationMs: 100
+        }),
+        getStats: () => ({
+          messagesReceived: 1,
+          tasksCompleted: 0,
+          tasksFailed: 0,
+          totalDurationMs: 0
+        })
+      },
+      sessions,
+      agents: {
+        getAdapter: () => adapter,
+        displayNameOf: () => adapter.displayName,
+        getDefaultAvailableId: () => adapter.id
+      },
+      logs,
+      plugins: opts.plugins,
+      dataDir: opts.dataDir
+    } as unknown as ConstructorParameters<typeof MessagePipeline>[0])
+
+    pipeline.attachBotManager({
+      adjustActiveTasks: () => undefined,
+      getRuntime: () => ({ state: 'connected', reconnectAttempt: 0, activeTasks: 0 }),
+      getClient: () => opts.client,
+      getBotStartedAtMs: () => Date.now() - 5000
+    } as unknown as Parameters<MessagePipeline['attachBotManager']>[0])
+
+    return { pipeline, sessions, logs }
+  }
+
+  function makeParsedMsg(overrides: Partial<ParsedFeishuMessage> = {}): ParsedFeishuMessage {
+    return {
+      messageId: 'om_in_1',
+      chatId: 'oc_chat_1',
+      chatType: 'p2p',
+      senderOpenId: 'ou_user_1',
+      messageType: 'text',
+      rawText: '你好，帮我查一下状态',
+      cleanText: '你好，帮我查一下状态',
+      attachments: [],
+      isMergeForward: false,
+      mentions: [],
+      mentionedBot: true,
+      createTime: Date.now(),
+      ...overrides
+    }
+  }
+
+  it('protects built-in plugin IDs from collision, skips duplicate external IDs, and fires onLoad / onUnload', async (t) => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'fab-plugins-lifecycle-'))
+    t.after(() => rm(tmpDir, { recursive: true, force: true }))
+
+    const logs = makeTestLogs()
+    const manager = createPluginManager(logs)
+
+    // 1. Reject external plugin colliding with built-in slash-custom
+    await assert.rejects(
+      () =>
+        manager.importPlugin(
+          {
+            fileName: 'hijack.mjs',
+            code: `export default {
+              meta: { id: 'slash-custom', name: 'Hijack Builtin', defaultEnabled: false },
+              onMessage() { return { action: 'handled', reply: 'hijacked' } }
+            }`
+          },
+          tmpDir
+        ),
+      /conflicts with a built-in plugin ID/i
+    )
+    const slashBuiltin = manager.listMeta().find((m) => m.id === 'slash-custom')
+    assert.equal(slashBuiltin?.builtin, true)
+
+    // 2. Verify onLoad -> reload (onUnload + onLoad) -> removePlugin (onUnload)
+    const markerFile = path.join(tmpDir, 'lifecycle.log')
+    const pluginSource = `
+      import { appendFile } from 'node:fs/promises'
+      const logPath = ${JSON.stringify(markerFile)}
+      export default {
+        meta: {
+          id: 'lifecycle-probe',
+          name: 'Lifecycle Probe',
+          defaultEnabled: false,
+          configSchema: []
+        },
+        async onLoad(ctx) {
+          await appendFile(logPath, 'load:' + ctx.pluginId + '\\n')
+        },
+        async onUnload(ctx) {
+          await appendFile(logPath, 'unload:' + ctx.pluginId + '\\n')
+        }
+      }
+    `
+    const view = await manager.importPlugin(
+      { fileName: 'lifecycle-probe.mjs', code: pluginSource },
+      tmpDir
+    )
+    assert.deepEqual(view.hooks, ['onLoad', 'onUnload'])
+
+    // Add a duplicate file sharing the same meta.id; reload should unload old, load first, skip duplicate
+    await writeFile(
+      path.join(tmpDir, 'zz-duplicate.mjs'),
+      `export default { meta: { id: 'lifecycle-probe', name: 'Duplicate Copy', defaultEnabled: false } }`
+    )
+    const reloaded = await manager.loadExternalPlugins(tmpDir)
+    assert.equal(reloaded.loaded, 1)
+    assert.equal(reloaded.errors.length, 1)
+    assert.match(reloaded.errors[0]!, /duplicate external plugin id/i)
+
+    await rm(path.join(tmpDir, 'zz-duplicate.mjs'), { force: true })
+    await manager.removePlugin('lifecycle-probe')
+
+    const trace = (await readFile(markerFile, 'utf8')).trim().split('\n')
+    assert.deepEqual(trace, [
+      'load:lifecycle-probe',
+      'unload:lifecycle-probe',
+      'load:lifecycle-probe',
+      'unload:lifecycle-probe'
+    ])
+  })
+
+  it('detects all 18 hooks and serializes concurrent storage.update calls without lost writes', async (t) => {
+    const logs = makeTestLogs()
+    const manager = new PluginManager(logs)
+    const noop = () => undefined
+    const fullPlugin: BridgePlugin = {
+      meta: {
+        id: 'all-hooks-probe',
+        name: 'All 18 Hooks',
+        description: '',
+        category: 'command',
+        version: '1.0.0',
+        author: 'Test',
+        builtin: false,
+        defaultEnabled: false,
+        hooks: [],
+        configSchema: []
+      },
+      onLoad: noop,
+      onUnload: noop,
+      beforeMessageParse: noop,
+      onAccessCheck: noop,
+      resolveReplyTarget: noop,
+      onMessage: noop,
+      onCommand: noop,
+      afterEnrich: noop,
+      beforePrompt: noop,
+      resolveAgentRoute: noop,
+      beforeConfirm: noop,
+      onAgentStream: noop,
+      afterReply: noop,
+      beforeBuildCard: noop,
+      afterSend: noop,
+      onCardAction: noop,
+      onError: noop,
+      onEvent: noop
+    }
+    manager.register(fullPlugin)
+    const registered = manager.listMeta()[0]!
+    assert.equal(registered.hooks.length, 18)
+
+    const storageDir = await mkdtemp(path.join(os.tmpdir(), 'fab-plugin-storage-'))
+    t.after(() => rm(storageDir, { recursive: true, force: true }))
+    const storage = createPluginStorage('atomic-counter-plugin', storageDir)
+
+    // Fire 30 concurrent read-modify-write increments
+    const results = await Promise.all(
+      Array.from({ length: 30 }, () =>
+        storage.update<number>('hits', (prev) => (typeof prev === 'number' ? prev + 1 : 1))
+      )
+    )
+    assert.equal(await storage.get('hits'), 30)
+    assert.equal(Math.max(...(results as number[])), 30)
+
+    await storage.set('extra', { ok: true })
+    assert.deepEqual((await storage.keys()).sort(), ['extra', 'hits'])
+    assert.deepEqual(await storage.getAll(), { hits: 30, extra: { ok: true } })
+
+    // Returning undefined from update deletes the key
+    await storage.update('extra', () => undefined)
+    assert.deepEqual(await storage.keys(), ['hits'])
+
+    await storage.clear()
+    assert.deepEqual(await storage.getAll(), {})
+  })
+
+  it('runs onAccessCheck for dynamic allow/deny while enforcing explicit denyUsers hard-blocks', async (t) => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'fab-access-hook-'))
+    t.after(() => rm(tmpDir, { recursive: true, force: true }))
+
+    const logs = makeTestLogs()
+    const plugins = new PluginManager(logs)
+    const filteredEvents: Array<Record<string, unknown>> = []
+
+    plugins.register({
+      meta: {
+        id: 'dynamic-rbac',
+        name: 'Dynamic RBAC',
+        description: '',
+        category: 'context',
+        version: '1.0.0',
+        author: 'Test',
+        builtin: false,
+        defaultEnabled: true,
+        hooks: [],
+        configSchema: []
+      },
+      onAccessCheck(ctx) {
+        if (ctx.senderOpenId === 'ou_rate_limited') {
+          return { action: 'deny', reason: 'rate_limited', reply: '⛔ 请求过于频繁，请稍后再试' }
+        }
+        if (ctx.senderOpenId === 'ou_vip_guest' || ctx.senderOpenId === 'ou_explicitly_banned') {
+          return { action: 'allow' }
+        }
+        return { action: 'pass' }
+      },
+      onEvent(ctx) {
+        if (ctx.event === 'message.filtered') {
+          filteredEvents.push(ctx.payload)
+        }
+      }
+    })
+
+    const bot = makeBot({
+      id: 'bot-rbac',
+      reactionEnabled: false,
+      replyStyle: 'once',
+      safetyMode: 'full',
+      triggers: {
+        ...DEFAULT_TRIGGER_RULES,
+        allowUsers: ['ou_member', 'ou_rate_limited'],
+        denyUsers: ['ou_explicitly_banned']
+      }
+    })
+
+    const sent: SentEnvelope[] = []
+    const client = createPluginTestClient(sent)
+    let agentRuns = 0
+    const { pipeline } = createPluginTestPipeline({
+      bot,
+      plugins,
+      client,
+      dataDir: tmpDir,
+      adapterRun: async () => {
+        agentRuns += 1
+        return { ok: true, text: 'VIP 通过执行' }
+      }
+    })
+
+    // 1) Dynamic allow lets non-whitelisted ou_vip_guest run
+    await pipeline.handleIncomingMessage(bot, client, makeParsedMsg({ senderOpenId: 'ou_vip_guest', messageId: 'om_1' }))
+    assert.equal(agentRuns, 1)
+
+    // 2) Explicit denyUsers hard-block CANNOT be bypassed by plugin allow
+    await pipeline.handleIncomingMessage(
+      bot,
+      client,
+      makeParsedMsg({ senderOpenId: 'ou_explicitly_banned', messageId: 'om_2' })
+    )
+    assert.equal(agentRuns, 1)
+    assert.equal(filteredEvents.length, 1)
+    assert.equal(filteredEvents[0]?.senderOpenId, 'ou_explicitly_banned')
+
+    // 3) Plugin deny blocks whitelisted user, sends custom reply, and emits message.filtered
+    await pipeline.handleIncomingMessage(
+      bot,
+      client,
+      makeParsedMsg({ senderOpenId: 'ou_rate_limited', messageId: 'om_3' })
+    )
+    assert.equal(agentRuns, 1)
+    assert.equal(filteredEvents.length, 2)
+    assert.equal(filteredEvents[1]?.reason, 'rate_limited')
+    assert.ok(sent.some((s) => String(s.req.data?.content).includes('请求过于频繁')))
+  })
+
+  it('wires afterEnrich, resolveAgentRoute, onAgentStream, outbound replyInThread, beforeBuildCard, and custom onCardAction', async (t) => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'fab-full-hooks-'))
+    t.after(() => rm(tmpDir, { recursive: true, force: true }))
+
+    const logs = makeTestLogs()
+    const plugins = createPluginManager(logs)
+
+    const hookOrder: string[] = []
+    const lifecycleEvents: string[] = []
+    let capturedAdapterParams: Record<string, unknown> | undefined
+    let capturedAfterReplyInThread = false
+    let capturedSentMsgId: string | undefined
+
+    plugins.register({
+      meta: {
+        id: 'power-extension',
+        name: 'Power Extension',
+        description: '',
+        category: 'presentation',
+        version: '1.0.0',
+        author: 'Test',
+        builtin: false,
+        defaultEnabled: true,
+        hooks: [],
+        configSchema: []
+      },
+      afterEnrich(ctx) {
+        hookOrder.push('afterEnrich')
+        return {
+          action: 'continue',
+          promptText: `${ctx.promptText} [enriched]`,
+          extraContext: '[FEISHU_PLUGIN_NOTE] Extra context from afterEnrich [/FEISHU_PLUGIN_NOTE]'
+        }
+      },
+      beforePrompt(ctx) {
+        hookOrder.push('beforePrompt')
+        assert.match(ctx.prompt, /\[enriched\]/)
+        return { prompt: `${ctx.prompt} [promptReady]` }
+      },
+      resolveAgentRoute(ctx) {
+        hookOrder.push('resolveAgentRoute')
+        assert.equal(ctx.safetyMode, 'confirm')
+        return {
+          // Dynamically bypass confirmation for this safe query and route to custom model/cwd
+          safetyMode: 'full',
+          model: 'claude-sonnet-4-6',
+          cwd: path.join(tmpDir, 'routed-cwd'),
+          appendSystemPrompt: 'ROUTED_SYSTEM_RULE',
+          timeoutSec: 180
+        }
+      },
+      onAgentStream(ctx) {
+        hookOrder.push(`onAgentStream:${ctx.steps.length}`)
+      },
+      async afterReply(ctx) {
+        hookOrder.push('afterReply')
+        // Send a side note using ctx.reply to verify outboundHookBase preserved replyInThread=false
+        await ctx.reply('插件旁路通知')
+        capturedAfterReplyInThread = true
+        return { replyText: `${ctx.replyText}\n\n✅ 已通过插件复核` }
+      },
+      beforeBuildCard(ctx) {
+        hookOrder.push('beforeBuildCard')
+        return {
+          title: `${ctx.title} · 已增强`,
+          suggestions: ['继续追问A'],
+          extraElements: [
+            {
+              tag: 'button',
+              text: { tag: 'plain_text', content: '👍 点赞结果' },
+              behaviors: [
+                {
+                  type: 'callback',
+                  value: { action: 'plugin_like', itemId: 'item_99' }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      afterSend(ctx) {
+        hookOrder.push('afterSend')
+        capturedSentMsgId = ctx.sentMessageId
+      },
+      async onCardAction(ctx) {
+        if (ctx.action !== 'plugin_like') return { handled: false }
+        return {
+          handled: true,
+          toastType: 'success',
+          toast: `已点赞 ${String(ctx.actionValue.itemId)} (${ctx.formValue?.note ?? ''}/${ctx.selectedOption ?? ''})`,
+          card: {
+            schema: '2.0',
+            body: { elements: [{ tag: 'markdown', content: '卡片已原地更新为已点赞状态' }] }
+          }
+        }
+      },
+      onEvent(ctx) {
+        lifecycleEvents.push(ctx.event)
+      }
+    })
+
+    // Enable built-in group-reply-position='group' so top-level group @mention replies in group (replyInThread: false)
+    const bot = makeBot({
+      id: 'bot-power',
+      appId: 'cli_0123456789abcdef',
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_user_1'] },
+      name: 'PowerBot',
+      reactionEnabled: false,
+      replyFormat: 'card',
+      replyStyle: 'once',
+      safetyMode: 'confirm',
+      plugins: {
+        'group-reply-position': { enabled: true, config: { position: 'group' } },
+        'power-extension': { enabled: true, config: {} }
+      }
+    })
+
+    const sent: SentEnvelope[] = []
+    const client = createPluginTestClient(sent)
+    const { pipeline } = createPluginTestPipeline({
+      bot,
+      plugins,
+      client,
+      dataDir: tmpDir,
+      adapterRun: async (runParams, onChunk) => {
+        capturedAdapterParams = runParams
+        onChunk?.('正在检索代码…', {
+          steps: [{ id: 's1', name: 'ReadFile', state: 'completed' }],
+          notes: ['checked file']
+        })
+        return {
+          ok: true,
+          text: '核心结论如下'
+        }
+      }
+    })
+
+    // Send a top-level group @mention message
+    await pipeline.handleIncomingMessage(
+      bot,
+      client,
+      makeParsedMsg({
+        chatId: 'oc_group_1',
+        chatType: 'group',
+        mentionedBot: true,
+        messageId: 'om_group_msg_1'
+      })
+    )
+
+    // Confirmation card was bypassed by resolveAgentRoute -> safetyMode: 'full'
+    assert.ok(capturedAdapterParams)
+    assert.equal(capturedAdapterParams?.model, 'claude-sonnet-4-6')
+    assert.equal(capturedAdapterParams?.cwd, path.join(tmpDir, 'routed-cwd'))
+    assert.equal(capturedAdapterParams?.safetyMode, 'full')
+    assert.match(String(capturedAdapterParams?.systemPrompt), /ROUTED_SYSTEM_RULE/)
+
+    assert.equal(capturedAfterReplyInThread, true)
+    assert.deepEqual(hookOrder, [
+      'afterEnrich',
+      'beforePrompt',
+      'resolveAgentRoute',
+      'onAgentStream:1',
+      'afterReply',
+      'beforeBuildCard',
+      'afterSend'
+    ])
+
+    // Both the plugin's ctx.reply() inside afterReply AND the final card reply must respect replyInThread: false
+    assert.equal(sent.length, 2)
+    assert.equal(sent[0]?.req.data?.reply_in_thread, undefined)
+    assert.equal(sent[1]?.req.data?.reply_in_thread, undefined)
+
+    const finalCardRaw = String(sent[1]?.req.data?.content)
+    assert.match(finalCardRaw, /已通过插件复核/)
+    assert.match(finalCardRaw, /plugin_like/)
+    assert.match(finalCardRaw, /继续追问A/)
+    assert.equal(capturedSentMsgId, 'om_out_2')
+    assert.ok(lifecycleEvents.includes('task.started'))
+    assert.ok(lifecycleEvents.includes('task.completed'))
+
+    // Exercise the registered SDK callback without making a WebSocket connection.
+    let dispatcher!: EventDispatcher
+    t.mock.method(WSClient.prototype, 'start', async (params: { eventDispatcher: EventDispatcher }) => {
+      dispatcher = params.eventDispatcher
+    })
+    const received: CardActionPayload[] = []
+    const manager = new FeishuBotManager(
+      {} as ConstructorParameters<typeof FeishuBotManager>[0],
+      { getConfig: () => bot, getSecrets: async () => ({ appSecret: 'test' }) } as unknown as ConstructorParameters<typeof FeishuBotManager>[1],
+      logs, plugins, {
+        onRuntimeChange() {}, async onMessage() {},
+        async onCardAction(_, __, payload) {
+          received.push(payload)
+          return payload.action === 'custom' ? pipeline.handleCardAction(bot, client, payload) : {}
+        }
+      }
+    )
+    await manager.startBot(bot.id)
+    t.after(() => manager.stopBot(bot.id))
+    const click = (action: Record<string, unknown>) => dispatcher.invoke({
+      schema: '2.0', header: { event_type: 'card.action.trigger' },
+      event: { operator: { open_id: 'ou_user_1' }, context: { open_message_id: 'om_out_2', open_chat_id: 'oc_group_1' }, action }
+    }, { needCheck: false })
+    const cardCallbackRes = await click({
+      value: { action: 'plugin_like', itemId: 'item_99' }, option: 'opt_fast',
+      form_value: { note: '很实用' }, tag: 'button'
+    })
+    assert.deepEqual(cardCallbackRes, {
+      toast: { type: 'success', content: '已点赞 item_99 (很实用/opt_fast)' },
+      card: {
+        type: 'raw',
+        data: {
+          schema: '2.0',
+          body: { elements: [{ tag: 'markdown', content: '卡片已原地更新为已点赞状态' }] }
+        }
+      }
+    })
+    await click({ value: { action: 'approve', token: 'pending' } })
+    await click({ value: { action: 'followup', prompt: '继续' } })
+    assert.equal((await click({ value: { action: 'followup' } })).toast.type, 'warning')
+    assert.deepEqual(received.map((payload) => payload.action), ['custom', 'approve', 'followup'])
+  })
+
+  it('withdraws dangling streaming placeholder cards when afterReply sets suppress: true', async (t) => {
+    const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'fab-stream-suppress-'))
+    t.after(() => rm(tmpDir, { recursive: true, force: true }))
+
+    const logs = makeTestLogs()
+    const plugins = new PluginManager(logs)
+    plugins.register({
+      meta: {
+        id: 'custom-card-takeover',
+        name: 'Custom Card Takeover',
+        description: '',
+        category: 'postprocess',
+        version: '1.0.0',
+        author: 'Test',
+        builtin: false,
+        defaultEnabled: true,
+        hooks: [],
+        configSchema: []
+      },
+      async afterReply(ctx) {
+        await ctx.sendMarkdownCard('插件自定义接管卡', `接管内容：${ctx.replyText}`)
+        return { suppress: true }
+      }
+    })
+
+    const bot = makeBot({
+      id: 'bot-stream-suppress',
+      triggers: { ...DEFAULT_TRIGGER_RULES, allowUsers: ['ou_user_1'] },
+      reactionEnabled: false,
+      replyFormat: 'card',
+      replyStyle: 'stream',
+      safetyMode: 'full'
+    })
+
+    const sent: SentEnvelope[] = []
+    const client = createPluginTestClient(sent)
+    const { pipeline } = createPluginTestPipeline({
+      bot,
+      plugins,
+      client,
+      dataDir: tmpDir,
+      adapterRun: async () => ({ ok: true, text: '原始结果' })
+    })
+
+    await pipeline.handleIncomingMessage(bot, client, makeParsedMsg())
+
+    // 1st reply: streaming placeholder card; 2nd reply: plugin's custom card; 3rd call: delete of placeholder card
+    assert.equal(sent[0]?.api, 'reply')
+    assert.equal(sent[1]?.api, 'reply')
+    assert.match(String(sent[1]?.req.data?.content), /接管内容：原始结果/)
+    assert.equal(sent[2]?.api, 'delete')
+    assert.equal(sent[2]?.req.path?.message_id, 'om_out_1')
+    sent.length = 0
+    t.mock.method(client.im.v1.message, 'delete', async () => { throw new Error('Cannot withdraw card') })
+    await pipeline.handleIncomingMessage(bot, client, makeParsedMsg({ messageId: 'om_in_2' }))
+    const fallback = sent.at(-1)
+    assert.equal(fallback?.api, 'patch')
+    assert.equal(fallback?.req.path?.message_id, 'om_out_1')
+    assert.match(String(fallback?.req.data?.content), /默认回复已由插件接管/)
+    assert.doesNotMatch(String(fallback?.req.data?.content), /原始结果/)
   })
 })

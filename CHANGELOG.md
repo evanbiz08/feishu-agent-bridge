@@ -2,6 +2,16 @@
 
 All notable changes to **Feishu Agent Bridge** will be documented in this file.
 
+## [0.8.8] - 2026-12-19
+
+### Added
+- Expanded the plugin SDK to 18 hooks covering plugin lifecycle, access checks, agent routing, stream updates, card building and events. Updated the plugin API reference and in-panel guide.
+- Custom Feishu card callbacks can pass selected options and form values to plugins. Plugin storage now supports serialized read-modify-write updates.
+
+### Fixed
+- When a plugin suppresses the default reply, the bridge withdraws the streaming placeholder or replaces it with a status-only card if withdrawal fails.
+- Malformed built-in follow-up callbacks are rejected instead of being forwarded to custom plugins.
+
 ## [0.8.7] - 2026-12-19
 
 ### Fixed

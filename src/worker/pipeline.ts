@@ -9,6 +9,7 @@ import type {
   FeishuChatType,
   OrcaAgentStatusChangedEvent,
   ReplyFormat,
+  SafetyMode,
   TaskHistoryItem
 } from '../shared/types'
 import type { AgentRegistry } from './agents/adapters'
@@ -28,6 +29,7 @@ import {
   buildConfirmCard,
   buildProactiveAlertCard,
   buildReplyCard,
+  patchCardMessage,
   sendCardReply,
   sendMarkdownBubbleReply,
   sendPlainTextBubbleReply,
@@ -45,9 +47,11 @@ import {
   extractAndUploadAgentMedia,
   buildFeishuFileOutputFollowUpHint,
   buildFeishuFileOutputInstruction,
+  readVerifiedRegularFile,
+  sendFeishuFileAttachment,
   type UploadedReplyImage
 } from './feishu/outboundMedia'
-import type { PluginManager } from './plugins'
+import type { BridgeEventName, PluginManager } from './plugins'
 import { evaluateTriggerRules, isBotAdmin, parseBuiltinCommand } from './rules/ruleEngine'
 import { listContextRuleFiles, resolveContextDir } from './rules/contextDir'
 import { makeSessionKey, type SessionStore } from './session/sessionStore'
@@ -84,6 +88,9 @@ interface PendingConfirmation {
   triggerTimeMs?: number
   createdAt: number
   taskId: string
+  systemPromptOverride?: string
+  safetyModeOverride?: SafetyMode
+  timeoutSecOverride?: number
 }
 
 interface WorkingReaction {
@@ -420,11 +427,68 @@ export class MessagePipeline {
           cardJson: JSON.stringify(card)
         })
       },
+      patchCard: async (targetMsgId: string, card: Record<string, unknown>) => {
+        await patchCardMessage(params.client, targetMsgId, JSON.stringify(card))
+      },
       sendMessage: async (targetChatId: string, text: string) => {
         await sendTextReply(params.client, {
           chatId: targetChatId,
           text
         })
+      },
+      addReaction: async (emojiType: string, targetMsgId?: string) => {
+        const msgId = targetMsgId || params.messageId
+        if (!msgId || !emojiType.trim()) return undefined
+        const res = await params.client.im.v1.messageReaction.create({
+          path: { message_id: msgId },
+          data: { reaction_type: { emoji_type: emojiType.trim() } }
+        })
+        return res?.data?.reaction_id
+      },
+      removeReaction: async (reactionId: string, targetMsgId?: string) => {
+        const msgId = targetMsgId || params.messageId
+        if (!msgId || !reactionId.trim()) return
+        await params.client.im.v1.messageReaction.delete({
+          path: { message_id: msgId, reaction_id: reactionId.trim() }
+        })
+      },
+      sendFile: async (filePath: string, fileName?: string) => {
+        await sendFeishuFileAttachment({
+          client: params.client,
+          chatId: params.chatId,
+          replyToMessageId,
+          replyInThread,
+          filePath,
+          fileName: fileName?.trim() || path.basename(filePath)
+        })
+      },
+      sendImage: async (filePath: string) => {
+        const buf = await readVerifiedRegularFile(filePath, 10 * 1024 * 1024)
+        if (!buf) throw new Error('Refused to upload unreadable, oversized, or sensitive image')
+        const res = await params.client.im.v1.image.create({
+          data: { image_type: 'message', image: buf }
+        })
+        const imageKey =
+          (res as { image_key?: string; data?: { image_key?: string } } | null)?.image_key ??
+          (res as { data?: { image_key?: string } } | null)?.data?.image_key
+        if (!imageKey) throw new Error('Feishu im.v1.image.create returned no image_key')
+        const content = JSON.stringify({ image_key: imageKey })
+        if (replyToMessageId) {
+          const r = await params.client.im.v1.message.reply({
+            path: { message_id: replyToMessageId },
+            data: {
+              msg_type: 'image',
+              content,
+              ...(replyInThread ? { reply_in_thread: true } : {})
+            }
+          })
+          return r?.data?.message_id
+        }
+        const c = await params.client.im.v1.message.create({
+          params: { receive_id_type: 'chat_id' },
+          data: { receive_id: params.chatId, msg_type: 'image', content }
+        })
+        return c?.data?.message_id
       }
     }
   }
@@ -468,13 +532,47 @@ export class MessagePipeline {
       return
     }
 
-    const ruleResult = evaluateTriggerRules(bot, incoming)
+    let ruleResult = evaluateTriggerRules(bot, incoming)
+    if (this.plugins) {
+      const isExplicitDeny =
+        ruleResult.reason === 'sender_denied' || ruleResult.reason === 'chat_denied'
+      const accessOutcome = await this.plugins.runAccessCheckHooks({
+        bot,
+        chatId: incoming.chatId,
+        chatType: incoming.chatType,
+        ...(incoming.threadId ? { threadId: incoming.threadId } : {}),
+        ...(incoming.senderOpenId ? { senderOpenId: incoming.senderOpenId } : {}),
+        messageId: incoming.messageId,
+        mentionedBot: incoming.mentionedBot,
+        rawText: incoming.cleanText,
+        messageType: incoming.messageType,
+        defaultAllowed: ruleResult.allowed,
+        ...(ruleResult.reason ? { defaultReason: ruleResult.reason } : {}),
+        isExplicitDeny,
+        reply: async (text: string) => {
+          await sendTextReply(client, {
+            chatId: incoming.chatId,
+            replyToMessageId: incoming.messageId,
+            replyInThread: incoming.chatType === 'topic',
+            text
+          })
+        }
+      })
+      ruleResult = accessOutcome
+    }
     if (!ruleResult.allowed) {
       this.logs.info(
         'rules',
         `Ignored ${incoming.chatType} message (${ruleResult.reason ?? 'filtered'})`,
         bot.id
       )
+      this.emitPluginEvent(bot, client, 'message.filtered', {
+        messageId: incoming.messageId,
+        chatId: incoming.chatId,
+        chatType: incoming.chatType,
+        ...(incoming.senderOpenId ? { senderOpenId: incoming.senderOpenId } : {}),
+        reason: ruleResult.reason ?? 'filtered'
+      })
       return
     }
 
@@ -613,6 +711,39 @@ export class MessagePipeline {
       }
     }
 
+    let enrichedPromptText = enriched.promptText.trim()
+    if (this.plugins) {
+      const afterEnrich = await this.plugins.runAfterEnrichHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId,
+          replyToMessageId,
+          replyInThread
+        }),
+        rawText: effectiveMsg.cleanText.trim(),
+        promptText: enrichedPromptText,
+        ...(enriched.voiceTranscript !== undefined ? { voiceTranscript: enriched.voiceTranscript } : {}),
+        downloadedImages: enriched.downloadedImages,
+        downloadedFiles: enriched.downloadedFiles,
+        docImages: enriched.docImages,
+        docCount: enriched.docCount,
+        ...(enriched.mergedCount !== undefined ? { mergedCount: enriched.mergedCount } : {}),
+        warnings: enriched.warnings
+      })
+      if (afterEnrich.intercepted) {
+        return
+      }
+      enrichedPromptText = afterEnrich.promptText.trim()
+      pluginExtraContexts.push(...afterEnrich.extraContexts)
+    }
+
     if (this.isChatBusy(bot.id, sessionKey)) {
       await sendTextReply(client, {
         chatId: msg.chatId, replyToMessageId, replyInThread,
@@ -620,7 +751,7 @@ export class MessagePipeline {
       })
       return
     }
-    const basePromptText = enriched.promptText.trim()
+    const basePromptText = enrichedPromptText
     let promptText =
       pluginExtraContexts.length > 0 && basePromptText
         ? `${pluginExtraContexts.join('\n\n')}\n\n${basePromptText}`
@@ -666,29 +797,6 @@ export class MessagePipeline {
       return
     }
 
-    if (this.plugins) {
-      const beforeOutcome = await this.plugins.runBeforePromptHooks({
-        ...this.makePluginHookBase({
-          bot,
-          client,
-          stats,
-          sessionKey,
-          chatId: msg.chatId,
-          chatType: msg.chatType,
-          threadId: msg.threadId,
-          senderOpenId: msg.senderOpenId,
-          messageId: msg.messageId,
-          replyToMessageId,
-          replyInThread
-        }),
-        prompt: promptText
-      })
-      if (beforeOutcome.aborted) {
-        return
-      }
-      promptText = beforeOutcome.prompt
-    }
-
     // The user already passed whitelist/sender/chat/@ checks above. Attach a
     // direct quote separately from the history and the user's own question.
     let quotedMessageContext: string | undefined
@@ -707,6 +815,31 @@ export class MessagePipeline {
         readFile: contextMedia.readAttachment
       })
       if (quoted) quotedMessageContext = quoted
+    }
+
+    if (this.plugins) {
+      const beforeOutcome = await this.plugins.runBeforePromptHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId,
+          replyToMessageId,
+          replyInThread
+        }),
+        prompt: promptText,
+        ...(recentChatContext !== undefined ? { recentChatContext } : {}),
+        ...(quotedMessageContext !== undefined ? { quotedMessageContext } : {})
+      })
+      if (beforeOutcome.aborted) {
+        return
+      }
+      promptText = beforeOutcome.prompt
     }
 
     if (signal.aborted) return
@@ -751,6 +884,9 @@ export class MessagePipeline {
     hasImages?: boolean
     isMergeForward?: boolean
     triggerTimeMs?: number
+    systemPromptOverride?: string
+    safetyModeOverride?: SafetyMode
+    timeoutSecOverride?: number
   }): Promise<void> {
     const { bot, client, sessionKey } = params
     const replyInThread = params.replyInThread ?? params.chatType === 'topic'
@@ -811,7 +947,65 @@ export class MessagePipeline {
         : ''
     const resolvedAgentHint =
       agentId || inheritedAgent || this.agents.getDefaultAvailableId()
-    const agentLabel = this.agents.displayNameOf(resolvedAgentHint)
+    let finalAgentId = resolvedAgentHint
+    let finalModel = effectiveModel
+    let finalWorkspaceId = workspaceId
+    let finalMatchedWs = matchedWs
+    let finalCwd = cwd
+    let finalSafetyMode: SafetyMode = bot.safetyMode
+    let finalTimeoutSec = bot.timeoutSec
+    let systemPromptOverride: string | undefined
+
+    if (this.plugins) {
+      const baseSystemPrompt = buildContextPrompt(bot, cwd)
+      const routeOutcome = await this.plugins.runResolveAgentRouteHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats: this.botStore.getStats(bot.id),
+          sessionKey,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          threadId: params.threadId,
+          senderOpenId: params.senderOpenId,
+          messageId: params.replyToMessageId ?? '',
+          replyToMessageId: params.replyToMessageId,
+          replyInThread
+        }),
+        prompt: params.prompt,
+        agentId: finalAgentId,
+        ...(finalModel !== undefined ? { model: finalModel } : {}),
+        ...(finalWorkspaceId ? { workspaceId: finalWorkspaceId } : {}),
+        cwd: finalCwd,
+        systemPrompt: baseSystemPrompt,
+        safetyMode: finalSafetyMode,
+        replyFormat: bot.replyFormat ?? 'card',
+        timeoutSec: finalTimeoutSec
+      })
+      if (routeOutcome.agentId && this.agents.getAdapter(routeOutcome.agentId)) {
+        finalAgentId = routeOutcome.agentId
+      }
+      finalModel = routeOutcome.model
+      if ((routeOutcome.workspaceId ?? '') !== finalWorkspaceId) {
+        finalWorkspaceId = routeOutcome.workspaceId ?? ''
+        finalMatchedWs = finalWorkspaceId
+          ? envWorkspaces.find((w) => w.id === finalWorkspaceId)
+          : undefined
+        if (finalMatchedWs?.path && routeOutcome.cwd === cwd) {
+          finalCwd = finalMatchedWs.path
+        }
+      }
+      if (routeOutcome.cwd !== cwd) {
+        finalCwd = routeOutcome.cwd
+      }
+      if (routeOutcome.systemPrompt !== baseSystemPrompt) {
+        systemPromptOverride = routeOutcome.systemPrompt
+      }
+      finalSafetyMode = routeOutcome.safetyMode
+      finalTimeoutSec = routeOutcome.timeoutSec
+    }
+
+    const finalAgentLabel = this.agents.displayNameOf(finalAgentId)
 
     if (this.isChatBusy(bot.id, sessionKey)) {
       await sendTextReply(client, {
@@ -823,7 +1017,7 @@ export class MessagePipeline {
       return
     }
 
-    if (bot.safetyMode === 'confirm' && params.replyToMessageId) {
+    if (finalSafetyMode === 'confirm' && params.replyToMessageId) {
       await this.requestUserConfirmation({
         bot,
         client,
@@ -835,13 +1029,13 @@ export class MessagePipeline {
         isTopLevelGroupMention: params.isTopLevelGroupMention === true,
         senderOpenId: params.senderOpenId,
         sessionKey,
-        agentId: resolvedAgentHint,
-        agentName: agentLabel,
-        model: effectiveModel,
-        workspaceId,
-        workspaceSelector: matchedWs?.selector,
-        workspaceName: matchedWs?.name,
-        cwd,
+        agentId: finalAgentId,
+        agentName: finalAgentLabel,
+        model: finalModel,
+        workspaceId: finalWorkspaceId,
+        workspaceSelector: finalMatchedWs?.selector,
+        workspaceName: finalMatchedWs?.name,
+        cwd: finalCwd,
         prompt: params.prompt,
         recentChatContext: params.recentChatContext,
         quotedMessageContext: params.quotedMessageContext,
@@ -849,7 +1043,10 @@ export class MessagePipeline {
         mergedCount: params.mergedCount,
         hasImages: params.hasImages,
         isMergeForward: params.isMergeForward,
-        triggerTimeMs: params.triggerTimeMs
+        triggerTimeMs: params.triggerTimeMs,
+        ...(systemPromptOverride !== undefined ? { systemPromptOverride } : {}),
+        safetyModeOverride: finalSafetyMode,
+        timeoutSecOverride: finalTimeoutSec
       })
       return
     }
@@ -864,12 +1061,12 @@ export class MessagePipeline {
       replyInThread,
       senderOpenId: params.senderOpenId,
       sessionKey,
-      agentId: resolvedAgentHint,
-      model: effectiveModel,
-      workspaceId,
-      workspaceSelector: matchedWs?.selector,
-      workspaceName: matchedWs?.name,
-      cwd,
+      agentId: finalAgentId,
+      model: finalModel,
+      workspaceId: finalWorkspaceId,
+      workspaceSelector: finalMatchedWs?.selector,
+      workspaceName: finalMatchedWs?.name,
+      cwd: finalCwd,
       prompt: params.prompt,
       recentChatContext: params.recentChatContext,
       quotedMessageContext: params.quotedMessageContext,
@@ -877,7 +1074,10 @@ export class MessagePipeline {
       mergedCount: params.mergedCount,
       hasImages: params.hasImages,
       isMergeForward: params.isMergeForward,
-      triggerTimeMs: params.triggerTimeMs
+      triggerTimeMs: params.triggerTimeMs,
+      ...(systemPromptOverride !== undefined ? { systemPromptOverride } : {}),
+      safetyModeOverride: finalSafetyMode,
+      timeoutSecOverride: finalTimeoutSec
     })
   }
 
@@ -1065,6 +1265,45 @@ export class MessagePipeline {
     })
   }
 
+  private emitPluginEvent(
+    bot: BotConfig,
+    client: Lark.Client | undefined,
+    event: BridgeEventName,
+    payload: Record<string, unknown>
+  ): void {
+    if (!this.plugins) return
+    void this.plugins.runEventHooks({
+      bot,
+      event,
+      payload,
+      ...(client
+        ? {
+            sendMessage: async (targetChatId, text) => {
+              await sendTextReply(client, { chatId: targetChatId, text })
+            },
+            sendCard: async (targetChatId, card) => {
+              await sendCardReply(client, {
+                chatId: targetChatId,
+                cardJson: JSON.stringify(card)
+              })
+            },
+            sendMarkdownCard: async (targetChatId, title, markdown, footer) => {
+              await sendCardReply(client, {
+                chatId: targetChatId,
+                cardJson: buildReplyCard({
+                  title,
+                  body: markdown,
+                  status: 'done',
+                  hideHeader: bot.hideCardHeader !== false,
+                  ...(footer ? { footer } : {})
+                })
+              })
+            }
+          }
+        : {})
+    })
+  }
+
   private async handleBuiltinCommand(
     bot: BotConfig,
     client: Lark.Client,
@@ -1072,6 +1311,13 @@ export class MessagePipeline {
     sessionKey: string,
     cmd: NonNullable<ReturnType<typeof parseBuiltinCommand>>
   ): Promise<void> {
+    this.emitPluginEvent(bot, client, 'command.builtin', {
+      command: cmd.kind,
+      chatId: msg.chatId,
+      chatType: msg.chatType,
+      ...(msg.senderOpenId ? { senderOpenId: msg.senderOpenId } : {}),
+      sessionKey
+    })
     const replyInThread = msg.chatType === 'topic'
     const reply = (text: string) =>
       sendTextReply(client, {
@@ -1174,6 +1420,9 @@ export class MessagePipeline {
     hasImages?: boolean
     isMergeForward?: boolean
     triggerTimeMs?: number
+    systemPromptOverride?: string
+    safetyModeOverride?: SafetyMode
+    timeoutSecOverride?: number
   }): Promise<void> {
     this.pruneExpiredConfirms()
     const token = randomUUID()
@@ -1241,9 +1490,30 @@ export class MessagePipeline {
       isMergeForward: params.isMergeForward,
       triggerTimeMs: params.triggerTimeMs,
       createdAt: Date.now(),
-      taskId
+      taskId,
+      ...(params.systemPromptOverride !== undefined
+        ? { systemPromptOverride: params.systemPromptOverride }
+        : {}),
+      ...(params.safetyModeOverride !== undefined
+        ? { safetyModeOverride: params.safetyModeOverride }
+        : {}),
+      ...(params.timeoutSecOverride !== undefined
+        ? { timeoutSecOverride: params.timeoutSecOverride }
+        : {})
     }
     this.pendingConfirms.set(token, pending)
+
+    this.emitPluginEvent(params.bot, params.client, 'confirm.requested', {
+      taskId,
+      token,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      senderOpenId: params.senderOpenId,
+      sessionKey: params.sessionKey,
+      agentId: params.agentId,
+      ...(params.model ? { model: params.model } : {}),
+      cwd: params.cwd
+    })
 
     this.upsertTask({
       id: taskId,
@@ -1337,7 +1607,17 @@ export class MessagePipeline {
       }
       if (state !== 'done' && state !== 'blocked' && state !== 'waiting') continue
       const bot = this.botStore.getConfig(rec.botId)
-      if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue
+      if (!bot?.enabled) continue
+      this.emitPluginEvent(bot, this.botManager?.getClient(bot.id), 'orca.status.changed', {
+        sessionId,
+        sessionKey: rec.sessionKey,
+        chatId: rec.chatId,
+        chatType: rec.chatType,
+        state,
+        ...(outcome ? { outcome } : {}),
+        ...(event.title ? { title: event.title } : {})
+      })
+      if (bot.proactiveAlerts === false || rec.paused) continue
 
       const topicDone = state === 'done' && rec.chatType !== 'group' && rec.orcaSurface === 'chat'
       const running = this.runningChats.get(`${bot.id}::${rec.sessionKey}`)
@@ -1433,18 +1713,95 @@ export class MessagePipeline {
     client: Lark.Client,
     payload: CardActionPayload
   ): Promise<CardActionResponse> {
-    if (this.plugins && payload.action && !payload.action.startsWith('fab_') && payload.action !== 'approve' && payload.action !== 'reject') {
-      const pluginRes = await this.plugins.runCardActionHooks({
-        bot,
-        actionValue: payload as unknown as Record<string, unknown>,
-        operatorOpenId: payload.operatorOpenId,
-        openMessageId: payload.openMessageId,
-        sendMessage: async (targetChatId, text) => {
-          await sendTextReply(client, { chatId: targetChatId, text })
+    if (payload.action === 'custom' || payload.action === 'followup') {
+      if (this.plugins) {
+        const pluginRes = await this.plugins.runCardActionHooks({
+          bot,
+          action: payload.action === 'custom' ? payload.customAction : 'followup',
+          actionValue:
+            payload.action === 'custom'
+              ? payload.actionValue
+              : (payload as unknown as Record<string, unknown>),
+          ...(payload.action === 'custom' && payload.selectedOption !== undefined
+            ? { selectedOption: payload.selectedOption }
+            : {}),
+          ...(payload.action === 'custom' && payload.formValue !== undefined
+            ? { formValue: payload.formValue }
+            : {}),
+          ...(payload.action === 'custom' && payload.actionTag !== undefined
+            ? { actionTag: payload.actionTag }
+            : {}),
+          ...(payload.action === 'custom' && payload.actionName !== undefined
+            ? { actionName: payload.actionName }
+            : {}),
+          operatorOpenId: payload.operatorOpenId,
+          openMessageId: payload.openMessageId,
+          ...(payload.action === 'custom' && payload.openChatId !== undefined
+            ? { openChatId: payload.openChatId }
+            : payload.action === 'followup'
+              ? { openChatId: payload.chatId }
+              : {}),
+          sendMessage: async (targetChatId, text) => {
+            await sendTextReply(client, { chatId: targetChatId, text })
+          },
+          sendCard: async (targetChatId, card) => {
+            await sendCardReply(client, {
+              chatId: targetChatId,
+              cardJson: JSON.stringify(card)
+            })
+          },
+          sendMarkdownCard: async (targetChatId, title, markdown, footer) => {
+            await sendCardReply(client, {
+              chatId: targetChatId,
+              cardJson: buildReplyCard({
+                title,
+                body: markdown,
+                status: 'done',
+                hideHeader: bot.hideCardHeader !== false,
+                ...(footer ? { footer } : {})
+              })
+            })
+          },
+          patchCard: async (targetMessageId, card) => {
+            await patchCardMessage(client, targetMessageId, JSON.stringify(card))
+          },
+          dispatchPrompt: async (req) => {
+            const targetChatType = req.chatType ?? 'p2p'
+            const targetSessionKey = makeSessionKey(
+              targetChatType,
+              req.chatId,
+              payload.operatorOpenId,
+              req.threadId,
+              bot.shareGroupSession
+            )
+            void this.dispatchPrompt({
+              bot,
+              client,
+              chatId: req.chatId,
+              chatType: targetChatType,
+              ...(req.threadId ? { threadId: req.threadId } : {}),
+              ...((req.replyToMessageId ?? payload.openMessageId)
+                ? { replyToMessageId: req.replyToMessageId ?? payload.openMessageId }
+                : {}),
+              senderOpenId: payload.operatorOpenId || 'unknown_user',
+              sessionKey: targetSessionKey,
+              prompt: req.prompt.trim()
+            }).catch((err) => {
+              this.logs.error('pipeline', `Plugin card dispatchPrompt failed: ${String(err)}`, bot.id)
+            })
+          }
+        })
+        if (pluginRes.handled) {
+          return {
+            ...(pluginRes.toast
+              ? { toast: { type: pluginRes.toastType ?? 'info', content: pluginRes.toast } }
+              : {}),
+            ...(pluginRes.card ? { card: { type: 'raw', data: pluginRes.card } } : {})
+          }
         }
-      })
-      if (pluginRes.handled) {
-        return pluginRes.toast ? { toast: { type: 'info', content: pluginRes.toast } } : {}
+      }
+      if (payload.action === 'custom') {
+        return { toast: { type: 'warning', content: '未找到处理该卡片操作的已启用插件' } }
       }
     }
 
@@ -1597,6 +1954,14 @@ export class MessagePipeline {
       pending.prompt.length > 160 ? `${pending.prompt.slice(0, 160)}…` : pending.prompt
 
     if (payload.action === 'reject') {
+      this.emitPluginEvent(bot, client, 'confirm.rejected', {
+        taskId: pending.taskId,
+        token: payload.token,
+        chatId: pending.chatId,
+        chatType: pending.chatType,
+        operatorOpenId: payload.operatorOpenId,
+        sessionKey: pending.sessionKey
+      })
       this.upsertTask({
         id: pending.taskId,
         botId: bot.id,
@@ -1637,6 +2002,14 @@ export class MessagePipeline {
       })
       return { toast: { type: 'warning', content: '机器人执行环境已更换，请重新发送提问。' } }
     }
+    this.emitPluginEvent(bot, client, 'confirm.approved', {
+      taskId: pending.taskId,
+      token: payload.token,
+      chatId: pending.chatId,
+      chatType: pending.chatType,
+      operatorOpenId: payload.operatorOpenId,
+      sessionKey: pending.sessionKey
+    })
     // Approved: execute asynchronously so card callback ACKs within 3s
     void this.executeAgentTask({
       bot,
@@ -1662,7 +2035,16 @@ export class MessagePipeline {
       hasImages: pending.hasImages,
       isMergeForward: pending.isMergeForward,
       triggerTimeMs: pending.triggerTimeMs,
-      existingTaskId: pending.taskId
+      existingTaskId: pending.taskId,
+      ...(pending.systemPromptOverride !== undefined
+        ? { systemPromptOverride: pending.systemPromptOverride }
+        : {}),
+      ...(pending.safetyModeOverride !== undefined
+        ? { safetyModeOverride: pending.safetyModeOverride }
+        : {}),
+      ...(pending.timeoutSecOverride !== undefined
+        ? { timeoutSecOverride: pending.timeoutSecOverride }
+        : {})
     }).catch((err) => {
       this.logs.error('pipeline', `Confirmed task failed: ${String(err)}`, bot.id)
     })
@@ -1690,6 +2072,22 @@ export class MessagePipeline {
     for (const [token, item] of this.pendingConfirms.entries()) {
       if (now - item.createdAt > CONFIRM_TTL_MS) {
         this.pendingConfirms.delete(token)
+        const expiredBot = this.botStore.getConfig(item.botId)
+        if (expiredBot) {
+          this.emitPluginEvent(
+            expiredBot,
+            this.botManager?.getClient(item.botId),
+            'confirm.expired',
+            {
+              taskId: item.taskId,
+              token,
+              chatId: item.chatId,
+              chatType: item.chatType,
+              senderOpenId: item.senderOpenId,
+              sessionKey: item.sessionKey
+            }
+          )
+        }
       }
     }
   }
@@ -1719,6 +2117,9 @@ export class MessagePipeline {
     isMergeForward?: boolean
     triggerTimeMs?: number
     existingTaskId?: string
+    systemPromptOverride?: string
+    safetyModeOverride?: SafetyMode
+    timeoutSecOverride?: number
   }): Promise<void> {
     const adapter = this.agents.getAdapter(params.agentId)
     if (!adapter) return
@@ -1753,10 +2154,24 @@ export class MessagePipeline {
       this.runningByMessageId.set(`${params.bot.id}::${triggerMessageId}`, { sessionKey: params.sessionKey })
     }
 
-    const timeoutMs = params.bot.timeoutSec * 1000
+    const effectiveSafetyMode: SafetyMode = params.safetyModeOverride ?? params.bot.safetyMode
+    const effectiveTimeoutSec = params.timeoutSecOverride ?? params.bot.timeoutSec
+    const effectiveSystemPrompt =
+      params.systemPromptOverride ?? buildContextPrompt(params.bot, params.cwd)
+    const timeoutMs = effectiveTimeoutSec * 1000
     const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs)
 
     this.botManager.adjustActiveTasks(params.bot.id, 1)
+    this.emitPluginEvent(params.bot, params.client, 'task.started', {
+      taskId,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      senderOpenId: params.senderOpenId,
+      sessionKey: params.sessionKey,
+      agentId: adapter.id,
+      ...(params.model ? { model: params.model } : {}),
+      cwd: params.cwd
+    })
     this.upsertTask({
       id: taskId,
       botId: params.bot.id,
@@ -1795,7 +2210,7 @@ export class MessagePipeline {
       agentId: adapter.id,
       agentDisplayName: adapter.displayName,
       ...(params.model ? { model: params.model } : {}),
-      timeoutSec: params.bot.timeoutSec,
+      timeoutSec: effectiveTimeoutSec,
       cwd: params.cwd,
       environment,
       startedAt,
@@ -1834,7 +2249,7 @@ export class MessagePipeline {
           title: `${params.bot.name} · 思考与执行中…`,
           initialBody: '正在连接 Orca 会话…',
           footer: params.bot.showModelAndDuration !== false
-            ? `${adapter.displayName} · ${params.bot.safetyMode}`
+            ? `${adapter.displayName} · ${effectiveSafetyMode}`
             : undefined,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount,
@@ -1878,37 +2293,72 @@ export class MessagePipeline {
           ? buildFeishuFileOutputInstruction(outputDir)
           : buildFeishuFileOutputFollowUpHint(outputDir)
 
-      const onStreamChunk = streamingCard
-        ? (chunkText: string, update?: AgentStreamUpdate) => {
-            if (update?.steps) latestSteps = update.steps
-            if (update?.notes) latestNotes = update.notes
-            if (cot) {
-              const tool =
-                [...latestSteps].reverse().find((step) => step.state === 'running') ??
-                latestSteps[latestSteps.length - 1]
-              if (tool) cot.showTool(tool.name)
-            }
-            streamingCard.pushStreamUpdate({
-              title: `${params.bot.name} · 思考与执行中…`,
-              text: chunkText,
-              steps: update?.steps ?? latestSteps,
-              notes: update?.notes ?? latestNotes,
-              waitingForInput: update?.waitingForInput,
-              footer: params.bot.showModelAndDuration !== false
-                ? `${adapter.displayName} · running`
-                : undefined,
-              voiceTranscript: params.voiceTranscript,
-              mergedCount: params.mergedCount
+      const hasPluginStreamHook = Boolean(
+        this.plugins?.hasEnabledHook(params.bot, 'onAgentStream')
+      )
+      let lastPluginStreamAt = 0
+      let lastPluginStepCount = 0
+      const streamHookBase =
+        hasPluginStreamHook && this.plugins
+          ? this.makePluginHookBase({
+              bot: params.bot,
+              client: params.client,
+              stats: this.botStore.getStats(params.bot.id),
+              sessionKey: params.sessionKey,
+              chatId: params.chatId,
+              chatType: params.chatType,
+              threadId: params.threadId,
+              senderOpenId: params.senderOpenId,
+              messageId: params.replyToMessageId ?? '',
+              replyToMessageId: params.replyToMessageId,
+              replyInThread
             })
-          }
-        : cot
-          ? (_chunkText: string, update?: AgentStreamUpdate) => {
+          : null
+
+      const notifyPluginStream = (chunkText: string) => {
+        if (!hasPluginStreamHook || !this.plugins || !streamHookBase) return
+        const now = Date.now()
+        const stepCountChanged = latestSteps.length !== lastPluginStepCount
+        if (!stepCountChanged && now - lastPluginStreamAt < 1200) return
+        lastPluginStreamAt = now
+        lastPluginStepCount = latestSteps.length
+        void this.plugins.runAgentStreamHooks({
+          ...streamHookBase,
+          prompt: params.prompt,
+          textPreview: chunkText.slice(0, 600),
+          steps: [...latestSteps],
+          processNotes: [...latestNotes],
+          elapsedMs: now - startedAt
+        })
+      }
+
+      const onStreamChunk =
+        streamingCard || cot || hasPluginStreamHook
+          ? (chunkText: string, update?: AgentStreamUpdate) => {
               if (update?.steps) latestSteps = update.steps
               if (update?.notes) latestNotes = update.notes
-              const tool =
-                [...latestSteps].reverse().find((step) => step.state === 'running') ??
-                latestSteps[latestSteps.length - 1]
-              if (tool) cot?.showTool(tool.name)
+              if (cot) {
+                const tool =
+                  [...latestSteps].reverse().find((step) => step.state === 'running') ??
+                  latestSteps[latestSteps.length - 1]
+                if (tool) cot.showTool(tool.name)
+              }
+              if (streamingCard) {
+                streamingCard.pushStreamUpdate({
+                  title: `${params.bot.name} · 思考与执行中…`,
+                  text: chunkText,
+                  steps: update?.steps ?? latestSteps,
+                  notes: update?.notes ?? latestNotes,
+                  waitingForInput: update?.waitingForInput,
+                  footer:
+                    params.bot.showModelAndDuration !== false
+                      ? `${adapter.displayName} · running`
+                      : undefined,
+                  voiceTranscript: params.voiceTranscript,
+                  mergedCount: params.mergedCount
+                })
+              }
+              notifyPluginStream(chunkText)
             }
           : undefined
 
@@ -1931,7 +2381,7 @@ export class MessagePipeline {
       const result = await adapter.run(
         {
           prompt: [topicRules, fileOutputContext, agentPrompt].filter(Boolean).join('\n\n'),
-          systemPrompt: buildContextPrompt(params.bot, params.cwd),
+          systemPrompt: effectiveSystemPrompt,
           injectSystemPrompt,
           model: params.model,
           environment: params.bot.environment?.trim() || 'local',
@@ -1941,7 +2391,7 @@ export class MessagePipeline {
           workspacePath: params.cwd,
           cwd: params.cwd,
           sessionKey: params.sessionKey,
-          safetyMode: params.bot.safetyMode,
+          safetyMode: effectiveSafetyMode,
           signal: controller.signal,
           orcaContext: {
             sessionTitle: () => newSessionTitle(
@@ -2039,6 +2489,15 @@ export class MessagePipeline {
             ? `[Recalled] Task (${params.prompt.length} chars)`
             : `[Stopped] Task (${params.prompt.length} chars)`
         })
+        this.emitPluginEvent(params.bot, params.client, 'task.cancelled', {
+          taskId,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          senderOpenId: params.senderOpenId,
+          sessionKey: params.sessionKey,
+          reason: execState.stopReason ?? 'user',
+          durationMs
+        })
         return
       }
 
@@ -2055,7 +2514,7 @@ export class MessagePipeline {
         ? parsedReply.cleanText || '(Agent returned an empty response)'
         : `Task failed: ${result.error || 'Unknown error'}`
       if (!result.ok && controller.signal.aborted && !execState.stoppedByUser) {
-        rawReplyText += `\n\n⏱️ 已达到任务超时限制（${params.bot.timeoutSec}s）。可在面板「回复形态与限额」调高。`
+        rawReplyText += `\n\n⏱️ 已达到任务超时限制（${effectiveTimeoutSec}s）。可在面板「回复形态与限额」调高。`
       }
 
       const mediaOut = result.ok
@@ -2105,7 +2564,9 @@ export class MessagePipeline {
             chatType: params.chatType,
             threadId: params.threadId,
             senderOpenId: params.senderOpenId,
-            messageId: params.replyToMessageId ?? ''
+            messageId: params.replyToMessageId ?? '',
+            replyToMessageId: params.replyToMessageId,
+            replyInThread
           })
         : null
 
@@ -2124,7 +2585,43 @@ export class MessagePipeline {
 
       // Only AI-generated, topic-specific quick replies are shown. No generic
       // fallback: if the model emitted no <followups> tag, no bubbles appear.
-      const suggestions = result.ok ? parsedReply.suggestions : []
+      let suggestions = result.ok ? parsedReply.suggestions : []
+
+      const footer =
+        params.bot.showModelAndDuration !== false
+          ? `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`
+          : undefined
+
+      let cardTitle = result.ok ? params.bot.name : `${params.bot.name} · Error`
+      let cardBody = rawReplyText
+      let cardFooter = footer
+      let cardExtraElements: Record<string, unknown>[] = []
+
+      const skipEmptyFileOnlyReply =
+        !rawReplyText &&
+        mediaOut.uploadedFiles.length > 0 &&
+        mediaOut.uploadedImages.length === 0
+      const willRenderCard =
+        !suppressDefaultReply &&
+        (Boolean(streamingCard) ||
+          (!skipEmptyFileOnlyReply && replyFormat !== 'markdown' && replyFormat !== 'text'))
+
+      if (willRenderCard && this.plugins && outboundHookBase) {
+        const cardHookOut = await this.plugins.runBeforeBuildCardHooks({
+          ...outboundHookBase,
+          prompt: params.prompt,
+          title: cardTitle,
+          body: cardBody,
+          status: result.ok ? 'done' : 'error',
+          ...(cardFooter !== undefined ? { footer: cardFooter } : {}),
+          suggestions
+        })
+        cardTitle = cardHookOut.title
+        cardBody = cardHookOut.body
+        cardFooter = cardHookOut.footer
+        suggestions = cardHookOut.suggestions
+        cardExtraElements = cardHookOut.extraElements
+      }
 
       const groupFollowUps =
         result.ok && replyFormat === 'card' && params.chatType !== 'p2p' && suggestions.length > 0
@@ -2137,32 +2634,47 @@ export class MessagePipeline {
             }
           : undefined
 
-      const footer =
-        params.bot.showModelAndDuration !== false
-          ? `${adapter.displayName}${modelLabel} · ${(durationMs / 1000).toFixed(1)}s`
-          : undefined
       let finalMessageId: string | undefined
 
       if (suppressDefaultReply) {
-        // Plugin suppressed the default reply (e.g. sent its own custom card)
+        // Plugin suppressed the default reply (e.g. sent its own custom card).
+        // If a streaming card was already opened, withdraw or finalize it so it never hangs.
+        if (streamingCard) {
+          let deleted = false
+          if (streamingCard.sentMessageId && params.client.im?.v1?.message?.delete) {
+            try {
+              await params.client.im.v1.message.delete({
+                path: { message_id: streamingCard.sentMessageId }
+              })
+              deleted = true
+            } catch {
+              deleted = false
+            }
+          }
+          if (!deleted) {
+            await streamingCard.finalize({
+              title: params.bot.name,
+              body: '默认回复已由插件接管。',
+              status: result.ok ? 'done' : 'error',
+              hideHeader: params.bot.hideCardHeader !== false
+            })
+          }
+        }
       } else if (streamingCard) {
         finalMessageId = await streamingCard.finalize({
-          title: result.ok ? params.bot.name : `${params.bot.name} · Error`,
-          body: rawReplyText,
+          title: cardTitle,
+          body: cardBody,
           status: result.ok ? 'done' : 'error',
-          footer,
+          footer: cardFooter,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount,
           steps: finalSteps,
           processNotes: result.processNotes ?? latestNotes,
           images: mediaOut.uploadedImages,
-          groupFollowUps
+          groupFollowUps,
+          ...(cardExtraElements.length > 0 ? { extraElements: cardExtraElements } : {})
         })
-      } else if (
-        !rawReplyText &&
-        mediaOut.uploadedFiles.length > 0 &&
-        mediaOut.uploadedImages.length === 0
-      ) {
+      } else if (skipEmptyFileOnlyReply) {
         // File attachments were already sent directly; skip sending an empty text card/bubble.
         finalMessageId = undefined
       } else if (replyFormat === 'markdown' || replyFormat === 'text') {
@@ -2188,23 +2700,24 @@ export class MessagePipeline {
           replyToMessageId: params.replyToMessageId,
           replyInThread,
           cardJson: buildReplyCard({
-            title: result.ok ? params.bot.name : `${params.bot.name} · Error`,
-            body: rawReplyText,
+            title: cardTitle,
+            body: cardBody,
             status: result.ok ? 'done' : 'error',
             hideHeader: params.bot.hideCardHeader !== false,
-            footer,
+            footer: cardFooter,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
             steps: finalSteps,
             processNotes: result.processNotes ?? latestNotes,
             images: mediaOut.uploadedImages,
-            groupFollowUps
+            groupFollowUps,
+            ...(cardExtraElements.length > 0 ? { extraElements: cardExtraElements } : {})
           })
         })
       }
 
       // Native follow-up bubbles work for text/post/card messages in P2P chats.
-      if (result.ok && params.chatType === 'p2p' && suggestions.length > 0) {
+      if (result.ok && !suppressDefaultReply && params.chatType === 'p2p' && suggestions.length > 0) {
         void pushFeishuFollowUps(params.client, finalMessageId, suggestions)
       }
 
@@ -2213,7 +2726,7 @@ export class MessagePipeline {
         void this.plugins.runAfterSendHooks({
           ...outboundHookBase,
           prompt: params.prompt,
-          replyText: rawReplyText,
+          replyText: willRenderCard ? cardBody : rawReplyText,
           ok: result.ok,
           durationMs,
           sentMessageId: finalMessageId
@@ -2227,6 +2740,24 @@ export class MessagePipeline {
           })
         }
       }
+
+      this.emitPluginEvent(
+        params.bot,
+        params.client,
+        result.ok ? 'task.completed' : 'task.failed',
+        {
+          taskId,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          senderOpenId: params.senderOpenId,
+          sessionKey: params.sessionKey,
+          agentId: adapter.id,
+          durationMs,
+          ok: result.ok,
+          ...(finalMessageId ? { sentMessageId: finalMessageId } : {}),
+          ...(!result.ok && result.error ? { error: result.error } : {})
+        }
+      )
 
       if (result.ok) {
         await this.sessions.markContextSynced(params.bot.id, params.sessionKey)
@@ -2295,7 +2826,39 @@ export class MessagePipeline {
       const durationMs = Date.now() - startedAt
       const errMsg = err instanceof Error ? err.message : String(err)
       this.logs.error('pipeline', `Task execution threw: ${errMsg}`, params.bot.id)
-      await this.botStore.recordTaskCompleted(params.bot.id, false, durationMs)
+      const stats = await this.botStore.recordTaskCompleted(params.bot.id, false, durationMs)
+      if (this.plugins) {
+        const errHookBase = this.makePluginHookBase({
+          bot: params.bot,
+          client: params.client,
+          stats,
+          sessionKey: params.sessionKey,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          threadId: params.threadId,
+          senderOpenId: params.senderOpenId,
+          messageId: params.replyToMessageId ?? '',
+          replyToMessageId: params.replyToMessageId,
+          replyInThread
+        })
+        void this.plugins.runErrorHooks({
+          ...errHookBase,
+          prompt: params.prompt,
+          error: errMsg,
+          durationMs
+        })
+      }
+      this.emitPluginEvent(params.bot, params.client, 'task.failed', {
+        taskId,
+        chatId: params.chatId,
+        chatType: params.chatType,
+        senderOpenId: params.senderOpenId,
+        sessionKey: params.sessionKey,
+        agentId: adapter.id,
+        durationMs,
+        ok: false,
+        error: errMsg
+      })
       await notifyUser(this.orca, `Feishu Bot "${params.bot.name}" — Error`, errMsg)
 
       const fallbackMsg = 'Sorry, an internal error occurred while running the agent.'
@@ -2606,6 +3169,15 @@ export class MessagePipeline {
           promptPreview: isRecalled
             ? `[Recalled] Task (${rec.prompt.length} chars)`
             : `[Stopped] Task (${rec.prompt.length} chars)`
+        })
+        this.emitPluginEvent(bot, client, 'task.cancelled', {
+          taskId: rec.id,
+          chatId: rec.chatId,
+          chatType: rec.chatType,
+          senderOpenId: rec.senderOpenId,
+          sessionKey: rec.sessionKey,
+          reason: execState.stopReason ?? 'user',
+          durationMs: Date.now() - rec.startedAt
         })
         return
       }

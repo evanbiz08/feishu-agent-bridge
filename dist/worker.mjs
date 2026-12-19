@@ -137226,12 +137226,19 @@ var FeishuBotManager = class {
     });
     const markConnected = /* @__PURE__ */ __name(() => {
       if (managed.stopped) return;
+      const connectedAt = Date.now();
       this.logs.info("feishu", `WebSocket connected for "${config.name}" (${config.domain})`, botId);
       this.emitRuntime(botId, {
         state: "connected",
-        connectedAt: Date.now(),
+        connectedAt,
         reconnectAttempt: 0,
         activeTasks: this.getRuntime(botId).activeTasks
+      });
+      const latestCfg = this.botStore.getConfig(botId) ?? config;
+      void this.plugins.runEventHooks({
+        bot: latestCfg,
+        event: "bot.connected",
+        payload: { connectedAt, domain: latestCfg.domain }
       });
     }, "markConnected");
     const wsClient = new Lark2.WSClient({
@@ -137299,6 +137306,14 @@ var FeishuBotManager = class {
         this.deduper.markIfNew(`${botId}::${messageId}`);
         try {
           await this.handlers.onMessageRecalled?.(botId, messageId, chatId);
+          const latestCfg = this.botStore.getConfig(botId);
+          if (latestCfg) {
+            void this.plugins.runEventHooks({
+              bot: latestCfg,
+              event: "message.recalled",
+              payload: { messageId, ...chatId ? { chatId } : {} }
+            });
+          }
         } catch (err) {
           this.logs.error("feishu", `Unhandled error handling recalled message ${messageId}: ${String(err)}`, botId);
         }
@@ -137308,12 +137323,18 @@ var FeishuBotManager = class {
         const latestCfg = this.botStore.getConfig(botId);
         if (!latestCfg?.enabled) return {};
         const evt = rawData;
-        const val = evt?.action?.value;
-        if (!val || typeof val.action !== "string") {
+        const rawVal = evt?.action?.value;
+        const val = rawVal && typeof rawVal === "object" && !Array.isArray(rawVal) ? rawVal : void 0;
+        const actionNameStr = typeof val?.action === "string" ? val.action.trim() : "";
+        const hasFormOrOption = Boolean(evt?.action?.form_value && typeof evt.action.form_value === "object") || typeof evt?.action?.option === "string" || typeof evt?.action?.name === "string";
+        if (!actionNameStr && !val && !hasFormOrOption) {
           return { toast: { type: "warning", content: "Invalid action payload" } };
         }
         try {
-          if (val.action === "fab_stop_task" && typeof val.sessionKey === "string") {
+          if (actionNameStr === "fab_stop_task") {
+            if (typeof val?.sessionKey !== "string") {
+              return { toast: { type: "warning", content: "Invalid action payload" } };
+            }
             return await this.handlers.onCardAction(latestCfg, client, {
               botId,
               action: "fab_stop_task",
@@ -137322,8 +137343,8 @@ var FeishuBotManager = class {
               openMessageId: evt.context?.open_message_id
             });
           }
-          if (val.action === "fab_switch_workspace") {
-            const workspaceId = typeof evt.action?.option === "string" && evt.action.option.trim() ? evt.action.option.trim() : typeof val.workspaceId === "string" ? val.workspaceId.trim() : "";
+          if (actionNameStr === "fab_switch_workspace") {
+            const workspaceId = typeof evt.action?.option === "string" && evt.action.option.trim() ? evt.action.option.trim() : typeof val?.workspaceId === "string" ? val.workspaceId.trim() : "";
             if (!workspaceId) {
               return { toast: { type: "warning", content: "\u672A\u9009\u62E9\u6709\u6548\u5DE5\u4F5C\u533A" } };
             }
@@ -137335,7 +137356,13 @@ var FeishuBotManager = class {
               openMessageId: evt.context?.open_message_id
             });
           }
-          if (val.action === "followup" && typeof val.prompt === "string") {
+          if (actionNameStr.startsWith("fab_")) {
+            return { toast: { type: "warning", content: "Unknown reserved host action" } };
+          }
+          if (actionNameStr === "followup") {
+            if (typeof val?.prompt !== "string") {
+              return { toast: { type: "warning", content: "Invalid action payload" } };
+            }
             if (evt.context?.open_chat_id && val.chatId && evt.context.open_chat_id !== val.chatId) {
               return { toast: { type: "warning", content: "\u8BF7\u5728\u539F\u4F1A\u8BDD\u4E2D\u4F7F\u7528\u5FEB\u6377\u8FFD\u95EE\u3002" } };
             }
@@ -137353,15 +137380,31 @@ var FeishuBotManager = class {
               openMessageId: evt.context?.open_message_id
             });
           }
-          if (val.action !== "approve" && val.action !== "reject" || typeof val.token !== "string") {
-            return { toast: { type: "warning", content: "Invalid action payload" } };
+          if (actionNameStr === "approve" || actionNameStr === "reject") {
+            if (typeof val?.token !== "string") {
+              return { toast: { type: "warning", content: "Invalid action payload" } };
+            }
+            return await this.handlers.onCardAction(latestCfg, client, {
+              botId,
+              action: actionNameStr,
+              token: val.token,
+              operatorOpenId: evt.operator?.open_id ?? "",
+              openMessageId: evt.context?.open_message_id
+            });
           }
+          const customAction = actionNameStr || (typeof evt.action?.name === "string" && evt.action.name.trim() ? evt.action.name.trim() : "custom");
           return await this.handlers.onCardAction(latestCfg, client, {
             botId,
-            action: val.action,
-            token: val.token,
+            action: "custom",
+            customAction,
+            actionValue: val ?? {},
+            ...typeof evt.action?.option === "string" ? { selectedOption: evt.action.option } : {},
+            ...evt.action?.form_value && typeof evt.action.form_value === "object" ? { formValue: evt.action.form_value } : {},
+            ...typeof evt.action?.tag === "string" ? { actionTag: evt.action.tag } : {},
+            ...typeof evt.action?.name === "string" ? { actionName: evt.action.name } : {},
             operatorOpenId: evt.operator?.open_id ?? "",
-            openMessageId: evt.context?.open_message_id
+            openMessageId: evt.context?.open_message_id,
+            openChatId: evt.context?.open_chat_id
           });
         } catch (err) {
           this.logs.error("feishu", `Card action error: ${String(err)}`, botId);
@@ -137390,6 +137433,14 @@ var FeishuBotManager = class {
       activeTasks: this.getRuntime(botId).activeTasks
     });
     void notifyUser(this.orca, `Feishu Bot "${botName}"`, errMsg);
+    const latestCfg = this.botStore.getConfig(botId);
+    if (latestCfg) {
+      void this.plugins.runEventHooks({
+        bot: latestCfg,
+        event: "bot.error",
+        payload: { error: errMsg }
+      });
+    }
   }
   closeConnection(botId) {
     const existing = this.connections.get(botId);
@@ -137403,6 +137454,7 @@ var FeishuBotManager = class {
     }
   }
   stopBot(botId) {
+    const hadConn = this.connections.has(botId);
     this.closeConnection(botId);
     this.botStartedAtMs.delete(botId);
     this.emitRuntime(botId, {
@@ -137410,6 +137462,16 @@ var FeishuBotManager = class {
       reconnectAttempt: 0,
       activeTasks: 0
     });
+    if (hadConn) {
+      const latestCfg = this.botStore.getConfig(botId);
+      if (latestCfg) {
+        void this.plugins.runEventHooks({
+          bot: latestCfg,
+          event: "bot.disconnected",
+          payload: { stoppedAt: Date.now() }
+        });
+      }
+    }
   }
   async syncAllEnabled() {
     for (const cfg of this.botStore.listConfigs()) {
@@ -138187,6 +138249,13 @@ function buildReplyCard(params) {
         }
       ]
     });
+  }
+  if (params.extraElements && params.extraElements.length > 0) {
+    for (const el of params.extraElements) {
+      if (el && typeof el === "object" && !Array.isArray(el)) {
+        trailingElements.push(el);
+      }
+    }
   }
   if (params.footer) {
     trailingElements.push({
@@ -140321,12 +140390,67 @@ var MessagePipeline = class {
           cardJson: JSON.stringify(card)
         });
       }, "sendCard"),
+      patchCard: /* @__PURE__ */ __name(async (targetMsgId, card) => {
+        await patchCardMessage(params.client, targetMsgId, JSON.stringify(card));
+      }, "patchCard"),
       sendMessage: /* @__PURE__ */ __name(async (targetChatId, text) => {
         await sendTextReply(params.client, {
           chatId: targetChatId,
           text
         });
-      }, "sendMessage")
+      }, "sendMessage"),
+      addReaction: /* @__PURE__ */ __name(async (emojiType, targetMsgId) => {
+        const msgId = targetMsgId || params.messageId;
+        if (!msgId || !emojiType.trim()) return void 0;
+        const res = await params.client.im.v1.messageReaction.create({
+          path: { message_id: msgId },
+          data: { reaction_type: { emoji_type: emojiType.trim() } }
+        });
+        return res?.data?.reaction_id;
+      }, "addReaction"),
+      removeReaction: /* @__PURE__ */ __name(async (reactionId, targetMsgId) => {
+        const msgId = targetMsgId || params.messageId;
+        if (!msgId || !reactionId.trim()) return;
+        await params.client.im.v1.messageReaction.delete({
+          path: { message_id: msgId, reaction_id: reactionId.trim() }
+        });
+      }, "removeReaction"),
+      sendFile: /* @__PURE__ */ __name(async (filePath, fileName) => {
+        await sendFeishuFileAttachment({
+          client: params.client,
+          chatId: params.chatId,
+          replyToMessageId,
+          replyInThread,
+          filePath,
+          fileName: fileName?.trim() || path11.basename(filePath)
+        });
+      }, "sendFile"),
+      sendImage: /* @__PURE__ */ __name(async (filePath) => {
+        const buf = await readVerifiedRegularFile(filePath, 10 * 1024 * 1024);
+        if (!buf) throw new Error("Refused to upload unreadable, oversized, or sensitive image");
+        const res = await params.client.im.v1.image.create({
+          data: { image_type: "message", image: buf }
+        });
+        const imageKey = res?.image_key ?? res?.data?.image_key;
+        if (!imageKey) throw new Error("Feishu im.v1.image.create returned no image_key");
+        const content = JSON.stringify({ image_key: imageKey });
+        if (replyToMessageId) {
+          const r = await params.client.im.v1.message.reply({
+            path: { message_id: replyToMessageId },
+            data: {
+              msg_type: "image",
+              content,
+              ...replyInThread ? { reply_in_thread: true } : {}
+            }
+          });
+          return r?.data?.message_id;
+        }
+        const c = await params.client.im.v1.message.create({
+          params: { receive_id_type: "chat_id" },
+          data: { receive_id: params.chatId, msg_type: "image", content }
+        });
+        return c?.data?.message_id;
+      }, "sendImage")
     };
   }
   async handleIncomingMessage(bot, client, incoming) {
@@ -140351,13 +140475,46 @@ var MessagePipeline = class {
       );
       return;
     }
-    const ruleResult = evaluateTriggerRules(bot, incoming);
+    let ruleResult = evaluateTriggerRules(bot, incoming);
+    if (this.plugins) {
+      const isExplicitDeny = ruleResult.reason === "sender_denied" || ruleResult.reason === "chat_denied";
+      const accessOutcome = await this.plugins.runAccessCheckHooks({
+        bot,
+        chatId: incoming.chatId,
+        chatType: incoming.chatType,
+        ...incoming.threadId ? { threadId: incoming.threadId } : {},
+        ...incoming.senderOpenId ? { senderOpenId: incoming.senderOpenId } : {},
+        messageId: incoming.messageId,
+        mentionedBot: incoming.mentionedBot,
+        rawText: incoming.cleanText,
+        messageType: incoming.messageType,
+        defaultAllowed: ruleResult.allowed,
+        ...ruleResult.reason ? { defaultReason: ruleResult.reason } : {},
+        isExplicitDeny,
+        reply: /* @__PURE__ */ __name(async (text) => {
+          await sendTextReply(client, {
+            chatId: incoming.chatId,
+            replyToMessageId: incoming.messageId,
+            replyInThread: incoming.chatType === "topic",
+            text
+          });
+        }, "reply")
+      });
+      ruleResult = accessOutcome;
+    }
     if (!ruleResult.allowed) {
       this.logs.info(
         "rules",
         `Ignored ${incoming.chatType} message (${ruleResult.reason ?? "filtered"})`,
         bot.id
       );
+      this.emitPluginEvent(bot, client, "message.filtered", {
+        messageId: incoming.messageId,
+        chatId: incoming.chatId,
+        chatType: incoming.chatType,
+        ...incoming.senderOpenId ? { senderOpenId: incoming.senderOpenId } : {},
+        reason: ruleResult.reason ?? "filtered"
+      });
       return;
     }
     if (signal.aborted) return;
@@ -140476,6 +140633,38 @@ var MessagePipeline = class {
         return;
       }
     }
+    let enrichedPromptText = enriched.promptText.trim();
+    if (this.plugins) {
+      const afterEnrich = await this.plugins.runAfterEnrichHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId,
+          replyToMessageId,
+          replyInThread
+        }),
+        rawText: effectiveMsg.cleanText.trim(),
+        promptText: enrichedPromptText,
+        ...enriched.voiceTranscript !== void 0 ? { voiceTranscript: enriched.voiceTranscript } : {},
+        downloadedImages: enriched.downloadedImages,
+        downloadedFiles: enriched.downloadedFiles,
+        docImages: enriched.docImages,
+        docCount: enriched.docCount,
+        ...enriched.mergedCount !== void 0 ? { mergedCount: enriched.mergedCount } : {},
+        warnings: enriched.warnings
+      });
+      if (afterEnrich.intercepted) {
+        return;
+      }
+      enrichedPromptText = afterEnrich.promptText.trim();
+      pluginExtraContexts.push(...afterEnrich.extraContexts);
+    }
     if (this.isChatBusy(bot.id, sessionKey)) {
       await sendTextReply(client, {
         chatId: msg.chatId,
@@ -140485,7 +140674,7 @@ var MessagePipeline = class {
       });
       return;
     }
-    const basePromptText = enriched.promptText.trim();
+    const basePromptText = enrichedPromptText;
     let promptText = pluginExtraContexts.length > 0 && basePromptText ? `${pluginExtraContexts.join("\n\n")}
 
 ${basePromptText}` : basePromptText;
@@ -140525,28 +140714,6 @@ ${enriched.warnings.join("\n")}` : "";
       });
       return;
     }
-    if (this.plugins) {
-      const beforeOutcome = await this.plugins.runBeforePromptHooks({
-        ...this.makePluginHookBase({
-          bot,
-          client,
-          stats,
-          sessionKey,
-          chatId: msg.chatId,
-          chatType: msg.chatType,
-          threadId: msg.threadId,
-          senderOpenId: msg.senderOpenId,
-          messageId: msg.messageId,
-          replyToMessageId,
-          replyInThread
-        }),
-        prompt: promptText
-      });
-      if (beforeOutcome.aborted) {
-        return;
-      }
-      promptText = beforeOutcome.prompt;
-    }
     let quotedMessageContext;
     if (promptText && msg.parentMessageId) {
       const quoted = await fetchQuotedMessageContext({
@@ -140563,6 +140730,30 @@ ${enriched.warnings.join("\n")}` : "";
         readFile: contextMedia.readAttachment
       });
       if (quoted) quotedMessageContext = quoted;
+    }
+    if (this.plugins) {
+      const beforeOutcome = await this.plugins.runBeforePromptHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats,
+          sessionKey,
+          chatId: msg.chatId,
+          chatType: msg.chatType,
+          threadId: msg.threadId,
+          senderOpenId: msg.senderOpenId,
+          messageId: msg.messageId,
+          replyToMessageId,
+          replyInThread
+        }),
+        prompt: promptText,
+        ...recentChatContext !== void 0 ? { recentChatContext } : {},
+        ...quotedMessageContext !== void 0 ? { quotedMessageContext } : {}
+      });
+      if (beforeOutcome.aborted) {
+        return;
+      }
+      promptText = beforeOutcome.prompt;
     }
     if (signal.aborted) return;
     await this.dispatchPrompt({
@@ -140629,7 +140820,61 @@ ${enriched.warnings.join("\n")}` : "";
     const cwd = matchedWs?.path || bot.cwd.trim() || wsInfo.defaultCwd;
     const inheritedAgent = matchedWs?.defaultAgentId && (botEnv !== "local" || this.agents.getAdapter(matchedWs.defaultAgentId)) ? matchedWs.defaultAgentId : "";
     const resolvedAgentHint = agentId || inheritedAgent || this.agents.getDefaultAvailableId();
-    const agentLabel = this.agents.displayNameOf(resolvedAgentHint);
+    let finalAgentId = resolvedAgentHint;
+    let finalModel = effectiveModel;
+    let finalWorkspaceId = workspaceId;
+    let finalMatchedWs = matchedWs;
+    let finalCwd = cwd;
+    let finalSafetyMode = bot.safetyMode;
+    let finalTimeoutSec = bot.timeoutSec;
+    let systemPromptOverride;
+    if (this.plugins) {
+      const baseSystemPrompt = buildContextPrompt(bot, cwd);
+      const routeOutcome = await this.plugins.runResolveAgentRouteHooks({
+        ...this.makePluginHookBase({
+          bot,
+          client,
+          stats: this.botStore.getStats(bot.id),
+          sessionKey,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          threadId: params.threadId,
+          senderOpenId: params.senderOpenId,
+          messageId: params.replyToMessageId ?? "",
+          replyToMessageId: params.replyToMessageId,
+          replyInThread
+        }),
+        prompt: params.prompt,
+        agentId: finalAgentId,
+        ...finalModel !== void 0 ? { model: finalModel } : {},
+        ...finalWorkspaceId ? { workspaceId: finalWorkspaceId } : {},
+        cwd: finalCwd,
+        systemPrompt: baseSystemPrompt,
+        safetyMode: finalSafetyMode,
+        replyFormat: bot.replyFormat ?? "card",
+        timeoutSec: finalTimeoutSec
+      });
+      if (routeOutcome.agentId && this.agents.getAdapter(routeOutcome.agentId)) {
+        finalAgentId = routeOutcome.agentId;
+      }
+      finalModel = routeOutcome.model;
+      if ((routeOutcome.workspaceId ?? "") !== finalWorkspaceId) {
+        finalWorkspaceId = routeOutcome.workspaceId ?? "";
+        finalMatchedWs = finalWorkspaceId ? envWorkspaces.find((w) => w.id === finalWorkspaceId) : void 0;
+        if (finalMatchedWs?.path && routeOutcome.cwd === cwd) {
+          finalCwd = finalMatchedWs.path;
+        }
+      }
+      if (routeOutcome.cwd !== cwd) {
+        finalCwd = routeOutcome.cwd;
+      }
+      if (routeOutcome.systemPrompt !== baseSystemPrompt) {
+        systemPromptOverride = routeOutcome.systemPrompt;
+      }
+      finalSafetyMode = routeOutcome.safetyMode;
+      finalTimeoutSec = routeOutcome.timeoutSec;
+    }
+    const finalAgentLabel = this.agents.displayNameOf(finalAgentId);
     if (this.isChatBusy(bot.id, sessionKey)) {
       await sendTextReply(client, {
         chatId: params.chatId,
@@ -140639,7 +140884,7 @@ ${enriched.warnings.join("\n")}` : "";
       });
       return;
     }
-    if (bot.safetyMode === "confirm" && params.replyToMessageId) {
+    if (finalSafetyMode === "confirm" && params.replyToMessageId) {
       await this.requestUserConfirmation({
         bot,
         client,
@@ -140651,13 +140896,13 @@ ${enriched.warnings.join("\n")}` : "";
         isTopLevelGroupMention: params.isTopLevelGroupMention === true,
         senderOpenId: params.senderOpenId,
         sessionKey,
-        agentId: resolvedAgentHint,
-        agentName: agentLabel,
-        model: effectiveModel,
-        workspaceId,
-        workspaceSelector: matchedWs?.selector,
-        workspaceName: matchedWs?.name,
-        cwd,
+        agentId: finalAgentId,
+        agentName: finalAgentLabel,
+        model: finalModel,
+        workspaceId: finalWorkspaceId,
+        workspaceSelector: finalMatchedWs?.selector,
+        workspaceName: finalMatchedWs?.name,
+        cwd: finalCwd,
         prompt: params.prompt,
         recentChatContext: params.recentChatContext,
         quotedMessageContext: params.quotedMessageContext,
@@ -140665,7 +140910,10 @@ ${enriched.warnings.join("\n")}` : "";
         mergedCount: params.mergedCount,
         hasImages: params.hasImages,
         isMergeForward: params.isMergeForward,
-        triggerTimeMs: params.triggerTimeMs
+        triggerTimeMs: params.triggerTimeMs,
+        ...systemPromptOverride !== void 0 ? { systemPromptOverride } : {},
+        safetyModeOverride: finalSafetyMode,
+        timeoutSecOverride: finalTimeoutSec
       });
       return;
     }
@@ -140679,12 +140927,12 @@ ${enriched.warnings.join("\n")}` : "";
       replyInThread,
       senderOpenId: params.senderOpenId,
       sessionKey,
-      agentId: resolvedAgentHint,
-      model: effectiveModel,
-      workspaceId,
-      workspaceSelector: matchedWs?.selector,
-      workspaceName: matchedWs?.name,
-      cwd,
+      agentId: finalAgentId,
+      model: finalModel,
+      workspaceId: finalWorkspaceId,
+      workspaceSelector: finalMatchedWs?.selector,
+      workspaceName: finalMatchedWs?.name,
+      cwd: finalCwd,
       prompt: params.prompt,
       recentChatContext: params.recentChatContext,
       quotedMessageContext: params.quotedMessageContext,
@@ -140692,7 +140940,10 @@ ${enriched.warnings.join("\n")}` : "";
       mergedCount: params.mergedCount,
       hasImages: params.hasImages,
       isMergeForward: params.isMergeForward,
-      triggerTimeMs: params.triggerTimeMs
+      triggerTimeMs: params.triggerTimeMs,
+      ...systemPromptOverride !== void 0 ? { systemPromptOverride } : {},
+      safetyModeOverride: finalSafetyMode,
+      timeoutSecOverride: finalTimeoutSec
     });
   }
   isChatBusy(botId, sessionKey) {
@@ -140843,7 +141094,45 @@ ${enriched.warnings.join("\n")}` : "";
       sessions: jsonClean(this.sessions.listByBot(bot.id))
     });
   }
+  emitPluginEvent(bot, client, event2, payload) {
+    if (!this.plugins) return;
+    void this.plugins.runEventHooks({
+      bot,
+      event: event2,
+      payload,
+      ...client ? {
+        sendMessage: /* @__PURE__ */ __name(async (targetChatId, text) => {
+          await sendTextReply(client, { chatId: targetChatId, text });
+        }, "sendMessage"),
+        sendCard: /* @__PURE__ */ __name(async (targetChatId, card) => {
+          await sendCardReply(client, {
+            chatId: targetChatId,
+            cardJson: JSON.stringify(card)
+          });
+        }, "sendCard"),
+        sendMarkdownCard: /* @__PURE__ */ __name(async (targetChatId, title, markdown, footer) => {
+          await sendCardReply(client, {
+            chatId: targetChatId,
+            cardJson: buildReplyCard({
+              title,
+              body: markdown,
+              status: "done",
+              hideHeader: bot.hideCardHeader !== false,
+              ...footer ? { footer } : {}
+            })
+          });
+        }, "sendMarkdownCard")
+      } : {}
+    });
+  }
   async handleBuiltinCommand(bot, client, msg, sessionKey, cmd) {
+    this.emitPluginEvent(bot, client, "command.builtin", {
+      command: cmd.kind,
+      chatId: msg.chatId,
+      chatType: msg.chatType,
+      ...msg.senderOpenId ? { senderOpenId: msg.senderOpenId } : {},
+      sessionKey
+    });
     const replyInThread = msg.chatType === "topic";
     const reply = /* @__PURE__ */ __name((text) => sendTextReply(client, {
       chatId: msg.chatId,
@@ -140976,9 +141265,23 @@ ${enriched.warnings.join("\n")}` : "";
       isMergeForward: params.isMergeForward,
       triggerTimeMs: params.triggerTimeMs,
       createdAt: Date.now(),
-      taskId
+      taskId,
+      ...params.systemPromptOverride !== void 0 ? { systemPromptOverride: params.systemPromptOverride } : {},
+      ...params.safetyModeOverride !== void 0 ? { safetyModeOverride: params.safetyModeOverride } : {},
+      ...params.timeoutSecOverride !== void 0 ? { timeoutSecOverride: params.timeoutSecOverride } : {}
     };
     this.pendingConfirms.set(token, pending);
+    this.emitPluginEvent(params.bot, params.client, "confirm.requested", {
+      taskId,
+      token,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      senderOpenId: params.senderOpenId,
+      sessionKey: params.sessionKey,
+      agentId: params.agentId,
+      ...params.model ? { model: params.model } : {},
+      cwd: params.cwd
+    });
     this.upsertTask({
       id: taskId,
       botId: params.bot.id,
@@ -141055,7 +141358,17 @@ ${enriched.warnings.join("\n")}` : "";
       }
       if (state !== "done" && state !== "blocked" && state !== "waiting") continue;
       const bot = this.botStore.getConfig(rec.botId);
-      if (!bot?.enabled || bot.proactiveAlerts === false || rec.paused) continue;
+      if (!bot?.enabled) continue;
+      this.emitPluginEvent(bot, this.botManager?.getClient(bot.id), "orca.status.changed", {
+        sessionId,
+        sessionKey: rec.sessionKey,
+        chatId: rec.chatId,
+        chatType: rec.chatType,
+        state,
+        ...outcome ? { outcome } : {},
+        ...event2.title ? { title: event2.title } : {}
+      });
+      if (bot.proactiveAlerts === false || rec.paused) continue;
       const topicDone = state === "done" && rec.chatType !== "group" && rec.orcaSurface === "chat";
       const running = this.runningChats.get(`${bot.id}::${rec.sessionKey}`);
       if (running && topicDone) {
@@ -141139,18 +141452,76 @@ ${enriched.warnings.join("\n")}` : "";
     }
   }
   async handleCardAction(bot, client, payload) {
-    if (this.plugins && payload.action && !payload.action.startsWith("fab_") && payload.action !== "approve" && payload.action !== "reject") {
-      const pluginRes = await this.plugins.runCardActionHooks({
-        bot,
-        actionValue: payload,
-        operatorOpenId: payload.operatorOpenId,
-        openMessageId: payload.openMessageId,
-        sendMessage: /* @__PURE__ */ __name(async (targetChatId, text) => {
-          await sendTextReply(client, { chatId: targetChatId, text });
-        }, "sendMessage")
-      });
-      if (pluginRes.handled) {
-        return pluginRes.toast ? { toast: { type: "info", content: pluginRes.toast } } : {};
+    if (payload.action === "custom" || payload.action === "followup") {
+      if (this.plugins) {
+        const pluginRes = await this.plugins.runCardActionHooks({
+          bot,
+          action: payload.action === "custom" ? payload.customAction : "followup",
+          actionValue: payload.action === "custom" ? payload.actionValue : payload,
+          ...payload.action === "custom" && payload.selectedOption !== void 0 ? { selectedOption: payload.selectedOption } : {},
+          ...payload.action === "custom" && payload.formValue !== void 0 ? { formValue: payload.formValue } : {},
+          ...payload.action === "custom" && payload.actionTag !== void 0 ? { actionTag: payload.actionTag } : {},
+          ...payload.action === "custom" && payload.actionName !== void 0 ? { actionName: payload.actionName } : {},
+          operatorOpenId: payload.operatorOpenId,
+          openMessageId: payload.openMessageId,
+          ...payload.action === "custom" && payload.openChatId !== void 0 ? { openChatId: payload.openChatId } : payload.action === "followup" ? { openChatId: payload.chatId } : {},
+          sendMessage: /* @__PURE__ */ __name(async (targetChatId, text) => {
+            await sendTextReply(client, { chatId: targetChatId, text });
+          }, "sendMessage"),
+          sendCard: /* @__PURE__ */ __name(async (targetChatId, card) => {
+            await sendCardReply(client, {
+              chatId: targetChatId,
+              cardJson: JSON.stringify(card)
+            });
+          }, "sendCard"),
+          sendMarkdownCard: /* @__PURE__ */ __name(async (targetChatId, title, markdown, footer) => {
+            await sendCardReply(client, {
+              chatId: targetChatId,
+              cardJson: buildReplyCard({
+                title,
+                body: markdown,
+                status: "done",
+                hideHeader: bot.hideCardHeader !== false,
+                ...footer ? { footer } : {}
+              })
+            });
+          }, "sendMarkdownCard"),
+          patchCard: /* @__PURE__ */ __name(async (targetMessageId, card) => {
+            await patchCardMessage(client, targetMessageId, JSON.stringify(card));
+          }, "patchCard"),
+          dispatchPrompt: /* @__PURE__ */ __name(async (req) => {
+            const targetChatType = req.chatType ?? "p2p";
+            const targetSessionKey = makeSessionKey(
+              targetChatType,
+              req.chatId,
+              payload.operatorOpenId,
+              req.threadId,
+              bot.shareGroupSession
+            );
+            void this.dispatchPrompt({
+              bot,
+              client,
+              chatId: req.chatId,
+              chatType: targetChatType,
+              ...req.threadId ? { threadId: req.threadId } : {},
+              ...req.replyToMessageId ?? payload.openMessageId ? { replyToMessageId: req.replyToMessageId ?? payload.openMessageId } : {},
+              senderOpenId: payload.operatorOpenId || "unknown_user",
+              sessionKey: targetSessionKey,
+              prompt: req.prompt.trim()
+            }).catch((err) => {
+              this.logs.error("pipeline", `Plugin card dispatchPrompt failed: ${String(err)}`, bot.id);
+            });
+          }, "dispatchPrompt")
+        });
+        if (pluginRes.handled) {
+          return {
+            ...pluginRes.toast ? { toast: { type: pluginRes.toastType ?? "info", content: pluginRes.toast } } : {},
+            ...pluginRes.card ? { card: { type: "raw", data: pluginRes.card } } : {}
+          };
+        }
+      }
+      if (payload.action === "custom") {
+        return { toast: { type: "warning", content: "\u672A\u627E\u5230\u5904\u7406\u8BE5\u5361\u7247\u64CD\u4F5C\u7684\u5DF2\u542F\u7528\u63D2\u4EF6" } };
       }
     }
     if (payload.action === "fab_stop_task") {
@@ -141284,6 +141655,14 @@ ${enriched.warnings.join("\n")}` : "";
     const adapter = this.agents.getAdapter(pending.agentId);
     const preview = pending.prompt.length > 160 ? `${pending.prompt.slice(0, 160)}\u2026` : pending.prompt;
     if (payload.action === "reject") {
+      this.emitPluginEvent(bot, client, "confirm.rejected", {
+        taskId: pending.taskId,
+        token: payload.token,
+        chatId: pending.chatId,
+        chatType: pending.chatType,
+        operatorOpenId: payload.operatorOpenId,
+        sessionKey: pending.sessionKey
+      });
       this.upsertTask({
         id: pending.taskId,
         botId: bot.id,
@@ -141328,6 +141707,14 @@ ${enriched.warnings.join("\n")}` : "";
       });
       return { toast: { type: "warning", content: "\u673A\u5668\u4EBA\u6267\u884C\u73AF\u5883\u5DF2\u66F4\u6362\uFF0C\u8BF7\u91CD\u65B0\u53D1\u9001\u63D0\u95EE\u3002" } };
     }
+    this.emitPluginEvent(bot, client, "confirm.approved", {
+      taskId: pending.taskId,
+      token: payload.token,
+      chatId: pending.chatId,
+      chatType: pending.chatType,
+      operatorOpenId: payload.operatorOpenId,
+      sessionKey: pending.sessionKey
+    });
     void this.executeAgentTask({
       bot,
       client,
@@ -141352,7 +141739,10 @@ ${enriched.warnings.join("\n")}` : "";
       hasImages: pending.hasImages,
       isMergeForward: pending.isMergeForward,
       triggerTimeMs: pending.triggerTimeMs,
-      existingTaskId: pending.taskId
+      existingTaskId: pending.taskId,
+      ...pending.systemPromptOverride !== void 0 ? { systemPromptOverride: pending.systemPromptOverride } : {},
+      ...pending.safetyModeOverride !== void 0 ? { safetyModeOverride: pending.safetyModeOverride } : {},
+      ...pending.timeoutSecOverride !== void 0 ? { timeoutSecOverride: pending.timeoutSecOverride } : {}
     }).catch((err) => {
       this.logs.error("pipeline", `Confirmed task failed: ${String(err)}`, bot.id);
     });
@@ -141377,6 +141767,22 @@ ${enriched.warnings.join("\n")}` : "";
     for (const [token, item] of this.pendingConfirms.entries()) {
       if (now - item.createdAt > CONFIRM_TTL_MS) {
         this.pendingConfirms.delete(token);
+        const expiredBot = this.botStore.getConfig(item.botId);
+        if (expiredBot) {
+          this.emitPluginEvent(
+            expiredBot,
+            this.botManager?.getClient(item.botId),
+            "confirm.expired",
+            {
+              taskId: item.taskId,
+              token,
+              chatId: item.chatId,
+              chatType: item.chatType,
+              senderOpenId: item.senderOpenId,
+              sessionKey: item.sessionKey
+            }
+          );
+        }
       }
     }
   }
@@ -141411,9 +141817,22 @@ ${enriched.warnings.join("\n")}` : "";
     if (triggerMessageId) {
       this.runningByMessageId.set(`${params.bot.id}::${triggerMessageId}`, { sessionKey: params.sessionKey });
     }
-    const timeoutMs = params.bot.timeoutSec * 1e3;
+    const effectiveSafetyMode = params.safetyModeOverride ?? params.bot.safetyMode;
+    const effectiveTimeoutSec = params.timeoutSecOverride ?? params.bot.timeoutSec;
+    const effectiveSystemPrompt = params.systemPromptOverride ?? buildContextPrompt(params.bot, params.cwd);
+    const timeoutMs = effectiveTimeoutSec * 1e3;
     const timeoutTimer = setTimeout(() => controller.abort(), timeoutMs);
     this.botManager.adjustActiveTasks(params.bot.id, 1);
+    this.emitPluginEvent(params.bot, params.client, "task.started", {
+      taskId,
+      chatId: params.chatId,
+      chatType: params.chatType,
+      senderOpenId: params.senderOpenId,
+      sessionKey: params.sessionKey,
+      agentId: adapter.id,
+      ...params.model ? { model: params.model } : {},
+      cwd: params.cwd
+    });
     this.upsertTask({
       id: taskId,
       botId: params.bot.id,
@@ -141447,7 +141866,7 @@ ${enriched.warnings.join("\n")}` : "";
       agentId: adapter.id,
       agentDisplayName: adapter.displayName,
       ...params.model ? { model: params.model } : {},
-      timeoutSec: params.bot.timeoutSec,
+      timeoutSec: effectiveTimeoutSec,
       cwd: params.cwd,
       environment,
       startedAt,
@@ -141480,7 +141899,7 @@ ${enriched.warnings.join("\n")}` : "";
           replyInThread,
           title: `${params.bot.name} \xB7 \u601D\u8003\u4E0E\u6267\u884C\u4E2D\u2026`,
           initialBody: "\u6B63\u5728\u8FDE\u63A5 Orca \u4F1A\u8BDD\u2026",
-          footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 ${params.bot.safetyMode}` : void 0,
+          footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 ${effectiveSafetyMode}` : void 0,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount,
           sessionKey: params.sessionKey
@@ -141510,28 +141929,60 @@ ${enriched.warnings.join("\n")}` : "";
       } catch {
       }
       const fileOutputContext = !existingBinding || injectSystemPrompt ? buildFeishuFileOutputInstruction(outputDir) : buildFeishuFileOutputFollowUpHint(outputDir);
-      const onStreamChunk = streamingCard ? (chunkText, update) => {
+      const hasPluginStreamHook = Boolean(
+        this.plugins?.hasEnabledHook(params.bot, "onAgentStream")
+      );
+      let lastPluginStreamAt = 0;
+      let lastPluginStepCount = 0;
+      const streamHookBase = hasPluginStreamHook && this.plugins ? this.makePluginHookBase({
+        bot: params.bot,
+        client: params.client,
+        stats: this.botStore.getStats(params.bot.id),
+        sessionKey: params.sessionKey,
+        chatId: params.chatId,
+        chatType: params.chatType,
+        threadId: params.threadId,
+        senderOpenId: params.senderOpenId,
+        messageId: params.replyToMessageId ?? "",
+        replyToMessageId: params.replyToMessageId,
+        replyInThread
+      }) : null;
+      const notifyPluginStream = /* @__PURE__ */ __name((chunkText) => {
+        if (!hasPluginStreamHook || !this.plugins || !streamHookBase) return;
+        const now = Date.now();
+        const stepCountChanged = latestSteps.length !== lastPluginStepCount;
+        if (!stepCountChanged && now - lastPluginStreamAt < 1200) return;
+        lastPluginStreamAt = now;
+        lastPluginStepCount = latestSteps.length;
+        void this.plugins.runAgentStreamHooks({
+          ...streamHookBase,
+          prompt: params.prompt,
+          textPreview: chunkText.slice(0, 600),
+          steps: [...latestSteps],
+          processNotes: [...latestNotes],
+          elapsedMs: now - startedAt
+        });
+      }, "notifyPluginStream");
+      const onStreamChunk = streamingCard || cot || hasPluginStreamHook ? (chunkText, update) => {
         if (update?.steps) latestSteps = update.steps;
         if (update?.notes) latestNotes = update.notes;
         if (cot) {
           const tool = [...latestSteps].reverse().find((step) => step.state === "running") ?? latestSteps[latestSteps.length - 1];
           if (tool) cot.showTool(tool.name);
         }
-        streamingCard.pushStreamUpdate({
-          title: `${params.bot.name} \xB7 \u601D\u8003\u4E0E\u6267\u884C\u4E2D\u2026`,
-          text: chunkText,
-          steps: update?.steps ?? latestSteps,
-          notes: update?.notes ?? latestNotes,
-          waitingForInput: update?.waitingForInput,
-          footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 running` : void 0,
-          voiceTranscript: params.voiceTranscript,
-          mergedCount: params.mergedCount
-        });
-      } : cot ? (_chunkText, update) => {
-        if (update?.steps) latestSteps = update.steps;
-        if (update?.notes) latestNotes = update.notes;
-        const tool = [...latestSteps].reverse().find((step) => step.state === "running") ?? latestSteps[latestSteps.length - 1];
-        if (tool) cot?.showTool(tool.name);
+        if (streamingCard) {
+          streamingCard.pushStreamUpdate({
+            title: `${params.bot.name} \xB7 \u601D\u8003\u4E0E\u6267\u884C\u4E2D\u2026`,
+            text: chunkText,
+            steps: update?.steps ?? latestSteps,
+            notes: update?.notes ?? latestNotes,
+            waitingForInput: update?.waitingForInput,
+            footer: params.bot.showModelAndDuration !== false ? `${adapter.displayName} \xB7 running` : void 0,
+            voiceTranscript: params.voiceTranscript,
+            mergedCount: params.mergedCount
+          });
+        }
+        notifyPluginStream(chunkText);
       } : void 0;
       const modelLabel = params.model ? ` (${params.model})` : "";
       const agentPrompt = composeAgentPrompt({
@@ -141543,7 +141994,7 @@ ${enriched.warnings.join("\n")}` : "";
       const result = await adapter.run(
         {
           prompt: [topicRules, fileOutputContext, agentPrompt].filter(Boolean).join("\n\n"),
-          systemPrompt: buildContextPrompt(params.bot, params.cwd),
+          systemPrompt: effectiveSystemPrompt,
           injectSystemPrompt,
           model: params.model,
           environment: params.bot.environment?.trim() || "local",
@@ -141553,7 +142004,7 @@ ${enriched.warnings.join("\n")}` : "";
           workspacePath: params.cwd,
           cwd: params.cwd,
           sessionKey: params.sessionKey,
-          safetyMode: params.bot.safetyMode,
+          safetyMode: effectiveSafetyMode,
           signal: controller.signal,
           orcaContext: {
             sessionTitle: /* @__PURE__ */ __name(() => newSessionTitle(
@@ -141643,6 +142094,15 @@ ${notice}`;
           createdAt: startedAt,
           promptPreview: isRecalled ? `[Recalled] Task (${params.prompt.length} chars)` : `[Stopped] Task (${params.prompt.length} chars)`
         });
+        this.emitPluginEvent(params.bot, params.client, "task.cancelled", {
+          taskId,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          senderOpenId: params.senderOpenId,
+          sessionKey: params.sessionKey,
+          reason: execState.stopReason ?? "user",
+          durationMs
+        });
         return;
       }
       const stats = await this.botStore.recordTaskCompleted(params.bot.id, result.ok, durationMs);
@@ -141651,7 +142111,7 @@ ${notice}`;
       if (!result.ok && controller.signal.aborted && !execState.stoppedByUser) {
         rawReplyText += `
 
-\u23F1\uFE0F \u5DF2\u8FBE\u5230\u4EFB\u52A1\u8D85\u65F6\u9650\u5236\uFF08${params.bot.timeoutSec}s\uFF09\u3002\u53EF\u5728\u9762\u677F\u300C\u56DE\u590D\u5F62\u6001\u4E0E\u9650\u989D\u300D\u8C03\u9AD8\u3002`;
+\u23F1\uFE0F \u5DF2\u8FBE\u5230\u4EFB\u52A1\u8D85\u65F6\u9650\u5236\uFF08${effectiveTimeoutSec}s\uFF09\u3002\u53EF\u5728\u9762\u677F\u300C\u56DE\u590D\u5F62\u6001\u4E0E\u9650\u989D\u300D\u8C03\u9AD8\u3002`;
       }
       const mediaOut = result.ok ? await extractAndUploadAgentMedia({
         client: params.client,
@@ -141690,7 +142150,9 @@ ${notice}`;
         chatType: params.chatType,
         threadId: params.threadId,
         senderOpenId: params.senderOpenId,
-        messageId: params.replyToMessageId ?? ""
+        messageId: params.replyToMessageId ?? "",
+        replyToMessageId: params.replyToMessageId,
+        replyInThread
       }) : null;
       let suppressDefaultReply = false;
       if (this.plugins && outboundHookBase) {
@@ -141704,7 +142166,30 @@ ${notice}`;
         rawReplyText = afterOutcome.replyText;
         suppressDefaultReply = afterOutcome.suppressed;
       }
-      const suggestions = result.ok ? parsedReply.suggestions : [];
+      let suggestions = result.ok ? parsedReply.suggestions : [];
+      const footer = params.bot.showModelAndDuration !== false ? `${adapter.displayName}${modelLabel} \xB7 ${(durationMs / 1e3).toFixed(1)}s` : void 0;
+      let cardTitle = result.ok ? params.bot.name : `${params.bot.name} \xB7 Error`;
+      let cardBody = rawReplyText;
+      let cardFooter = footer;
+      let cardExtraElements = [];
+      const skipEmptyFileOnlyReply = !rawReplyText && mediaOut.uploadedFiles.length > 0 && mediaOut.uploadedImages.length === 0;
+      const willRenderCard = !suppressDefaultReply && (Boolean(streamingCard) || !skipEmptyFileOnlyReply && replyFormat !== "markdown" && replyFormat !== "text");
+      if (willRenderCard && this.plugins && outboundHookBase) {
+        const cardHookOut = await this.plugins.runBeforeBuildCardHooks({
+          ...outboundHookBase,
+          prompt: params.prompt,
+          title: cardTitle,
+          body: cardBody,
+          status: result.ok ? "done" : "error",
+          ...cardFooter !== void 0 ? { footer: cardFooter } : {},
+          suggestions
+        });
+        cardTitle = cardHookOut.title;
+        cardBody = cardHookOut.body;
+        cardFooter = cardHookOut.footer;
+        suggestions = cardHookOut.suggestions;
+        cardExtraElements = cardHookOut.extraElements;
+      }
       const groupFollowUps = result.ok && replyFormat === "card" && params.chatType !== "p2p" && suggestions.length > 0 ? {
         botId: params.bot.id,
         chatId: params.chatId,
@@ -141712,23 +142197,44 @@ ${notice}`;
         threadId: params.threadId,
         suggestions
       } : void 0;
-      const footer = params.bot.showModelAndDuration !== false ? `${adapter.displayName}${modelLabel} \xB7 ${(durationMs / 1e3).toFixed(1)}s` : void 0;
       let finalMessageId;
       if (suppressDefaultReply) {
+        if (streamingCard) {
+          let deleted = false;
+          if (streamingCard.sentMessageId && params.client.im?.v1?.message?.delete) {
+            try {
+              await params.client.im.v1.message.delete({
+                path: { message_id: streamingCard.sentMessageId }
+              });
+              deleted = true;
+            } catch {
+              deleted = false;
+            }
+          }
+          if (!deleted) {
+            await streamingCard.finalize({
+              title: params.bot.name,
+              body: "\u9ED8\u8BA4\u56DE\u590D\u5DF2\u7531\u63D2\u4EF6\u63A5\u7BA1\u3002",
+              status: result.ok ? "done" : "error",
+              hideHeader: params.bot.hideCardHeader !== false
+            });
+          }
+        }
       } else if (streamingCard) {
         finalMessageId = await streamingCard.finalize({
-          title: result.ok ? params.bot.name : `${params.bot.name} \xB7 Error`,
-          body: rawReplyText,
+          title: cardTitle,
+          body: cardBody,
           status: result.ok ? "done" : "error",
-          footer,
+          footer: cardFooter,
           voiceTranscript: params.voiceTranscript,
           mergedCount: params.mergedCount,
           steps: finalSteps,
           processNotes: result.processNotes ?? latestNotes,
           images: mediaOut.uploadedImages,
-          groupFollowUps
+          groupFollowUps,
+          ...cardExtraElements.length > 0 ? { extraElements: cardExtraElements } : {}
         });
-      } else if (!rawReplyText && mediaOut.uploadedFiles.length > 0 && mediaOut.uploadedImages.length === 0) {
+      } else if (skipEmptyFileOnlyReply) {
         finalMessageId = void 0;
       } else if (replyFormat === "markdown" || replyFormat === "text") {
         const displayText = !footer ? rawReplyText : replyFormat === "markdown" ? `${rawReplyText}
@@ -141754,28 +142260,29 @@ ${footer}`;
           replyToMessageId: params.replyToMessageId,
           replyInThread,
           cardJson: buildReplyCard({
-            title: result.ok ? params.bot.name : `${params.bot.name} \xB7 Error`,
-            body: rawReplyText,
+            title: cardTitle,
+            body: cardBody,
             status: result.ok ? "done" : "error",
             hideHeader: params.bot.hideCardHeader !== false,
-            footer,
+            footer: cardFooter,
             voiceTranscript: params.voiceTranscript,
             mergedCount: params.mergedCount,
             steps: finalSteps,
             processNotes: result.processNotes ?? latestNotes,
             images: mediaOut.uploadedImages,
-            groupFollowUps
+            groupFollowUps,
+            ...cardExtraElements.length > 0 ? { extraElements: cardExtraElements } : {}
           })
         });
       }
-      if (result.ok && params.chatType === "p2p" && suggestions.length > 0) {
+      if (result.ok && !suppressDefaultReply && params.chatType === "p2p" && suggestions.length > 0) {
         void pushFeishuFollowUps(params.client, finalMessageId, suggestions);
       }
       if (this.plugins && outboundHookBase) {
         void this.plugins.runAfterSendHooks({
           ...outboundHookBase,
           prompt: params.prompt,
-          replyText: rawReplyText,
+          replyText: willRenderCard ? cardBody : rawReplyText,
           ok: result.ok,
           durationMs,
           sentMessageId: finalMessageId
@@ -141789,6 +142296,23 @@ ${footer}`;
           });
         }
       }
+      this.emitPluginEvent(
+        params.bot,
+        params.client,
+        result.ok ? "task.completed" : "task.failed",
+        {
+          taskId,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          senderOpenId: params.senderOpenId,
+          sessionKey: params.sessionKey,
+          agentId: adapter.id,
+          durationMs,
+          ok: result.ok,
+          ...finalMessageId ? { sentMessageId: finalMessageId } : {},
+          ...!result.ok && result.error ? { error: result.error } : {}
+        }
+      );
       if (result.ok) {
         await this.sessions.markContextSynced(params.bot.id, params.sessionKey);
         await this.sessions.appendTurn({
@@ -141851,7 +142375,39 @@ ${footer}`;
       const durationMs = Date.now() - startedAt;
       const errMsg = err instanceof Error ? err.message : String(err);
       this.logs.error("pipeline", `Task execution threw: ${errMsg}`, params.bot.id);
-      await this.botStore.recordTaskCompleted(params.bot.id, false, durationMs);
+      const stats = await this.botStore.recordTaskCompleted(params.bot.id, false, durationMs);
+      if (this.plugins) {
+        const errHookBase = this.makePluginHookBase({
+          bot: params.bot,
+          client: params.client,
+          stats,
+          sessionKey: params.sessionKey,
+          chatId: params.chatId,
+          chatType: params.chatType,
+          threadId: params.threadId,
+          senderOpenId: params.senderOpenId,
+          messageId: params.replyToMessageId ?? "",
+          replyToMessageId: params.replyToMessageId,
+          replyInThread
+        });
+        void this.plugins.runErrorHooks({
+          ...errHookBase,
+          prompt: params.prompt,
+          error: errMsg,
+          durationMs
+        });
+      }
+      this.emitPluginEvent(params.bot, params.client, "task.failed", {
+        taskId,
+        chatId: params.chatId,
+        chatType: params.chatType,
+        senderOpenId: params.senderOpenId,
+        sessionKey: params.sessionKey,
+        agentId: adapter.id,
+        durationMs,
+        ok: false,
+        error: errMsg
+      });
       await notifyUser(this.orca, `Feishu Bot "${params.bot.name}" \u2014 Error`, errMsg);
       const fallbackMsg = "Sorry, an internal error occurred while running the agent.";
       try {
@@ -142133,6 +142689,15 @@ ${notice}`;
           createdAt: rec.startedAt,
           promptPreview: isRecalled ? `[Recalled] Task (${rec.prompt.length} chars)` : `[Stopped] Task (${rec.prompt.length} chars)`
         });
+        this.emitPluginEvent(bot, client, "task.cancelled", {
+          taskId: rec.id,
+          chatId: rec.chatId,
+          chatType: rec.chatType,
+          senderOpenId: rec.senderOpenId,
+          sessionKey: rec.sessionKey,
+          reason: execState.stopReason ?? "user",
+          durationMs: Date.now() - rec.startedAt
+        });
         return;
       }
       if (outcome.kind === "lost") {
@@ -142340,7 +142905,7 @@ ${footer}`;
 };
 
 // src/worker/plugins/manager.ts
-import { copyFile, mkdir as mkdir2, readdir as readdir3, readFile as readFile3, unlink as unlink2, writeFile as writeFile4 } from "node:fs/promises";
+import { copyFile, mkdir as mkdir2, readdir as readdir3, readFile as readFile3, rename as rename2, unlink as unlink2, writeFile as writeFile4 } from "node:fs/promises";
 import os7 from "node:os";
 import path12 from "node:path";
 import { pathToFileURL } from "node:url";
@@ -142361,15 +142926,27 @@ __name(parseSlashCommand, "parseSlashCommand");
 // src/worker/plugins/manager.ts
 var EXTERNAL_PLUGINS_DIR = path12.join(os7.homedir(), ".feishu-agent-bridge", "plugins");
 var PLUGIN_DATA_DIR = path12.join(os7.homedir(), ".feishu-agent-bridge", "plugin-data");
+function resolveHostLocale() {
+  const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || "en";
+  return sysLocale.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+__name(resolveHostLocale, "resolveHostLocale");
 function detectHooks(plugin) {
   const hooks = [];
+  if (typeof plugin.onLoad === "function") hooks.push("onLoad");
+  if (typeof plugin.onUnload === "function") hooks.push("onUnload");
   if (typeof plugin.beforeMessageParse === "function") hooks.push("beforeMessageParse");
+  if (typeof plugin.onAccessCheck === "function") hooks.push("onAccessCheck");
+  if (typeof plugin.resolveReplyTarget === "function") hooks.push("resolveReplyTarget");
   if (typeof plugin.onMessage === "function") hooks.push("onMessage");
   if (typeof plugin.onCommand === "function") hooks.push("onCommand");
+  if (typeof plugin.afterEnrich === "function") hooks.push("afterEnrich");
   if (typeof plugin.beforePrompt === "function") hooks.push("beforePrompt");
+  if (typeof plugin.resolveAgentRoute === "function") hooks.push("resolveAgentRoute");
   if (typeof plugin.beforeConfirm === "function") hooks.push("beforeConfirm");
-  if (typeof plugin.resolveReplyTarget === "function") hooks.push("resolveReplyTarget");
+  if (typeof plugin.onAgentStream === "function") hooks.push("onAgentStream");
   if (typeof plugin.afterReply === "function") hooks.push("afterReply");
+  if (typeof plugin.beforeBuildCard === "function") hooks.push("beforeBuildCard");
   if (typeof plugin.afterSend === "function") hooks.push("afterSend");
   if (typeof plugin.onCardAction === "function") hooks.push("onCardAction");
   if (typeof plugin.onError === "function") hooks.push("onError");
@@ -142377,7 +142954,7 @@ function detectHooks(plugin) {
   return hooks;
 }
 __name(detectHooks, "detectHooks");
-function validateLoadedPlugin(mod, sourcePath) {
+function validateLoadedPlugin(mod, sourcePath, reservedBuiltinIds) {
   const candidate = mod?.default ?? mod;
   if (!candidate || typeof candidate !== "object" || !candidate.meta || typeof candidate.meta !== "object") {
     throw new Error("Plugin module must export default `{ meta, ...hooks }`.");
@@ -142385,6 +142962,9 @@ function validateLoadedPlugin(mod, sourcePath) {
   const meta = candidate.meta;
   if (!meta.id || typeof meta.id !== "string" || !/^[a-zA-Z0-9._-]{2,64}$/.test(meta.id)) {
     throw new Error("Plugin meta.id must be 2-64 chars of [a-zA-Z0-9._-].");
+  }
+  if (reservedBuiltinIds.has(meta.id)) {
+    throw new Error(`Plugin meta.id "${meta.id}" conflicts with a built-in plugin ID.`);
   }
   if (!meta.name || typeof meta.name !== "string") {
     throw new Error("Plugin meta.name is required.");
@@ -142414,9 +142994,28 @@ function validateLoadedPlugin(mod, sourcePath) {
   };
 }
 __name(validateLoadedPlugin, "validateLoadedPlugin");
-function createPluginStorage(pluginId) {
+var storageChains = /* @__PURE__ */ new Map();
+var storageInstances = /* @__PURE__ */ new Map();
+function withPluginStorageLock(safeId, fn) {
+  const prev = storageChains.get(safeId) ?? Promise.resolve();
+  const next = prev.catch(() => void 0).then(fn);
+  storageChains.set(
+    safeId,
+    next.finally(() => {
+      if (storageChains.get(safeId) === next) {
+        storageChains.delete(safeId);
+      }
+    })
+  );
+  return next;
+}
+__name(withPluginStorageLock, "withPluginStorageLock");
+function createPluginStorage(pluginId, dataDir = PLUGIN_DATA_DIR) {
   const safeId = pluginId.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const filePath = path12.join(PLUGIN_DATA_DIR, `${safeId}.json`);
+  const cacheKey = `${path12.resolve(dataDir)}::${safeId}`;
+  const cached = storageInstances.get(cacheKey);
+  if (cached) return cached;
+  const filePath = path12.join(dataDir, `${safeId}.json`);
   const readStore = /* @__PURE__ */ __name(async () => {
     try {
       const raw = await readFile3(filePath, "utf8");
@@ -142427,25 +143026,70 @@ function createPluginStorage(pluginId) {
     }
   }, "readStore");
   const writeStore = /* @__PURE__ */ __name(async (data) => {
-    await mkdir2(PLUGIN_DATA_DIR, { recursive: true });
-    await writeFile4(filePath, JSON.stringify(data, null, 2), "utf8");
+    await mkdir2(dataDir, { recursive: true });
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+    await writeFile4(tmpPath, JSON.stringify(data, null, 2), "utf8");
+    await rename2(tmpPath, filePath).catch(async () => {
+      await unlink2(tmpPath).catch(() => void 0);
+      await writeFile4(filePath, JSON.stringify(data, null, 2), "utf8");
+    });
   }, "writeStore");
-  return {
+  const api = {
     async get(key) {
-      const store = await readStore();
-      return store[key];
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore();
+        return store[key];
+      });
     },
     async set(key, value) {
-      const store = await readStore();
-      store[key] = value;
-      await writeStore(store);
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore();
+        store[key] = value;
+        await writeStore(store);
+      });
+    },
+    async update(key, updater) {
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore();
+        const nextVal = await updater(store[key]);
+        if (nextVal === void 0) {
+          delete store[key];
+        } else {
+          store[key] = nextVal;
+        }
+        await writeStore(store);
+        return nextVal;
+      });
     },
     async delete(key) {
-      const store = await readStore();
-      delete store[key];
-      await writeStore(store);
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore();
+        if (key in store) {
+          delete store[key];
+          await writeStore(store);
+        }
+      });
+    },
+    async keys() {
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore();
+        return Object.keys(store);
+      });
+    },
+    async getAll() {
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore();
+        return { ...store };
+      });
+    },
+    async clear() {
+      return withPluginStorageLock(cacheKey, async () => {
+        await writeStore({});
+      });
     }
   };
+  storageInstances.set(cacheKey, api);
+  return api;
 }
 __name(createPluginStorage, "createPluginStorage");
 async function execPluginCommand(command, args, opts) {
@@ -142481,40 +143125,100 @@ var PluginManager = class {
   constructor(logs) {
     this.logs = logs;
   }
+  getBuiltinIds() {
+    const ids = /* @__PURE__ */ new Set();
+    for (const p of this.plugins) {
+      if (p.meta.builtin) ids.add(p.meta.id);
+    }
+    return ids;
+  }
+  makeLifecycleCtx(pluginId) {
+    return {
+      locale: resolveHostLocale(),
+      pluginId,
+      storage: createPluginStorage(pluginId),
+      exec: execPluginCommand,
+      log: this.makeLog(pluginId)
+    };
+  }
+  async invokeOnLoad(plugin) {
+    if (!plugin.onLoad) return;
+    const ctx = this.makeLifecycleCtx(plugin.meta.id);
+    try {
+      await plugin.onLoad(ctx);
+    } catch (err) {
+      ctx.log("warn", `onLoad failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  async invokeOnUnload(plugin) {
+    if (!plugin.onUnload) return;
+    const ctx = this.makeLifecycleCtx(plugin.meta.id);
+    try {
+      await plugin.onUnload(ctx);
+    } catch (err) {
+      ctx.log("warn", `onUnload failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
   register(plugin) {
-    const idx = this.plugins.findIndex((p) => p.meta.id === plugin.meta.id);
+    const normalized = {
+      ...plugin,
+      meta: {
+        ...plugin.meta,
+        hooks: plugin.meta.hooks?.length ? plugin.meta.hooks : detectHooks(plugin)
+      }
+    };
+    const idx = this.plugins.findIndex((p) => p.meta.id === normalized.meta.id);
     if (idx >= 0) {
-      this.plugins[idx] = plugin;
+      const existing = this.plugins[idx];
+      if (existing.meta.builtin && !normalized.meta.builtin) {
+        throw new Error(`Cannot override built-in plugin "${existing.meta.id}".`);
+      }
+      this.plugins[idx] = normalized;
     } else {
-      this.plugins.push(plugin);
+      this.plugins.push(normalized);
     }
   }
   listMeta() {
     return this.plugins.map((p) => p.meta);
   }
-  async loadExternalPlugins() {
+  async unloadAll() {
+    for (const plugin of this.plugins) {
+      await this.invokeOnUnload(plugin);
+    }
+  }
+  async loadExternalPlugins(targetDir = EXTERNAL_PLUGINS_DIR) {
     for (let i = this.plugins.length - 1; i >= 0; i--) {
-      if (!this.plugins[i].meta.builtin) {
+      const p = this.plugins[i];
+      if (!p.meta.builtin) {
+        await this.invokeOnUnload(p);
         this.plugins.splice(i, 1);
       }
     }
     const errors = [];
     let loaded = 0;
-    await mkdir2(EXTERNAL_PLUGINS_DIR, { recursive: true }).catch(() => void 0);
+    const builtinIds = this.getBuiltinIds();
+    const seenExternalIds = /* @__PURE__ */ new Map();
+    await mkdir2(targetDir, { recursive: true }).catch(() => void 0);
     let entries = [];
     try {
-      entries = await readdir3(EXTERNAL_PLUGINS_DIR);
+      entries = await readdir3(targetDir);
     } catch {
       return { loaded: 0, errors: [] };
     }
     for (const entry of entries.sort()) {
       if (!entry.endsWith(".mjs") && !entry.endsWith(".js")) continue;
-      const fullPath = path12.join(EXTERNAL_PLUGINS_DIR, entry);
+      const fullPath = path12.join(targetDir, entry);
       try {
         const url2 = `${pathToFileURL(fullPath).href}?t=${Date.now()}`;
         const mod = await import(url2);
-        const plugin = validateLoadedPlugin(mod, fullPath);
+        const plugin = validateLoadedPlugin(mod, fullPath, builtinIds);
+        const prevEntry = seenExternalIds.get(plugin.meta.id);
+        if (prevEntry) {
+          throw new Error(`Duplicate external plugin id "${plugin.meta.id}" (already defined in ${prevEntry}).`);
+        }
+        seenExternalIds.set(plugin.meta.id, entry);
         this.register(plugin);
+        await this.invokeOnLoad(plugin);
         loaded += 1;
         this.logs.info("plugins", `Loaded external plugin "${plugin.meta.id}" from ${entry}`);
       } catch (err) {
@@ -142525,21 +143229,21 @@ var PluginManager = class {
     }
     return { loaded, errors };
   }
-  async importPlugin(params) {
-    await mkdir2(EXTERNAL_PLUGINS_DIR, { recursive: true });
+  async importPlugin(params, targetDir = EXTERNAL_PLUGINS_DIR) {
+    await mkdir2(targetDir, { recursive: true });
     let destPath;
     if (params.sourcePath?.trim()) {
       const src = params.sourcePath.trim().replace(/^["']|["']$/g, "");
       const base = path12.basename(src);
       const safeName2 = base.endsWith(".mjs") || base.endsWith(".js") ? base : `${base}.mjs`;
-      destPath = path12.join(EXTERNAL_PLUGINS_DIR, safeName2);
+      destPath = path12.join(targetDir, safeName2);
       if (path12.resolve(src) !== path12.resolve(destPath)) {
         await copyFile(src, destPath);
       }
     } else if (params.code?.trim()) {
       const rawName = (params.fileName?.trim() || `plugin-${Date.now()}.mjs`).replace(/[^a-zA-Z0-9._-]/g, "-");
       const safeName2 = rawName.endsWith(".mjs") || rawName.endsWith(".js") ? rawName : `${rawName}.mjs`;
-      destPath = path12.join(EXTERNAL_PLUGINS_DIR, safeName2);
+      destPath = path12.join(targetDir, safeName2);
       await writeFile4(destPath, params.code, "utf8");
     } else {
       throw new Error("Provide either sourcePath or code to import a plugin.");
@@ -142547,8 +143251,17 @@ var PluginManager = class {
     try {
       const url2 = `${pathToFileURL(destPath).href}?t=${Date.now()}`;
       const mod = await import(url2);
-      const plugin = validateLoadedPlugin(mod, destPath);
+      const plugin = validateLoadedPlugin(mod, destPath, this.getBuiltinIds());
+      const prevIdx = this.plugins.findIndex((p) => p.meta.id === plugin.meta.id);
+      if (prevIdx >= 0) {
+        const prev = this.plugins[prevIdx];
+        await this.invokeOnUnload(prev);
+        if (prev.meta.sourcePath && path12.resolve(prev.meta.sourcePath) !== path12.resolve(destPath)) {
+          await unlink2(prev.meta.sourcePath).catch(() => void 0);
+        }
+      }
       this.register(plugin);
+      await this.invokeOnLoad(plugin);
       this.logs.info("plugins", `Imported external plugin "${plugin.meta.id}" -> ${destPath}`);
       return plugin.meta;
     } catch (err) {
@@ -142563,6 +143276,7 @@ var PluginManager = class {
     if (plugin.meta.builtin) {
       throw new Error("Built-in plugins cannot be uninstalled; disable them instead.");
     }
+    await this.invokeOnUnload(plugin);
     this.plugins.splice(idx, 1);
     if (plugin.meta.sourcePath) {
       await unlink2(plugin.meta.sourcePath).catch(() => void 0);
@@ -142573,6 +143287,11 @@ var PluginManager = class {
     const setting = bot.plugins?.[plugin.meta.id];
     if (setting !== void 0) return Boolean(setting.enabled);
     return plugin.meta.defaultEnabled;
+  }
+  hasEnabledHook(bot, hook) {
+    return this.plugins.some(
+      (plugin) => typeof plugin[hook] === "function" && this.isEnabledForBot(bot, plugin)
+    );
   }
   resolveConfig(bot, plugin) {
     const defaults = {};
@@ -142593,10 +143312,8 @@ var PluginManager = class {
     };
   }
   makeBaseCtx(plugin, params) {
-    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || "en";
-    const locale = sysLocale.toLowerCase().startsWith("zh") ? "zh" : "en";
     return {
-      locale,
+      locale: resolveHostLocale(),
       bot: params.bot,
       stats: params.stats,
       runtime: params.runtime,
@@ -142610,15 +143327,19 @@ var PluginManager = class {
       reply: params.reply,
       sendMarkdownCard: params.sendMarkdownCard,
       sendCard: params.sendCard,
+      patchCard: params.patchCard ?? (async () => void 0),
       sendMessage: params.sendMessage,
+      addReaction: params.addReaction ?? (async () => void 0),
+      removeReaction: params.removeReaction ?? (async () => void 0),
+      sendFile: params.sendFile ?? (async () => void 0),
+      sendImage: params.sendImage ?? (async () => void 0),
       storage: createPluginStorage(plugin.meta.id),
       exec: execPluginCommand,
       log: this.makeLog(plugin.meta.id, params.bot.id)
     };
   }
   async runBeforeMessageParseHooks(params) {
-    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || "en";
-    const locale = sysLocale.toLowerCase().startsWith("zh") ? "zh" : "en";
+    const locale = resolveHostLocale();
     for (const plugin of this.plugins) {
       if (!plugin.beforeMessageParse || !this.isEnabledForBot(params.bot, plugin)) continue;
       const log = this.makeLog(plugin.meta.id, params.bot.id);
@@ -142641,6 +143362,54 @@ var PluginManager = class {
       }
     }
     return { handled: false };
+  }
+  async runAccessCheckHooks(params) {
+    const locale = resolveHostLocale();
+    let allowed = params.defaultAllowed;
+    let reason = params.defaultReason;
+    for (const plugin of this.plugins) {
+      if (!plugin.onAccessCheck || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const log = this.makeLog(plugin.meta.id, params.bot.id);
+      try {
+        const res = await plugin.onAccessCheck({
+          locale,
+          bot: params.bot,
+          config: this.resolveConfig(params.bot, plugin),
+          chatId: params.chatId,
+          chatType: params.chatType,
+          ...params.threadId ? { threadId: params.threadId } : {},
+          ...params.senderOpenId ? { senderOpenId: params.senderOpenId } : {},
+          messageId: params.messageId,
+          mentionedBot: params.mentionedBot,
+          rawText: params.rawText,
+          messageType: params.messageType,
+          defaultAllowed: allowed,
+          ...reason ? { defaultReason: reason } : {},
+          isExplicitDeny: params.isExplicitDeny,
+          reply: params.reply,
+          storage: createPluginStorage(plugin.meta.id),
+          log
+        });
+        if (!res || res.action === "pass") continue;
+        if (res.action === "deny") {
+          if (res.reply?.trim()) await params.reply(res.reply);
+          reason = res.reason?.trim() || "plugin_denied";
+          log("info", `Denied message (${reason})`);
+          return { allowed: false, reason };
+        }
+        if (res.action === "allow") {
+          if (params.isExplicitDeny) {
+            log("warn", "Ignored onAccessCheck allow because sender/chat is on explicit deny list");
+            continue;
+          }
+          allowed = true;
+          reason = void 0;
+        }
+      } catch (err) {
+        log("warn", `onAccessCheck failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return { allowed, ...reason ? { reason } : {} };
   }
   async runMessageHooks(params) {
     let currentText = params.text;
@@ -142708,13 +143477,54 @@ var PluginManager = class {
     }
     return { intercepted: false, text: currentText, extraContexts };
   }
+  async runAfterEnrichHooks(params) {
+    let promptText = params.promptText;
+    const extraContexts = [];
+    for (const plugin of this.plugins) {
+      if (!plugin.afterEnrich || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const base = this.makeBaseCtx(plugin, params);
+      try {
+        const res = await plugin.afterEnrich({
+          ...base,
+          rawText: params.rawText,
+          promptText,
+          ...params.voiceTranscript !== void 0 ? { voiceTranscript: params.voiceTranscript } : {},
+          downloadedImages: [...params.downloadedImages],
+          downloadedFiles: [...params.downloadedFiles],
+          docImages: [...params.docImages],
+          docCount: params.docCount,
+          ...params.mergedCount !== void 0 ? { mergedCount: params.mergedCount } : {},
+          warnings: [...params.warnings]
+        });
+        if (!res || res.action === "pass") continue;
+        if (res.reply?.trim()) await params.reply(res.reply);
+        if (res.card) await params.sendCard(res.card);
+        if (res.action === "handled") {
+          base.log("info", "Intercepted message in afterEnrich");
+          return { intercepted: true, promptText, extraContexts };
+        }
+        if (res.action === "continue") {
+          if (res.promptText !== void 0) promptText = res.promptText;
+          if (res.extraContext?.trim()) extraContexts.push(res.extraContext.trim());
+        }
+      } catch (err) {
+        base.log("warn", `afterEnrich failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return { intercepted: false, promptText, extraContexts };
+  }
   async runBeforePromptHooks(params) {
     let prompt = params.prompt;
     for (const plugin of this.plugins) {
       if (!plugin.beforePrompt || !this.isEnabledForBot(params.bot, plugin)) continue;
       const base = this.makeBaseCtx(plugin, params);
       try {
-        const res = await plugin.beforePrompt({ ...base, prompt });
+        const res = await plugin.beforePrompt({
+          ...base,
+          prompt,
+          ...params.recentChatContext !== void 0 ? { recentChatContext: params.recentChatContext } : {},
+          ...params.quotedMessageContext !== void 0 ? { quotedMessageContext: params.quotedMessageContext } : {}
+        });
         if (!res) continue;
         if (res.reply?.trim()) await params.reply(res.reply);
         if (res.card) await params.sendCard(res.card);
@@ -142731,6 +143541,61 @@ ${prompt}`;
       }
     }
     return { aborted: false, prompt };
+  }
+  async runResolveAgentRouteHooks(params) {
+    let agentId = params.agentId;
+    let model = params.model;
+    let workspaceId = params.workspaceId;
+    let cwd = params.cwd;
+    let systemPrompt = params.systemPrompt;
+    let safetyMode = params.safetyMode;
+    let timeoutSec = params.timeoutSec;
+    for (const plugin of this.plugins) {
+      if (!plugin.resolveAgentRoute || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const base = this.makeBaseCtx(plugin, params);
+      try {
+        const res = await plugin.resolveAgentRoute({
+          ...base,
+          prompt: params.prompt,
+          agentId,
+          ...model !== void 0 ? { model } : {},
+          ...workspaceId !== void 0 ? { workspaceId } : {},
+          cwd,
+          systemPrompt,
+          safetyMode,
+          replyFormat: params.replyFormat,
+          timeoutSec
+        });
+        if (!res) continue;
+        if (typeof res.agentId === "string" && res.agentId.trim()) agentId = res.agentId.trim();
+        if (typeof res.model === "string") model = res.model.trim() || void 0;
+        if (typeof res.workspaceId === "string") workspaceId = res.workspaceId.trim() || void 0;
+        if (typeof res.cwd === "string") cwd = res.cwd;
+        if (typeof res.systemPrompt === "string") systemPrompt = res.systemPrompt;
+        if (typeof res.appendSystemPrompt === "string" && res.appendSystemPrompt.trim()) {
+          systemPrompt = systemPrompt ? `${systemPrompt}
+
+${res.appendSystemPrompt.trim()}` : res.appendSystemPrompt.trim();
+        }
+        if (res.safetyMode === "read-only" || res.safetyMode === "confirm" || res.safetyMode === "full") {
+          safetyMode = res.safetyMode;
+        }
+        if (typeof res.timeoutSec === "number" && Number.isFinite(res.timeoutSec) && res.timeoutSec >= 10) {
+          timeoutSec = Math.min(3600, Math.round(res.timeoutSec));
+        }
+      } catch (err) {
+        base.log("warn", `resolveAgentRoute failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return {
+      agentId,
+      ...model !== void 0 ? { model } : {},
+      ...workspaceId !== void 0 ? { workspaceId } : {},
+      cwd,
+      systemPrompt,
+      safetyMode,
+      timeoutSec
+    };
   }
   async runBeforeConfirmHooks(params) {
     let agentName = params.agentName;
@@ -142800,6 +143665,24 @@ ${prompt}`;
       ...replyToMessageId !== void 0 ? { replyToMessageId } : {}
     };
   }
+  async runAgentStreamHooks(params) {
+    for (const plugin of this.plugins) {
+      if (!plugin.onAgentStream || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const base = this.makeBaseCtx(plugin, params);
+      try {
+        await plugin.onAgentStream({
+          ...base,
+          prompt: params.prompt,
+          textPreview: params.textPreview,
+          steps: params.steps,
+          processNotes: params.processNotes,
+          elapsedMs: params.elapsedMs
+        });
+      } catch (err) {
+        base.log("warn", `onAgentStream failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
   async runAfterReplyHooks(params) {
     let replyText = params.replyText;
     let suppressed = false;
@@ -142824,6 +143707,51 @@ ${prompt}`;
       }
     }
     return { replyText, suppressed };
+  }
+  async runBeforeBuildCardHooks(params) {
+    let title = params.title;
+    let body = params.body;
+    let footer = params.footer;
+    let suggestions = [...params.suggestions];
+    let extraElements = [];
+    for (const plugin of this.plugins) {
+      if (!plugin.beforeBuildCard || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const base = this.makeBaseCtx(plugin, params);
+      try {
+        const res = await plugin.beforeBuildCard({
+          ...base,
+          prompt: params.prompt,
+          title,
+          body,
+          status: params.status,
+          ...footer !== void 0 ? { footer } : {},
+          suggestions: [...suggestions],
+          extraElements: [...extraElements]
+        });
+        if (!res) continue;
+        if (typeof res.title === "string") title = res.title;
+        if (typeof res.body === "string") body = res.body;
+        if (res.footer === null) footer = void 0;
+        else if (typeof res.footer === "string") footer = res.footer;
+        if (Array.isArray(res.suggestions)) {
+          suggestions = res.suggestions.filter((s) => typeof s === "string" && s.trim() !== "");
+        }
+        if (Array.isArray(res.extraElements)) {
+          extraElements = res.extraElements.filter(
+            (el) => Boolean(el) && typeof el === "object" && !Array.isArray(el)
+          );
+        }
+      } catch (err) {
+        base.log("warn", `beforeBuildCard failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return {
+      title,
+      body,
+      ...footer !== void 0 ? { footer } : {},
+      suggestions,
+      extraElements
+    };
   }
   async runAfterSendHooks(params) {
     for (const plugin of this.plugins) {
@@ -142860,28 +143788,70 @@ ${prompt}`;
     }
   }
   async runCardActionHooks(params) {
+    const locale = resolveHostLocale();
     for (const plugin of this.plugins) {
       if (!plugin.onCardAction || !this.isEnabledForBot(params.bot, plugin)) continue;
       const log = this.makeLog(plugin.meta.id, params.bot.id);
       try {
         const res = await plugin.onCardAction({
+          locale,
           bot: params.bot,
           config: this.resolveConfig(params.bot, plugin),
+          action: params.action,
           actionValue: params.actionValue,
-          operatorOpenId: params.operatorOpenId,
-          openMessageId: params.openMessageId,
+          ...params.selectedOption !== void 0 ? { selectedOption: params.selectedOption } : {},
+          ...params.formValue !== void 0 ? { formValue: params.formValue } : {},
+          ...params.actionTag !== void 0 ? { actionTag: params.actionTag } : {},
+          ...params.actionName !== void 0 ? { actionName: params.actionName } : {},
+          ...params.operatorOpenId !== void 0 ? { operatorOpenId: params.operatorOpenId } : {},
+          ...params.openMessageId !== void 0 ? { openMessageId: params.openMessageId } : {},
+          ...params.openChatId !== void 0 ? { openChatId: params.openChatId } : {},
           storage: createPluginStorage(plugin.meta.id),
+          exec: execPluginCommand,
           sendMessage: params.sendMessage,
+          sendCard: params.sendCard,
+          sendMarkdownCard: params.sendMarkdownCard,
+          patchCard: params.patchCard,
+          dispatchPrompt: params.dispatchPrompt,
           log
         });
         if (res?.handled) {
-          return { handled: true, toast: res.toast };
+          return {
+            handled: true,
+            ...res.toast !== void 0 ? { toast: res.toast } : {},
+            ...res.toastType !== void 0 ? { toastType: res.toastType } : {},
+            ...res.card !== void 0 ? { card: res.card } : {}
+          };
         }
       } catch (err) {
         log("warn", `onCardAction failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
     return { handled: false };
+  }
+  async runEventHooks(params) {
+    const locale = resolveHostLocale();
+    for (const plugin of this.plugins) {
+      if (!plugin.onEvent || !this.isEnabledForBot(params.bot, plugin)) continue;
+      const log = this.makeLog(plugin.meta.id, params.bot.id);
+      try {
+        await plugin.onEvent({
+          locale,
+          bot: params.bot,
+          event: params.event,
+          payload: params.payload,
+          config: this.resolveConfig(params.bot, plugin),
+          storage: createPluginStorage(plugin.meta.id),
+          exec: execPluginCommand,
+          ...params.sendMessage ? { sendMessage: params.sendMessage } : {},
+          ...params.sendCard ? { sendCard: params.sendCard } : {},
+          ...params.sendMarkdownCard ? { sendMarkdownCard: params.sendMarkdownCard } : {},
+          log
+        });
+      } catch (err) {
+        log("warn", `onEvent(${params.event}) failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
   }
 };
 
@@ -143726,7 +144696,7 @@ __name(createPluginManager, "createPluginManager");
 
 // src/worker/store/botStore.ts
 import { randomUUID as randomUUID8 } from "node:crypto";
-import { mkdir as mkdir3, readFile as readFile4, rename as rename2, writeFile as writeFile5 } from "node:fs/promises";
+import { mkdir as mkdir3, readFile as readFile4, rename as rename3, writeFile as writeFile5 } from "node:fs/promises";
 import os8 from "node:os";
 import path13 from "node:path";
 var BOTS_STORAGE_KEY = "fab:bots:v1";
@@ -143919,7 +144889,7 @@ var BotStore = class {
         JSON.stringify({ version: 1, savedAt, bots }),
         { encoding: "utf8", mode: 384 }
       );
-      await rename2(tmp, BOTS_MIRROR_FILE);
+      await rename3(tmp, BOTS_MIRROR_FILE);
     } catch (err) {
       this.logs.warn("store", `Failed to write bot mirror: ${String(err)}`);
     }
@@ -145215,6 +146185,7 @@ async function activate(orca) {
     }
     qrOnboarding.cancelAll();
     botManager.stopAll();
+    await pluginManager.unloadAll();
   }, "activeTeardown");
 }
 __name(activate, "activate");

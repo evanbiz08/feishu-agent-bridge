@@ -179,6 +179,8 @@ export interface ReplyCardOptions {
   groupFollowUps?: FollowUpButtonContext
   stopContext?: StopButtonContext
   workspaceSwitcher?: WorkspaceSwitcherContext
+  /** Extra Card 2.0 elements appended by plugins via `beforeBuildCard`. */
+  extraElements?: Record<string, unknown>[]
 }
 
 /**
@@ -361,6 +363,14 @@ export function buildReplyCard(params: ReplyCardOptions): string {
         }
       ]
     })
+  }
+
+  if (params.extraElements && params.extraElements.length > 0) {
+    for (const el of params.extraElements) {
+      if (el && typeof el === 'object' && !Array.isArray(el)) {
+        trailingElements.push(el)
+      }
+    }
   }
 
   if (params.footer) {

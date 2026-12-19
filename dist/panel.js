@@ -2909,7 +2909,7 @@ var PLUGIN_STARTER_TEMPLATE = `export default {
     name: '\u81EA\u5B9A\u4E49\u793A\u4F8B\u63D2\u4EF6',
     version: '1.0.0',
     author: 'Community',
-    description: '\u6F14\u793A\u5B89\u5168\u7684\u659C\u6760\u547D\u4EE4\u62E6\u622A\u3001\u6D88\u606F\u589E\u5F3A\u4E0E\u6301\u4E45\u5316\u5B58\u50A8\u3002',
+    description: '\u6F14\u793A\u5B89\u5168\u7684\u659C\u6760\u547D\u4EE4\u62E6\u622A\u3001\u6D88\u606F\u589E\u5F3A\u4E0E\u539F\u5B50\u6301\u4E45\u5316\u5B58\u50A8\u3002',
     docs: '\u542F\u7528\u540E\u53D1\u9001 /hello \u540D\u5B57\u3002\u5173\u95ED\u201C\u4EA4\u7ED9 Agent\u201D\u65F6\u76F4\u63A5\u56DE\u590D\uFF1B\u5F00\u542F\u65F6\u7EE7\u7EED\u4EA4\u7ED9 Agent\u3002',
     category: 'command',
     defaultEnabled: false,
@@ -2939,9 +2939,9 @@ var PLUGIN_STARTER_TEMPLATE = `export default {
         : '\u4F60\u597D'
     const target = ctx.args.trim() || '\u4E16\u754C'
     const storageKey = ctx.bot.id + ':count'
-    const oldCount = await ctx.storage.get(storageKey)
-    const count = typeof oldCount === 'number' && Number.isFinite(oldCount) ? oldCount + 1 : 1
-    await ctx.storage.set(storageKey, count)
+    const count = await ctx.storage.update(storageKey, (prev) =>
+      typeof prev === 'number' && Number.isFinite(prev) ? prev + 1 : 1
+    )
 
     if (ctx.config.continueToAgent === true) {
       return {
@@ -2964,7 +2964,7 @@ var PLUGIN_STARTER_TEMPLATE_EN = `export default {
     name: 'My Custom Plugin',
     version: '1.0.0',
     author: 'Community',
-    description: 'Demonstrates safe slash-command interception, prompt enhancement, and storage.',
+    description: 'Demonstrates safe slash-command interception, prompt enhancement, and atomic storage.',
     docs: 'Enable the plugin, then send /hello Name. It can reply directly or continue to the Agent.',
     category: 'command',
     defaultEnabled: false,
@@ -2972,7 +2972,7 @@ var PLUGIN_STARTER_TEMPLATE_EN = `export default {
     i18n: {
       zh: {
         name: '\u81EA\u5B9A\u4E49\u793A\u4F8B\u63D2\u4EF6',
-        description: '\u6F14\u793A\u5B89\u5168\u7684\u659C\u6760\u547D\u4EE4\u62E6\u622A\u3001\u6D88\u606F\u589E\u5F3A\u4E0E\u6301\u4E45\u5316\u5B58\u50A8\u3002',
+        description: '\u6F14\u793A\u5B89\u5168\u7684\u659C\u6760\u547D\u4EE4\u62E6\u622A\u3001\u6D88\u606F\u589E\u5F3A\u4E0E\u539F\u5B50\u6301\u4E45\u5316\u5B58\u50A8\u3002',
         fields: {
           greeting: { label: '\u6253\u62DB\u547C\u524D\u7F00' },
           continueToAgent: { label: '\u4EA4\u7ED9 Agent \u7EE7\u7EED\u5904\u7406' }
@@ -3004,9 +3004,9 @@ var PLUGIN_STARTER_TEMPLATE_EN = `export default {
         : 'Hello'
     const target = ctx.args.trim() || 'World'
     const storageKey = ctx.bot.id + ':count'
-    const oldCount = await ctx.storage.get(storageKey)
-    const count = typeof oldCount === 'number' && Number.isFinite(oldCount) ? oldCount + 1 : 1
-    await ctx.storage.set(storageKey, count)
+    const count = await ctx.storage.update(storageKey, (prev) =>
+      typeof prev === 'number' && Number.isFinite(prev) ? prev + 1 : 1
+    )
 
     if (ctx.config.continueToAgent === true) {
       return {
@@ -3035,48 +3035,26 @@ var PLUGIN_API_DOC_MD = `# \u63D2\u4EF6\u5F00\u53D1\u63A5\u53E3\u6587\u6863
 
 ## \u4E00\u3001\u5B98\u65B9\u5185\u7F6E\u63D2\u4EF6
 
-\u5F53\u524D\u6709 4 \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF0C\u5747\u9ED8\u8BA4\u5173\u95ED\u4E14\u4E0D\u80FD\u5378\u8F7D\uFF1A
+\u5F53\u524D\u6709 4 \u4E2A\u5B98\u65B9\u63D2\u4EF6\uFF0C\u5747\u9ED8\u8BA4\u5173\u95ED\u3001\u4E0D\u80FD\u5378\u8F7D\u4E14\u5916\u90E8\u63D2\u4EF6\u4E0D\u5F97\u5360\u7528\u76F8\u540C ID\uFF1A
 
-### \u81EA\u5B9A\u4E49\u659C\u6760\u547D\u4EE4\uFF08\`slash-custom\`\uFF09
-
-- \`/ping => pong\`\uFF1A\u76F4\u63A5\u56DE\u590D\u5E76\u62E6\u622A\uFF0C\u4E0D\u8FDB\u5165 Agent\u3002
-- \`/review -> \u8BF7\u5BA1\u67E5\uFF1A{{args}}\`\uFF1A\u66FF\u6362\u53C2\u6570\u540E\u7EE7\u7EED\u4EA4\u7ED9 Agent\u3002
-- \u9002\u5408\u56FA\u5B9A\u56DE\u590D\u548C\u63D0\u793A\u8BCD\u5FEB\u6377\u5165\u53E3\u3002
-
-### \u5BA1\u6279\u5361\u9690\u85CF\u5DE5\u4F5C\u76EE\u5F55\uFF08\`approval-card-privacy\`\uFF09
-
-- \u9ED8\u8BA4\u9690\u85CF\u5DE5\u4F5C\u533A\u3001\u8DEF\u5F84\u548C\u6A21\u578B\uFF0C\u5BA1\u6279\u5361\u76F4\u63A5\u4ECE\u4EFB\u52A1\u6B63\u6587\u5F00\u59CB\u3002
-- \u540C\u65F6\u4F5C\u7528\u4E8E\u5F85\u5BA1\u6279\u3001\u5DF2\u6279\u51C6\u548C\u5DF2\u62D2\u7EDD\u5361\u7247\u3002
-- \u53EA\u6539\u53D8\u5C55\u793A\uFF0C\u4E0D\u6539\u53D8\u771F\u5B9E\u6267\u884C\u76EE\u5F55\u3001\u6743\u9650\u6216\u4EFB\u52A1\u53C2\u6570\u3002
-
-### \u7FA4\u804A\u56DE\u590D\u4F4D\u7F6E\uFF08\`group-reply-position\`\uFF09
-
-- \u63A7\u5236\u666E\u901A\u7FA4\u9876\u5C42 @ \u65F6\uFF0C\u5728\u8BDD\u9898\u4E2D\u56DE\u590D\u8FD8\u662F\u76F4\u63A5\u53D1\u5230\u7FA4\u91CC\u3002
-- \u9ED8\u8BA4 \`thread\`\uFF1B\u5DF2\u6709\u8BDD\u9898\u548C\u79C1\u804A\u4FDD\u6301\u539F\u6837\u3002
-- \u53EA\u6539\u53D8\u53D1\u9001\u4F4D\u7F6E\uFF0C\u4E0D\u6539\u53D8 session key \u6216 Agent \u6267\u884C\u3002
-
-### \u53EF\u4FE1\u6765\u6E90\u901A\u77E5\uFF08\`trusted-source-notification\`\uFF09
-
-- \u5728\u666E\u901A\u7528\u6237\u6D88\u606F\u89E3\u6790\u524D\u6821\u9A8C\u5176\u4ED6\u98DE\u4E66\u673A\u5668\u4EBA\u53D1\u9001\u7684 PR \u901A\u77E5\u3002
-- \u53D1\u9001\u8005 Open ID \u548C\u7FA4\u8303\u56F4\u72EC\u7ACB\u4FDD\u5B58\u5728\u63D2\u4EF6\u914D\u7F6E\u4E2D\uFF0C\u4E0D\u8BFB\u53D6\u6216\u4FEE\u6539 Agent \u5141\u8BB8\u540D\u5355\u3002
-- \u6307\u5B9A\u7FA4\u53EF\u4F7F\u7528\u5F53\u524D Bot \u7684\u7FA4\u9009\u62E9\u5668\uFF1B\u4EFB\u610F\u7FA4\u5FC5\u987B\u663E\u5F0F\u9009\u62E9\u3002
-- \u5F53\u524D\u53EA\u8BB0\u5F55\u8131\u654F\u8BCA\u65AD\uFF0C\u4E0D\u542F\u52A8 Agent\uFF0C\u4E5F\u4E0D\u6267\u884C GitHub \u5199\u64CD\u4F5C\u3002
+- **\u81EA\u5B9A\u4E49\u659C\u6760\u547D\u4EE4\uFF08\`slash-custom\`\uFF09**\uFF1A\u914D\u7F6E \`/ping => pong\`\uFF08\u76F4\u63A5\u62E6\u622A\u56DE\u590D\uFF09\u6216 \`/review -> \u5BA1\u67E5\uFF1A{{args}}\`\uFF08\u5C55\u5F00\u53C2\u6570\u540E\u4EA4\u7ED9 Agent\uFF09\u3002
+- **\u5BA1\u6279\u5361\u9690\u85CF\u5DE5\u4F5C\u76EE\u5F55\uFF08\`approval-card-privacy\`\uFF09**\uFF1A\u9690\u85CF\u786E\u8BA4\u5361\u4E0A\u7684\u5DE5\u4F5C\u533A\u3001\u8DEF\u5F84\u4E0E\u6A21\u578B\u5C55\u793A\u3002
+- **\u7FA4\u804A\u56DE\u590D\u4F4D\u7F6E\uFF08\`group-reply-position\`\uFF09**\uFF1A\u63A7\u5236\u666E\u901A\u7FA4\u9876\u5C42 @ \u65F6\u5728\u8BDD\u9898\uFF08\`thread\`\uFF09\u8FD8\u662F\u7FA4\u804A\u76F4\u63A5\u5F15\u7528\uFF08\`group\`\uFF09\u56DE\u590D\u3002
+- **\u53EF\u4FE1\u6765\u6E90\u901A\u77E5\uFF08\`trusted-source-notification\`\uFF09**\uFF1A\u6309\u7ED3\u6784\u5316\u4E8B\u4EF6\u5B57\u6BB5\u6821\u9A8C\u5176\u4ED6\u98DE\u4E66\u673A\u5668\u4EBA\u53D1\u9001\u7684 PR \u901A\u77E5\u3002
 
 ## \u4E8C\u3001\u8BA9 AI \u751F\u6210\u63D2\u4EF6\u65F6\u7684\u7EA6\u675F
 
 \u628A\u672C\u9875\u63D0\u4F9B\u7ED9 AI\uFF0C\u5E76\u660E\u786E\u8981\u6C42\uFF1A
 
 1. \u751F\u6210\u5355\u6587\u4EF6 \`.mjs\`\uFF0C\u53EA\u5BFC\u51FA \`export default { meta, ...hooks }\`\u3002
-2. \u5916\u90E8\u63D2\u4EF6\u663E\u5F0F\u8BBE\u7F6E \`defaultEnabled: false\`\u3002
-3. \u53EA\u5B9E\u73B0\u771F\u6B63\u9700\u8981\u7684 Hook\uFF1B\u4E0D\u8981\u5199 \`meta.hooks\`\uFF0C\u5BBF\u4E3B\u4F1A\u81EA\u52A8\u68C0\u6D4B\u3002
-4. \`commands\` \u53EA\u662F\u5C55\u793A\u5143\u6570\u636E\uFF1B\`onCommand\` \u5FC5\u987B\u5224\u65AD \`ctx.command\`\uFF0C\u4E0D\u5339\u914D\u65F6\u8FD4\u56DE \`pass\`\u3002
-5. \u5BF9\u914D\u7F6E\u3001\u53C2\u6570\u548C storage \u6570\u636E\u505A\u7C7B\u578B\u4E0E\u7A7A\u503C\u68C0\u67E5\u3002
-6. \u53EA\u6709\u5904\u7406\u539F\u59CB\u5E94\u7528/\u673A\u5668\u4EBA\u4E8B\u4EF6\u65F6\u624D\u4F7F\u7528 \`beforeMessageParse\`\uFF1B\u7528\u6237\u4E8B\u4EF6\u5FC5\u987B\u8FD4\u56DE \`pass\`\u3002
-7. \u4E0D\u4F9D\u8D56 \`onEvent\` \u6216\u81EA\u5B9A\u4E49\u5361\u7247\u6309\u94AE\u56DE\u8C03\uFF0C\u5B83\u4EEC\u5F53\u524D\u4E0D\u53EF\u7528\u3002
-8. CLI \u5FC5\u987B\u4F7F\u7528 \`ctx.exec(command, args, options)\`\uFF0C\u7981\u6B62\u62FC\u63A5 shell \u547D\u4EE4\u3002
-9. \u4E0D\u8BB0\u5F55 token\u3001\u5BC6\u7801\u3001\u5B8C\u6574\u9690\u79C1\u6D88\u606F\u6216\u672C\u673A\u654F\u611F\u8DEF\u5F84\u3002
-10. \u8BF4\u660E\u4F7F\u7528\u7684 Hook\u3001\u62E6\u622A/\u653E\u884C\u884C\u4E3A\u3001\u5B89\u5168\u98CE\u9669\u548C\u4EBA\u5DE5\u9A8C\u8BC1\u6B65\u9AA4\u3002
-11. \u4E0D\u865A\u6784\u672C\u9875\u6CA1\u6709\u7684 API\u3002
+2. \u5916\u90E8\u63D2\u4EF6\u663E\u5F0F\u8BBE\u7F6E \`defaultEnabled: false\`\uFF0C\u4E14 \`meta.id\` \u4E0D\u4E0E\u5185\u7F6E\u63D2\u4EF6\u51B2\u7A81\u3002
+3. \u53EA\u5B9E\u73B0\u771F\u6B63\u9700\u8981\u7684 Hook\uFF1B\u4E0D\u8981\u5199 \`meta.hooks\`\uFF0C\u5BBF\u4E3B\u4F1A\u81EA\u52A8\u4ECE\u51FD\u6570\u68C0\u6D4B\u3002
+4. \u82E5\u6CE8\u518C\u4E86\u5B9A\u65F6\u5668\u6216\u8FDE\u63A5\uFF0C\u5B9E\u73B0 \`onLoad\` / \`onUnload\` \u786E\u4FDD\u70ED\u91CD\u8F7D\u4E0E\u9000\u51FA\u65F6\u91CA\u653E\u8D44\u6E90\u3002
+5. \`commands\` \u53EA\u662F\u5C55\u793A\u5143\u6570\u636E\uFF1B\`onCommand\` \u5FC5\u987B\u5224\u65AD\u5C0F\u5199 \`ctx.command\`\uFF0C\u4E0D\u5339\u914D\u65F6\u8FD4\u56DE \`{ action: 'pass' }\`\u3002
+6. \u5BF9\u914D\u7F6E\u3001\u53C2\u6570\u3001\u5361\u7247\u56DE\u8C03\u8F7D\u8377\u548C storage \u6570\u636E\u505A\u7C7B\u578B\u4E0E\u7A7A\u503C\u68C0\u67E5\uFF1B\u5E76\u53D1\u66F4\u65B0\u4F7F\u7528 \`ctx.storage.update(key, updater)\`\u3002
+7. \u53EA\u6709\u5904\u7406\u539F\u59CB\u5E94\u7528/\u673A\u5668\u4EBA\u4E8B\u4EF6\u65F6\u624D\u4F7F\u7528 \`beforeMessageParse\`\uFF1B\u666E\u901A\u7528\u6237\u4E8B\u4EF6\u5FC5\u987B\u8FD4\u56DE \`{ action: 'pass' }\`\u3002
+8. \u81EA\u5B9A\u4E49\u5361\u7247\u6309\u94AE \`value.action\` \u4E0D\u8981\u5360\u7528\u5BBF\u4E3B\u4FDD\u7559\u540D\uFF08\`approve\`\u3001\`reject\`\u3001\`followup\`\u3001\`fab_*\`\uFF09\uFF0C\u5E76\u5EFA\u8BAE\u5728 \`value\` \u4E2D\u643A\u5E26 \`botId: ctx.bot.id\`\uFF1B\`onCardAction\` \u9700\u5728 3 \u79D2\u5185\u8FD4\u56DE\uFF0C\u8017\u65F6\u4EFB\u52A1\u8C03\u7528 \`ctx.dispatchPrompt(...)\`\u3002
+9. CLI \u5FC5\u987B\u4F7F\u7528 \`ctx.exec(command, args, options)\`\uFF0C\u7981\u6B62\u62FC\u63A5 shell \u547D\u4EE4\uFF1B\u4E0D\u6253\u5370\u5BC6\u94A5\u6216\u654F\u611F\u8DEF\u5F84\u3002
 
 ## \u4E09\u3001\u6700\u5C0F\u793A\u4F8B
 
@@ -3085,220 +3063,128 @@ export default {
   meta: {
     id: 'hello-command',
     name: 'Hello \u547D\u4EE4',
-    description: '\u54CD\u5E94 /hello\u3002',
+    description: '\u54CD\u5E94 /hello \u5E76\u539F\u5B50\u8BA1\u6570\u3002',
     docs: '\u542F\u7528\u540E\u53D1\u9001 /hello \u540D\u5B57\u3002',
     category: 'command',
     defaultEnabled: false,
     commands: ['hello'],
     configSchema: []
   },
-  onCommand(ctx) {
+  async onCommand(ctx) {
     if (ctx.command !== 'hello') return { action: 'pass' }
-    return { action: 'handled', reply: '\u4F60\u597D\uFF0C' + (ctx.args.trim() || '\u4E16\u754C') + '\uFF01' }
+    const count = await ctx.storage.update(ctx.bot.id + ':count', (n) =>
+      typeof n === 'number' ? n + 1 : 1
+    )
+    return {
+      action: 'handled',
+      reply: '\u4F60\u597D\uFF0C' + (ctx.args.trim() || '\u4E16\u754C') + '\uFF01\uFF08\u7B2C ' + count + ' \u6B21\uFF09'
+    }
   }
 }
 \`\`\`
 
 ## \u56DB\u3001meta \u5B57\u6BB5
 
-- \`id\`\uFF1A\u5FC5\u586B\uFF1B2\u201364 \u4F4D\uFF0C\u53EA\u80FD\u4F7F\u7528 \`[a-zA-Z0-9._-]\`\u3002
-- \`name\`\uFF1A\u5FC5\u586B\uFF1B\u663E\u793A\u540D\u79F0\u3002
-- \`nameEn\`\uFF1A\u82F1\u6587\u540D\u79F0\u3002
-- \`version\`\uFF1A\u9ED8\u8BA4 \`1.0.0\`\u3002
-- \`author\`\uFF1A\u9ED8\u8BA4 \`Community\`\u3002
-- \`description\` / \`descriptionEn\`\uFF1A\u4E2D\u82F1\u6587\u7B80\u4ECB\u3002
-- \`docs\` / \`docsEn\`\uFF1A\u63D2\u4EF6\u5361\u7247\u4E2D\u7684 Markdown \u8BF4\u660E\u3002
-- \`i18n\`\uFF1A\u591A\u8BED\u8A00\u540D\u79F0\u3001\u7B80\u4ECB\u548C\u5B57\u6BB5\u6587\u6848\u3002
+- \`id\`\uFF1A\u5FC5\u586B\uFF1B2\u201364 \u4F4D\uFF0C\u53EA\u80FD\u4F7F\u7528 \`[a-zA-Z0-9._-]\`\uFF0C\u4E0D\u5F97\u4E0E\u5185\u7F6E\u63D2\u4EF6\u6216\u5176\u4ED6\u5916\u90E8\u63D2\u4EF6\u51B2\u7A81\u3002
+- \`name\` / \`nameEn\`\uFF1A\u5FC5\u586B\u4E2D\u6587\u540D\u4E0E\u53EF\u9009\u82F1\u6587\u540D\u3002
+- \`version\` / \`author\`\uFF1A\u9ED8\u8BA4 \`1.0.0\` \u4E0E \`Community\`\u3002
+- \`description\` / \`descriptionEn\` / \`docs\` / \`docsEn\` / \`i18n\`\uFF1A\u7B80\u4ECB\u3001Markdown \u8BF4\u660E\u4E0E\u591A\u8BED\u8A00\u5305\u3002
 - \`category\`\uFF1A\`command\`\u3001\`context\`\u3001\`postprocess\`\u3001\`event\`\u3001\`presentation\`\uFF1B\u9ED8\u8BA4 \`command\`\u3002
-- \`defaultEnabled\`\uFF1A\u5BBF\u4E3B\u9ED8\u8BA4\u503C\u4E3A \`true\`\uFF1B\u5916\u90E8\u63D2\u4EF6\u5E94\u663E\u5F0F\u4F7F\u7528 \`false\`\u3002
-- \`commands\`\uFF1A\u4EC5\u5C55\u793A\uFF0C\u4E0D\u81EA\u52A8\u6CE8\u518C\u547D\u4EE4\u3002
-- \`configSchema\`\uFF1A\u58F0\u660E\u5F0F\u914D\u7F6E\u8868\u5355\uFF0C\u9ED8\u8BA4\u7A7A\u6570\u7EC4\u3002
+- \`defaultEnabled\`\uFF1A\u5916\u90E8\u63D2\u4EF6\u5EFA\u8BAE\u663E\u5F0F\u8BBE\u4E3A \`false\`\u3002
+- \`commands\`\uFF1A\u4EC5\u754C\u9762\u5C55\u793A\uFF0C\u4E0D\u81EA\u52A8\u8DEF\u7531\u547D\u4EE4\u3002
+- \`configSchema\`\uFF1A\u58F0\u660E\u5F0F\u914D\u7F6E\u8868\u5355\uFF08\u652F\u6301 \`boolean\`\u3001\`string\`\u3001\`password\`\u3001\`number\`\u3001\`select\`\u3001\`radio\`\u3001\`textarea\`\u3001\`tags\`\u3001\`chat-picker\`\u3001\`kv\`\u3001\`notice\`\u3001\`divider\` \u53CA \`visibleWhen\`\uFF09\u3002
 
-\u53EA\u6709 \`id\` \u548C \`name\` \u662F\u52A0\u8F7D\u5FC5\u586B\u9879\u3002\`builtin\`\u3001\`sourcePath\` \u548C \`hooks\` \u7531\u5BBF\u4E3B\u751F\u6210\uFF1B\u624B\u5199 \`meta.hooks\` \u4F1A\u88AB\u5FFD\u7565\u3002
-
-\`id\` \u5FC5\u987B\u552F\u4E00\u3002\u91CD\u590D ID \u4F1A\u7531\u540E\u52A0\u8F7D\u7684\u63D2\u4EF6\u66FF\u6362\u5148\u6CE8\u518C\u7684\u63D2\u4EF6\uFF0C\u56E0\u6B64\u4E0D\u8981\u4F7F\u7528\u5B98\u65B9\u63D2\u4EF6 ID\uFF0C\u4E5F\u4E0D\u8981\u8BA9\u591A\u4E2A\u5916\u90E8\u6587\u4EF6\u5171\u7528\u540C\u4E00 ID\u3002
-
-## \u4E94\u3001\u771F\u5B9E\u6267\u884C\u987A\u5E8F
+## \u4E94\u3001\u5168\u90E8 18 \u4E2A Hook \u4E0E\u6267\u884C\u987A\u5E8F
 
 \`\`\`text
-beforeMessageParse\uFF08\u539F\u59CB\u4E8B\u4EF6\uFF09
-\u2192 \u7528\u6237\u6D88\u606F\u89E3\u6790\u4E0E\u89C4\u5219/\u767D\u540D\u5355\u68C0\u67E5
-\u2192 resolveReplyTarget
-\u2192 \u5185\u7F6E /new\u3001/stop
-\u2192 onMessage
-\u2192 onCommand
-\u2192 \u591A\u6A21\u6001\u4E0E\u5386\u53F2\u6D88\u606F\u5904\u7406
-\u2192 beforePrompt
-\u2192 Agent \u8C03\u5EA6
-\u2192 beforeConfirm\uFF08\u4EC5\u9700\u8981\u5BA1\u6279\u65F6\uFF09
-\u2192 Agent \u6267\u884C
-\u2192 afterReply
-\u2192 \u9ED8\u8BA4\u53D1\u9001\uFF08\u672A suppress \u65F6\uFF09
-\u2192 afterSend
-\u2192 onError\uFF08\u4EC5 Agent \u5931\u8D25\u65F6\uFF09
+[\u751F\u547D\u5468\u671F] onLoad\uFF08\u52A0\u8F7D/\u91CD\u8F7D\uFF09 / onUnload\uFF08\u91CD\u8F7D\u66FF\u6362/\u5378\u8F7D/\u8FDB\u7A0B\u9000\u51FA\uFF09
+
+[\u6D88\u606F\u4E0E Agent \u4E3B\u94FE\u8DEF]
+beforeMessageParse\uFF08\u539F\u59CB im.message.receive_v1 \u4E8B\u4EF6\uFF09
+\u2192 \u7528\u6237\u6D88\u606F\u89E3\u6790\u4E0E\u9ED8\u8BA4\u9ED1\u767D\u540D\u5355 / @ \u68C0\u67E5
+\u2192 onAccessCheck\uFF08\u52A8\u6001\u9274\u6743/\u9650\u6D41\uFF1B\u663E\u5F0F\u9ED1\u540D\u5355\u4E0D\u53EF\u653E\u884C\uFF09
+\u2192 resolveReplyTarget\uFF08\u51B3\u5B9A\u56DE\u590D\u5728\u8BDD\u9898\u8FD8\u662F\u7FA4\u804A\uFF09
+\u2192 \u5185\u7F6E /new\u3001/stop\u3001/status\u3001/help\uFF08\u89E6\u53D1 command.builtin \u4E8B\u4EF6\uFF09
+\u2192 onMessage\uFF08\u539F\u59CB\u6587\u672C\u4E0E\u9644\u4EF6\u6570\uFF09
+\u2192 onCommand\uFF08\u81EA\u5B9A\u4E49 /\u547D\u4EE4\uFF09
+\u2192 \u591A\u6A21\u6001\u89E3\u6790\uFF08\u8BED\u97F3 ASR\u3001\u56FE\u7247/\u6587\u4EF6\u4E0B\u8F7D\u3001\u5408\u5E76\u8F6C\u53D1\u3001\u98DE\u4E66\u4E91\u6587\u6863\u8BFB\u53D6\uFF09
+\u2192 afterEnrich\uFF08\u68C0\u67E5\u6216\u6539\u5199\u591A\u6A21\u6001\u89E3\u6790\u7ED3\u679C\u4E0E\u672C\u5730\u6587\u4EF6\u8DEF\u5F84\uFF09
+\u2192 \u62C9\u53D6\u8FD1\u671F\u804A\u5929\u4E0A\u4E0B\u6587\u4E0E\u5F15\u7528\u6D88\u606F
+\u2192 beforePrompt\uFF08\u62FF\u5230 prompt\u3001recentChatContext\u3001quotedMessageContext\uFF09
+\u2192 resolveAgentRoute\uFF08\u6309\u8F6E\u52A8\u6001\u8986\u76D6 agentId\u3001model\u3001workspaceId\u3001cwd\u3001systemPrompt\u3001safetyMode\u3001timeoutSec\uFF09
+\u2192 beforeConfirm\uFF08\u4EC5 safetyMode === 'confirm' \u65F6\u5B9A\u5236\u786E\u8BA4\u5361\uFF09
+\u2192 Agent \u6267\u884C\uFF08\u671F\u95F4\u8282\u6D41\u89E6\u53D1 onAgentStream\uFF09
+\u2192 afterReply\uFF08\u6539\u5199\u6B63\u6587\u3001\u989D\u5916\u53D1\u6D88\u606F\u6216 suppress \u6291\u5236\u9ED8\u8BA4\u53D1\u9001\uFF09
+\u2192 beforeBuildCard\uFF08\u5B9A\u5236\u56DE\u590D\u5361\u6807\u9898/\u6B63\u6587/Footer/\u8FFD\u95EE\u9879\uFF0C\u6216\u901A\u8FC7 extraElements \u6CE8\u5165\u81EA\u5B9A\u4E49\u4EA4\u4E92\u6309\u94AE/\u8868\u5355\uFF09
+\u2192 \u53D1\u9001\u98DE\u4E66\u56DE\u590D
+\u2192 afterSend\uFF08\u5F52\u6863\u7EDF\u8BA1\u3001\u8BFB\u53D6 sentMessageId\uFF09
+\u2192 onError\uFF08\u4EC5 Agent \u6267\u884C\u5931\u8D25\u6216\u629B\u9519\u65F6\uFF09
+
+[\u5F02\u6B65\u4EA4\u4E92\u4E0E\u4E8B\u4EF6\u603B\u7EBF]
+onCardAction\uFF08\u81EA\u5B9A\u4E49\u5361\u7247\u6309\u94AE\u3001\u4E0B\u62C9\u83DC\u5355\u4E0E\u8868\u5355\u56DE\u8C03\uFF09
+onEvent\uFF08\u8FDE\u63A5\u72B6\u6001\u3001\u64A4\u56DE\u3001\u8FC7\u6EE4\u3001\u5BA1\u6279\u3001\u4EFB\u52A1\u751F\u547D\u5468\u671F\u4E0E Orca \u72B6\u6001\u4E8B\u4EF6\uFF09
 \`\`\`
 
-\u5B98\u65B9\u63D2\u4EF6\u5148\u8FD0\u884C\uFF0C\u5916\u90E8\u63D2\u4EF6\u6309\u6587\u4EF6\u540D\u5347\u5E8F\u8FD0\u884C\u3002Hook \u629B\u51FA\u7684\u5F02\u5E38\u4F1A\u88AB\u6355\u83B7\u5E76\u5199\u65E5\u5FD7\uFF0C\u901A\u5E38\u4E0D\u4F1A\u7EC8\u6B62\u540E\u7EED\u63D2\u4EF6\u94FE\u3002
+\u5B98\u65B9\u5185\u7F6E\u63D2\u4EF6\u5148\u8FD0\u884C\uFF0C\u5916\u90E8\u63D2\u4EF6\u6309\u6587\u4EF6\u540D\u5347\u5E8F\u8FD0\u884C\u3002
 
-## \u516D\u3001\u901A\u7528 ctx
+## \u516D\u3001\u901A\u7528 ctx\uFF08PluginBaseContext\uFF09
 
-\u9664 \`beforeMessageParse\` \u5916\uFF0C\u666E\u901A\u6D88\u606F/Agent Hook \u4F7F\u7528\u4EE5\u4E0B\u901A\u7528\u4E0A\u4E0B\u6587\uFF1B\u65E9\u671F Hook \u5C1A\u65E0\u4F1A\u8BDD key \u6216\u56DE\u590D\u76EE\u6807\u3002
+\u9664 \`onLoad\`\u3001\`onUnload\`\u3001\`beforeMessageParse\`\u3001\`onAccessCheck\`\u3001\`onCardAction\`\u3001\`onEvent\` \u4F7F\u7528\u5404\u81EA\u7CBE\u7B80\u4E0A\u4E0B\u6587\u5916\uFF0C\u5176\u4F59 12 \u4E2A\u94FE\u8DEF Hook \u5747\u63D0\u4F9B\uFF1A
 
-- \`locale\`\uFF1AWorker \u7CFB\u7EDF\u8BED\u8A00\u4EA7\u751F\u7684 \`zh\` \u6216 \`en\`\uFF0C\u4E0D\u4E00\u5B9A\u7B49\u4E8E\u9762\u677F\u8BED\u8A00\u3002
-- \`bot\` / \`stats\` / \`runtime\`\uFF1A\u5F53\u524D Bot\u3001\u7EDF\u8BA1\u548C\u8FD0\u884C\u72B6\u6001\u3002
-- \`sessionKey\`\uFF1A\u5F53\u524D\u4F1A\u8BDD key\u3002
-- \`chatId\` / \`chatType\` / \`threadId?\`\uFF1A\u4F1A\u8BDD\u548C\u8BDD\u9898\u4FE1\u606F\u3002
-- \`senderOpenId?\` / \`messageId\`\uFF1A\u7528\u6237\u548C\u6765\u6E90\u6D88\u606F\u4FE1\u606F\u3002
-- \`config\`\uFF1Aschema \u9ED8\u8BA4\u503C\u4E0E\u5F53\u524D Bot \u4FDD\u5B58\u503C\u7684\u6D45\u5408\u5E76\u3002
-- \`reply(text)\`\uFF1A\u6309\u5F53\u524D\u56DE\u590D\u76EE\u6807\u53D1\u9001\u6587\u672C\u3002
-- \`sendMarkdownCard(title, md, footer?)\`\uFF1A\u53D1\u9001\u6807\u51C6 Markdown \u5361\u7247\u3002
-- \`sendCard(card)\`\uFF1A\u53D1\u9001\u5B8C\u6574\u5361\u7247 JSON\uFF1B\u4E0D\u4EE3\u8868\u81EA\u5B9A\u4E49\u6309\u94AE\u56DE\u8C03\u53EF\u7528\u3002
-- \`sendMessage(chatId, text)\`\uFF1A\u5411\u6307\u5B9A chat_id \u4E3B\u52A8\u53D1\u6587\u672C\u3002
-- \`storage.get/set/delete\`\uFF1A\u63D2\u4EF6 ID \u7EA7 JSON \u5B58\u50A8\u3002
-- \`exec(command, args, options?)\`\uFF1A\u65E0 shell \u7684 CLI \u6267\u884C\u3002
-- \`log(level, message)\`\uFF1A\u5199\u5165\u63D2\u4EF6\u65E5\u5FD7\u3002
+- \`locale\`\u3001\`bot\`\u3001\`stats\`\u3001\`runtime\`\u3001\`config\`
+- \`sessionKey\`\u3001\`chatId\`\u3001\`chatType\`\u3001\`threadId?\`\u3001\`senderOpenId?\`\u3001\`messageId\`
+- \`reply(text)\` / \`sendMarkdownCard(title, md, footer?)\` / \`sendCard(card)\` / \`patchCard(messageId, card)\` / \`sendMessage(chatId, text)\`
+- \`addReaction(emojiType, messageId?)\` / \`removeReaction(reactionId, messageId?)\`
+- \`sendFile(filePath, fileName?, chatId?)\` / \`sendImage(filePath, chatId?)\`\uFF08\u5185\u7F6E\u654F\u611F\u51ED\u636E\u8DEF\u5F84\u62E6\u622A\u4E0E\u5355\u53E5\u67C4\u9632 TOCTOU \u6821\u9A8C\uFF09
+- \`storage\`\uFF1A\`get\`\u3001\`set\`\u3001\`update(key, updater)\`\uFF08\u539F\u5B50\u8BFB\u6539\u5199\uFF09\u3001\`delete\`\u3001\`keys\`\u3001\`getAll\`\u3001\`clear\`
+- \`exec(command, args, options?)\`\uFF1A\u65E0 shell \u7684 CLI \u6267\u884C\uFF08\u8D85\u65F6 500\u201330000ms\uFF09
+- \`log(level, message)\`\uFF1A\u5199\u5165 \`[plugin:<id>]\` \u65E5\u5FD7
 
-## \u4E03\u3001Hook \u884C\u4E3A
+## \u4E03\u3001\u5173\u952E Hook \u901F\u67E5
 
-### \`beforeMessageParse\`
-
-\u6700\u65E9\u8FD0\u884C\uFF0C\u5728\u5BBF\u4E3B\u7528\u6237\u6D88\u606F\u89E3\u6790\u5668\u4E4B\u524D\u6536\u5230\u539F\u59CB \`im.message.receive_v1\` \u4E8B\u4EF6\u3002\u4E0A\u4E0B\u6587\u53EA\u6709 \`locale\`\u3001\`bot\`\u3001\`rawEvent\`\u3001\`config\`\u3001\`storage\`\u3001\`fetchCardContent(chatId, messageId)\` \u548C \`log\`\u3002
-
-- \`rawEvent\` \u662F \`unknown\`\uFF0C\u5FC5\u987B\u9010\u5B57\u6BB5\u6821\u9A8C\uFF0C\u4E0D\u80FD\u76F8\u4FE1\u663E\u793A\u540D\u6216\u6B63\u6587\u81EA\u79F0\u8EAB\u4EFD\u3002
-- \`fetchCardContent\` \u53EA\u5728\u5BBF\u4E3B\u6838\u5BF9\u540C\u4E00 message/chat\u3001\u672A\u5220\u9664\u4E14\u4ECD\u4E3A\u4EA4\u4E92\u5361\u7247\u540E\u8FD4\u56DE\u5185\u5BB9\u3002
-- \u8FD4\u56DE \`pass\` \u7EE7\u7EED\uFF1B\u8FD4\u56DE \`handled\` \u505C\u6B62\u6574\u4E2A\u6D88\u606F\u5165\u53E3\u3002
-- \u5904\u7406\u673A\u5668\u4EBA\u4E8B\u4EF6\u7684\u63D2\u4EF6\u5FC5\u987B\u8BA9\u7528\u6237\u4E8B\u4EF6\u8FD4\u56DE \`pass\`\uFF0C\u907F\u514D\u622A\u65AD\u6B63\u5E38\u6D88\u606F\u3002
-
-### \`resolveReplyTarget\`
-
-\u6700\u65E9\u8FD0\u884C\u3002\u5B57\u6BB5\uFF1A\`sourceChatType\`\u3001\`effectiveChatType\`\u3001\`isTopLevelGroupMention\`\u3001\`replyInThread\`\u3001\`replyToMessageId?\`\u3002\u8FD4\u56DE \`{ replyInThread?, replyToMessageId? }\`\u3002
-
-### \`onMessage\`
-
-\u5B57\u6BB5\uFF1A\`rawText\`\u3001\`messageType\`\u3001\`attachmentCount\`\u3002\u6B64\u65F6\u9644\u4EF6\u6B63\u6587\u5C1A\u672A\u89E3\u6790\uFF0C\u53EA\u6709\u6570\u91CF\u3002
-
-### \`onCommand\`
-
-\u5B57\u6BB5\uFF1A\`command\`\u3001\`args\`\u3001\`rawText\`\u3002\`command\` \u5DF2\u8F6C\u5C0F\u5199\u4E14\u4E0D\u542B\u659C\u6760\u3002\u63D2\u4EF6\u6536\u4E0D\u5230\u5185\u7F6E \`/new\`\u3001\`/stop\`\u3002
-
-\`onMessage\` \u4E0E \`onCommand\` \u8FD4\u56DE\uFF1A
-
-- \`{ action: 'pass' }\`\uFF1A\u4E0D\u5904\u7406\u3002
-- \`{ action: 'handled', reply?, card? }\`\uFF1A\u56DE\u590D\u540E\u7ED3\u675F\uFF0C\u4E0D\u8FDB\u5165 Agent\u3002
-- \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\`\uFF1A\u4FEE\u6539\u6587\u672C\u6216\u4E0A\u4E0B\u6587\u540E\u7EE7\u7EED\u3002
-
-### \`beforePrompt\`
-
-\u5B57\u6BB5\uFF1A\`prompt\`\u3002\u8FD4\u56DE \`{ prompt?, extraContext?, abort?, reply?, card? }\`\u3002\u4F7F\u7528 \`abort: true\` \u65F6\u5E94\u540C\u65F6\u7ED9\u7528\u6237\u53CD\u9988\uFF0C\u907F\u514D\u9759\u9ED8\u7ED3\u675F\u3002
-
-### \`beforeConfirm\`
-
-\u53EA\u5728\u9700\u8981\u5BA1\u6279\u65F6\u8FD0\u884C\u3002\u5B57\u6BB5\u5305\u62EC Agent\u3001\u5DE5\u4F5C\u533A\u3001\`cwd\`\u3001\u63D0\u793A\u8BCD\u9884\u89C8\u3001\u6A21\u578B\u548C\u56DE\u590D\u4F4D\u7F6E\u3002\u8FD4\u56DE \`{ agentName?, workspaceName?, cwd?, showWorkspace?, card? }\`\u3002
-
-\u5B83\u53EA\u4FEE\u6539\u5C55\u793A\uFF0C\u4E0D\u4FEE\u6539\u771F\u5B9E\u6267\u884C\u53C2\u6570\u3002\u81EA\u5B9A\u4E49 \`card\` \u5FC5\u987B\u4FDD\u7559\u6279\u51C6/\u62D2\u7EDD action\u3001token \u548C botId\uFF0C\u5426\u5219\u65E0\u6CD5\u5BA1\u6279\u3002
-
-### \`afterReply\`
-
-\u5B57\u6BB5\uFF1A\`prompt\`\u3001\`replyText\`\u3001\`ok\`\u3001\`durationMs\`\u3002\u8FD4\u56DE \`{ replyText?, suppress?, extraReply?, extraCard? }\`\u3002\u4E00\u65E6\u4EFB\u610F\u63D2\u4EF6\u8BBE\u7F6E \`suppress: true\`\uFF0C\u540E\u7EED\u63D2\u4EF6\u4E0D\u80FD\u6062\u590D\u9ED8\u8BA4\u53D1\u9001\u3002
-
-### \`afterSend\`
-
-\u9ED8\u8BA4\u53D1\u9001\u9636\u6BB5\u540E\u5F02\u6B65\u8FD0\u884C\u3002\u5373\u4F7F\u5DF2 suppress \u4E5F\u4F1A\u8FD0\u884C\uFF0C\u6B64\u65F6 \`sentMessageId\` \u53EF\u80FD\u4E3A\u7A7A\u3002
-
-### \`onError\`
-
-\u4EC5 Agent \u8FD4\u56DE\u5931\u8D25\u65F6\u8FD0\u884C\u3002\u63D2\u4EF6\u81EA\u8EAB\u5F02\u5E38\u4E0D\u4F1A\u89E6\u53D1\u5B83\u3002
-
-### \u5F53\u524D\u4E0D\u53EF\u4F9D\u8D56
-
-- \`onEvent\`\uFF1A\u7C7B\u578B\u4E2D\u4FDD\u7559\uFF0C\u4F46\u6CA1\u6709\u8FD0\u884C\u65F6\u5206\u53D1\u5668\u3002
-- \`onCardAction\`\uFF1A\u53EA\u53EF\u80FD\u6536\u5230\u5BBF\u4E3B\u5DF2\u8BC6\u522B\u7684\u975E\u4FDD\u7559 action\uFF08\u76EE\u524D\u4E3B\u8981\u662F\u5BBF\u4E3B\u751F\u6210\u7684 \`followup\`\uFF09\u3002\u4EFB\u610F\u81EA\u5B9A\u4E49 action \u4F1A\u5728\u8FDB\u5165\u63D2\u4EF6\u524D\u88AB\u62D2\u7EDD\uFF1B\`approve\`\u3001\`reject\`\u3001\`fab_*\` \u7531\u5BBF\u4E3B\u76F4\u63A5\u5904\u7406\u3002\u5B83\u4E0D\u662F\u901A\u7528\u81EA\u5B9A\u4E49\u6309\u94AE API\u3002
-
-## \u516B\u3001configSchema
-
-\u652F\u6301 \`boolean\`\u3001\`string\`\u3001\`password\`\u3001\`number\`\u3001\`select\`\u3001\`radio\`\u3001\`textarea\`\u3001\`tags\`\u3001\`chat-picker\`\u3001\`kv\`\u3001\`notice\`\u3001\`divider\`\u3002
-
-- \u901A\u7528\u5B57\u6BB5\uFF1A\`key\`\u3001\`label\`\u3001\`labelEn\`\u3001\`description\`\u3001\`descriptionEn\`\u3001\`placeholder\`\u3001\`defaultValue\`\u3002
-- \u6570\u5B57\u652F\u6301 \`min\` / \`max\`\uFF1B\u9009\u62E9\u9879\u4F7F\u7528 \`options: [{ value, label, labelEn? }]\`\u3002
-- \`tags\` \u4FDD\u5B58\u4E3A\u5B57\u7B26\u4E32\u6570\u7EC4\uFF1B\`kv\` \u4FDD\u5B58\u4E3A\u5B57\u7B26\u4E32\u952E\u503C\u5BF9\u8C61\u3002
-- \`chat-picker\` \u4FDD\u5B58 chat_id \u5B57\u7B26\u4E32\u6570\u7EC4\uFF0C\u53EF\u624B\u586B\u6216\u4ECE\u5F53\u524D Bot \u5DF2\u52A0\u5165\u7684\u7FA4\u4E2D\u9009\u62E9\uFF1B\u53EA\u4FEE\u6539\u63D2\u4EF6\u914D\u7F6E\uFF0C\u4E0D\u4FEE\u6539 Agent allow/deny \u5217\u8868\u3002
-- \`visibleWhen: { key, equals }\` \u53EF\u6309\u540C\u4E00\u63D2\u4EF6\u53E6\u4E00\u5B57\u6BB5\u7684\u7CBE\u786E\u503C\u63A7\u5236\u663E\u793A\u3002
-- \`notice\` / \`divider\` \u53EA\u5C55\u793A\uFF0C\u4E0D\u4FDD\u5B58\u503C\u3002
-- \`password\` \u53EA\u63A9\u7801\u663E\u793A\uFF0C\u4E0D\u52A0\u5BC6\u3002
-
-## \u4E5D\u3001\u5B58\u50A8\u4E0E CLI
-
-- storage \u6309\u63D2\u4EF6 ID \u9694\u79BB\uFF0C\u4F46\u540C\u4E00\u63D2\u4EF6\u7684\u6240\u6709 Bot \u5171\u7528\uFF1B\u9700\u8981\u9694\u79BB\u65F6\u4F7F\u7528 \`ctx.bot.id + ':key'\`\u3002
-- \u53EA\u5B58 JSON \u503C\uFF1B\`get \u2192 set\` \u4E0D\u662F\u539F\u5B50\u64CD\u4F5C\uFF0C\u5E76\u53D1\u5199\u5165\u53EF\u80FD\u8986\u76D6\u3002
-- \u5378\u8F7D\u6E90\u7801\u4E0D\u4F1A\u5220\u9664 plugin-data\u3002
-- \`ctx.exec\` \u4E0D\u7ECF\u8FC7 shell\uFF0C\u547D\u4EE4\u548C\u53C2\u6570\u5FC5\u987B\u5206\u5F00\u4F20\u5165\u3002
-- \u547D\u4EE4\u5FC5\u987B\u5728 Worker PATH \u4E2D\uFF1B\u9ED8\u8BA4\u8D85\u65F6 8000ms\uFF0C\u8303\u56F4 500\u201330000ms\u3002
-- \u8FD4\u56DE \`{ stdout, stderr, exitCode }\`\uFF1B\u4E0D\u8981\u628A\u672A\u6821\u9A8C\u8F93\u5165\u53D8\u6210\u547D\u4EE4\u3001cwd \u6216\u5371\u9669\u53C2\u6570\u3002
-
-## \u5341\u3001\u5B89\u88C5\u4E0E\u5BA1\u67E5
-
-1. \u5BFC\u5165 \`.mjs\` / \`.js\` \u6587\u4EF6\u6216\u7C98\u8D34\u6E90\u7801\u3002
-2. \u68C0\u67E5\u540D\u79F0\u3001\u7248\u672C\u3001Hook\u3001\u547D\u4EE4\u548C\u914D\u7F6E\u3002
-3. \u4E3A\u76EE\u6807 Bot \u542F\u7528\u5E76\u4FDD\u5B58\u3002
-4. \u9A8C\u8BC1\u63D2\u4EF6\u5173\u95ED\u3001\u914D\u7F6E\u7F3A\u5931\u3001pass\u3001handled\u3001continue \u548C\u5931\u8D25\u8DEF\u5F84\u3002
-5. \u5728\u65E5\u5FD7\u4E2D\u67E5\u627E \`[plugin:<id>]\`\u3002
-
-\u5BFC\u5165 AI \u4EE3\u7801\u524D\u786E\u8BA4\uFF1A\u9ED8\u8BA4\u5173\u95ED\u3001\u65E0\u6DF7\u6DC6\u6216\u8FDC\u7A0B\u4E0B\u8F7D\u6267\u884C\u3001\u65E0\u654F\u611F\u65E5\u5FD7\u3001\u8F93\u5165\u6709\u6821\u9A8C\u3001CLI \u65E0 shell \u62FC\u63A5\u3001storage \u9694\u79BB\u5408\u7406\u3001\u4E0D\u4F9D\u8D56\u672A\u5F00\u653E Hook\uFF0C\u5E76\u8986\u76D6\u79C1\u804A\u3001\u9876\u5C42\u7FA4 @\u3001\u5DF2\u6709\u8BDD\u9898\u548C Agent \u5931\u8D25\u7B49\u76F8\u5173\u573A\u666F\u3002
+- **\`onAccessCheck\`**\uFF1A\u6536\u5230 \`defaultAllowed\`\u3001\`defaultReason\`\u3001\`isExplicitDeny\`\uFF1B\u8FD4\u56DE \`{ action: 'allow' | 'deny' | 'pass', reason?, reply? }\`\u3002
+- **\`onMessage\` / \`onCommand\`**\uFF1A\u8FD4\u56DE \`{ action: 'pass' }\`\u3001\`{ action: 'handled', reply?, card? }\` \u6216 \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\`\u3002
+- **\`afterEnrich\`**\uFF1A\u6536\u5230 \`promptText\`\u3001\`voiceTranscript?\`\u3001\`downloadedImages\`\u3001\`downloadedFiles\`\u3001\`docImages\`\u3001\`docCount\`\u3001\`mergedCount?\`\u3001\`warnings\`\uFF1B\u8FD4\u56DE \`pass\`\u3001\`handled\` \u6216 \`{ action: 'continue', promptText?, extraContext? }\`\u3002
+- **\`beforePrompt\`**\uFF1A\u6536\u5230 \`prompt\`\u3001\`recentChatContext?\`\u3001\`quotedMessageContext?\`\uFF1B\u8FD4\u56DE \`{ prompt?, extraContext?, abort?, reply?, card? }\`\u3002
+- **\`resolveAgentRoute\`**\uFF1A\u8FD4\u56DE \`{ agentId?, model?, workspaceId?, cwd?, systemPrompt?, appendSystemPrompt?, safetyMode?, timeoutSec? }\`\uFF0C\u4EC5\u5BF9\u672C\u8F6E\u751F\u6548\u3002
+- **\`onAgentStream\`**\uFF1A\u6D41\u5F0F\u8FDB\u5EA6\u56DE\u8C03\uFF0C\u6536\u5230 \`textPreview\`\u3001\`steps\`\u3001\`processNotes\`\u3001\`elapsedMs\`\u3002
+- **\`afterReply\`**\uFF1A\u8FD4\u56DE \`{ replyText?, suppress?, extraReply?, extraCard? }\`\uFF08\u6D41\u5F0F\u5360\u4F4D\u5361\u5728 \`suppress: true\` \u65F6\u4F1A\u81EA\u52A8\u64A4\u56DE\u6216\u6536\u655B\u5173\u95ED\uFF09\u3002
+- **\`beforeBuildCard\`**\uFF1A\u8FD4\u56DE \`{ title?, body?, footer?: string | null, suggestions?, extraElements? }\`\u3002\u53EF\u5728 \`extraElements\` \u4E2D\u8FFD\u52A0 Card 2.0 \`button\` / \`form\` \u7EC4\u4EF6\u3002
+- **\`onCardAction\`**\uFF1A\u6536\u5230 \`action\`\u3001\`actionValue\`\u3001\`selectedOption?\`\u3001\`formValue?\`\u3001\`operatorOpenId?\`\u3001\`openMessageId?\`\u3001\`openChatId?\` \u53CA \`patchCard\`\u3001\`dispatchPrompt\`\uFF1B\u8FD4\u56DE \`{ handled: true, toast?, toastType?, card? }\`\u3002
+- **\`onEvent\`**\uFF1A\u76D1\u542C \`bot.connected\`\u3001\`bot.disconnected\`\u3001\`bot.error\`\u3001\`message.recalled\`\u3001\`message.filtered\`\u3001\`command.builtin\`\u3001\`confirm.requested\`\u3001\`confirm.approved\`\u3001\`confirm.rejected\`\u3001\`confirm.expired\`\u3001\`task.started\`\u3001\`task.completed\`\u3001\`task.failed\`\u3001\`task.cancelled\`\u3001\`orca.status.changed\`\u3002
 `;
 var PLUGIN_API_DOC_MD_EN = `# Plugin SDK Documentation
 
-External plugins are single-file ESM modules executed inside the Worker process. They are installed under:
+External plugins are single-file ESM modules executed inside the Worker process under:
 
 \`\`\`text
 ~/.feishu-agent-bridge/plugins/<name>.mjs
 \`\`\`
 
-> Plugins are not sandboxed. Top-level module code runs immediately on import and has the Worker's local privileges. Install reviewed, trusted source only. A \`password\` field is UI masking, not encrypted secret storage.
+> Plugins are not sandboxed. Top-level code runs immediately on import with the Worker's local privileges. Install reviewed, trusted source only. \`password\` fields mask the UI only and are not encrypted secret storage.
 
 ## 1. Official built-in plugins
 
-Four official plugins are available. All are disabled by default and cannot be uninstalled.
+Four official plugins ship built-in (disabled by default, non-removable, and protected against ID collisions):
 
-### Custom Slash Commands (\`slash-custom\`)
-
-- \`/ping => pong\`: reply directly and intercept before the Agent.
-- \`/review -> Review this: {{args}}\`: replace the arguments and continue to the Agent.
-- Intended for fixed replies and prompt shortcuts.
-
-### Approval Card Privacy (\`approval-card-privacy\`)
-
-- With workspace details hidden, the approval card starts with the task.
-- Applies to pending, approved, and rejected cards.
-- Presentation only; execution directory, permissions, and task parameters do not change.
-
-### Group Reply Position (\`group-reply-position\`)
-
-- Selects thread or group delivery for a top-level group @mention.
-- Defaults to \`thread\`; existing topics and direct messages are unchanged.
-- Delivery placement only; session keys and Agent execution do not change.
-
-### Trusted Source Notifications (\`trusted-source-notification\`)
-
-- Authenticates PR notifications from another Feishu bot before normal user parsing.
-- Sender Open IDs and group scope live only in plugin configuration and never change Agent allow-lists.
-- Selected groups use the current Bot's joined-group picker; any-group scope must be explicit.
-- Accepted events currently produce redacted diagnostics only and never start an Agent or perform GitHub writes.
+- **Custom Slash Commands (\`slash-custom\`)**: \`/ping => pong\` (direct reply) or \`/review -> Review: {{args}}\` (expand & forward to Agent).
+- **Approval Card Privacy (\`approval-card-privacy\`)**: Hides workspace, path, and model metadata on confirmation cards.
+- **Group Reply Position (\`group-reply-position\`)**: Controls whether top-level group @mentions reply in \`thread\` or directly in \`group\`.
+- **Trusted Source Notifications (\`trusted-source-notification\`)**: Verifies structured PR notifications sent by trusted Feishu bots.
 
 ## 2. Instructions for AI-generated plugins
 
-Give this page to the AI and require it to:
+Provide this guide to the AI and require it to:
 
-1. Produce one \`.mjs\` file exporting \`export default { meta, ...hooks }\`.
-2. Set \`defaultEnabled: false\` explicitly.
-3. Implement only required hooks. Do not declare \`meta.hooks\`; the host detects real functions.
-4. Treat \`commands\` as display metadata. \`onCommand\` must inspect \`ctx.command\` and return \`pass\` when unmatched.
-5. Type-check config, arguments, and stored values.
-6. Use \`beforeMessageParse\` only for raw application/bot events; user events must return \`pass\`.
-7. Never depend on \`onEvent\` or custom card button callbacks; they are not currently usable.
-8. Use \`ctx.exec(command, args, options)\`; never concatenate shell commands.
-9. Never log tokens, passwords, complete private messages, or sensitive local paths.
-10. Explain hooks, interception behavior, risks, and manual verification.
-11. Do not invent APIs not documented here.
+1. Output a single \`.mjs\` file exporting \`export default { meta, ...hooks }\`.
+2. Explicitly set \`defaultEnabled: false\` with a unique \`meta.id\` (\`[a-zA-Z0-9._-]{2,64}\`).
+3. Implement only needed hooks; do not write \`meta.hooks\` (the host detects exported hook functions automatically).
+4. Implement \`onLoad\` / \`onUnload\` if timers or background resources are allocated.
+5. Check lowercase \`ctx.command\` inside \`onCommand\` and return \`{ action: 'pass' }\` when unmatched.
+6. Validate \`ctx.config\`, arguments, card callback payloads, and stored values; use \`ctx.storage.update(key, updater)\` for concurrent state mutations.
+7. Use \`beforeMessageParse\` only for raw bot/app events and return \`{ action: 'pass' }\` for normal user events.
+8. Avoid reserved host card action names (\`approve\`, \`reject\`, \`followup\`, \`fab_*\`), include \`botId: ctx.bot.id\` in button \`value\` payloads, return from \`onCardAction\` within 3 seconds, and use \`ctx.dispatchPrompt(...)\` for follow-up Agent turns.
+9. Use \`ctx.exec(command, args, options)\` without shell concatenation, and never log secrets or sensitive paths.
 
 ## 3. Minimal example
 
@@ -3307,165 +3193,79 @@ export default {
   meta: {
     id: 'hello-command',
     name: 'Hello Command',
-    description: 'Handles /hello.',
+    description: 'Handles /hello with an atomic counter.',
     docs: 'Enable it, then send /hello Name.',
     category: 'command',
     defaultEnabled: false,
     commands: ['hello'],
     configSchema: []
   },
-  onCommand(ctx) {
+  async onCommand(ctx) {
     if (ctx.command !== 'hello') return { action: 'pass' }
-    return { action: 'handled', reply: 'Hello, ' + (ctx.args.trim() || 'World') + '!' }
+    const count = await ctx.storage.update(ctx.bot.id + ':count', (n) =>
+      typeof n === 'number' ? n + 1 : 1
+    )
+    return {
+      action: 'handled',
+      reply: 'Hello, ' + (ctx.args.trim() || 'World') + '! (Call #' + count + ')'
+    }
   }
 }
 \`\`\`
 
-## 4. meta fields
-
-- \`id\`: required; 2\u201364 characters from \`[a-zA-Z0-9._-]\`.
-- \`name\`: required display name.
-- \`nameEn\`: optional English name.
-- \`version\`: defaults to \`1.0.0\`.
-- \`author\`: defaults to \`Community\`.
-- \`description\` / \`descriptionEn\`: localized summaries.
-- \`docs\` / \`docsEn\`: Markdown guide in the plugin card.
-- \`i18n\`: localized name, description, and field strings.
-- \`category\`: \`command\`, \`context\`, \`postprocess\`, \`event\`, or \`presentation\`; defaults to \`command\`.
-- \`defaultEnabled\`: host default is \`true\`; external plugins should explicitly use \`false\`.
-- \`commands\`: display metadata only; it does not register commands.
-- \`configSchema\`: declarative form fields; defaults to an empty array.
-
-Only \`id\` and \`name\` are required for loading. \`builtin\`, \`sourcePath\`, and \`hooks\` are host-generated. A user-provided \`meta.hooks\` value is ignored.
-
-The \`id\` must be unique. A later plugin with the same ID replaces the earlier registration, so never reuse an official ID or share one ID across external files.
-
-## 5. Actual execution order
+## 4. All 18 Hooks & Execution Order
 
 \`\`\`text
-beforeMessageParse (raw event)
-\u2192 user parsing and trigger / allow-list checks
-\u2192 resolveReplyTarget
-\u2192 built-in /new, /stop
-\u2192 onMessage
-\u2192 onCommand
-\u2192 multimodal and history enrichment
-\u2192 beforePrompt
-\u2192 Agent dispatch
-\u2192 beforeConfirm (confirmation-required tasks only)
-\u2192 Agent execution
-\u2192 afterReply
-\u2192 default delivery unless suppressed
-\u2192 afterSend
-\u2192 onError for failed Agent results
+[Lifecycle] onLoad (load/reload) / onUnload (reload replace / uninstall / worker shutdown)
+
+[Inbound & Agent Pipeline]
+beforeMessageParse (raw im.message.receive_v1 event)
+\u2192 user message parsing & default allow/deny/@mention rules
+\u2192 onAccessCheck (dynamic auth/rate-limiting; explicit deny-lists cannot be overridden)
+\u2192 resolveReplyTarget (choose thread vs group reply placement)
+\u2192 built-in /new, /stop, /status, /help (emits command.builtin event)
+\u2192 onMessage (raw text & attachment count)
+\u2192 onCommand (custom /commands)
+\u2192 multimodal enrichment (voice ASR, image/file downloads, merged forwards, Feishu docs)
+\u2192 afterEnrich (inspect or rewrite enriched promptText & local media paths)
+\u2192 fetch recent chat history & quoted message context
+\u2192 beforePrompt (receives prompt, recentChatContext, quotedMessageContext)
+\u2192 resolveAgentRoute (per-turn agentId, model, workspaceId, cwd, systemPrompt, safetyMode, timeoutSec overrides)
+\u2192 beforeConfirm (when safetyMode === 'confirm')
+\u2192 Agent execution (throttled onAgentStream progress callbacks)
+\u2192 afterReply (rewrite text, send extra replies, or suppress default delivery)
+\u2192 beforeBuildCard (customize card title/body/footer/suggestions or append Card 2.0 extraElements)
+\u2192 Feishu reply delivery
+\u2192 afterSend (archival/metrics with sentMessageId)
+\u2192 onError (failed Agent runs)
+
+[Async Callbacks & Event Bus]
+onCardAction (custom interactive card buttons, selects & Card 2.0 forms)
+onEvent (connection, recall, filter, confirmation, task lifecycle & Orca status events)
 \`\`\`
 
-Built-ins run first. External plugins then run in filename order. Hook exceptions are caught and logged and normally do not stop later plugins.
+## 5. Base Context (\`PluginBaseContext\`)
 
-## 6. Base ctx
+Shared across the 12 regular message/Agent pipeline hooks:
 
-All regular message/Agent hooks use this base context except \`beforeMessageParse\`, which runs before a session key or reply target exists.
+- \`locale\`, \`bot\`, \`stats\`, \`runtime\`, \`config\`
+- \`sessionKey\`, \`chatId\`, \`chatType\`, \`threadId?\`, \`senderOpenId?\`, \`messageId\`
+- \`reply(text)\`, \`sendMarkdownCard(title, md, footer?)\`, \`sendCard(card)\`, \`patchCard(messageId, card)\`, \`sendMessage(chatId, text)\`
+- \`addReaction(emojiType, messageId?)\`, \`removeReaction(reactionId, messageId?)\`
+- \`sendFile(filePath, fileName?, chatId?)\`, \`sendImage(filePath, chatId?)\` (protected by credential path denylist & single-fd TOCTOU verification)
+- \`storage\`: \`get\`, \`set\`, \`update(key, updater)\` (atomic mutex-serialized read-modify-write), \`delete\`, \`keys\`, \`getAll\`, \`clear\`
+- \`exec(command, args, options?)\`: shell-free CLI execution (500\u201330000ms timeout)
+- \`log(level, message)\`: scoped \`[plugin:<id>]\` logger
 
-- \`locale\`: \`zh\` or \`en\` from the Worker host locale, not necessarily the panel locale.
-- \`bot\` / \`stats\` / \`runtime\`: current Bot configuration, statistics, and runtime state.
-- \`sessionKey\`: current session key.
-- \`chatId\` / \`chatType\` / \`threadId?\`: chat and topic information.
-- \`senderOpenId?\` / \`messageId\`: sender and source message information.
-- \`config\`: shallow merge of schema defaults and saved per-Bot overrides.
-- \`reply(text)\`: send text to the current reply target.
-- \`sendMarkdownCard(title, md, footer?)\`: send a standard Markdown card.
-- \`sendCard(card)\`: send raw card JSON; this does not make custom action callbacks available.
-- \`sendMessage(chatId, text)\`: proactively send text to a chat_id.
-- \`storage.get/set/delete\`: plugin-ID-scoped JSON storage.
-- \`exec(command, args, options?)\`: shell-free CLI execution.
-- \`log(level, message)\`: write a scoped plugin log.
+## 6. Key Hook Quick Reference
 
-## 7. Hook behavior
-
-### \`beforeMessageParse\`
-
-Runs first, before the host user-message parser, with the raw \`im.message.receive_v1\` event. Its context contains only \`locale\`, \`bot\`, \`rawEvent\`, \`config\`, \`storage\`, \`fetchCardContent(chatId, messageId)\`, and \`log\`.
-
-- \`rawEvent\` is \`unknown\`; validate every field and never trust display names or identity claims in message text.
-- \`fetchCardContent\` returns content only after the host verifies the same message/chat, deletion state, and interactive type.
-- Return \`pass\` to continue or \`handled\` to stop the entire inbound path.
-- Plugins handling bot events must return \`pass\` for user events.
-
-### \`resolveReplyTarget\`
-
-Runs first. Fields: \`sourceChatType\`, \`effectiveChatType\`, \`isTopLevelGroupMention\`, \`replyInThread\`, and \`replyToMessageId?\`. Return \`{ replyInThread?, replyToMessageId? }\`.
-
-### \`onMessage\`
-
-Fields: \`rawText\`, \`messageType\`, and \`attachmentCount\`. Attachment contents are not enriched yet; only the count is available.
-
-### \`onCommand\`
-
-Fields: \`command\`, \`args\`, and \`rawText\`. The command is lowercase without \`/\`. Plugins do not receive built-in \`/new\` or \`/stop\`.
-
-\`onMessage\` and \`onCommand\` return:
-
-- \`{ action: 'pass' }\`: do nothing.
-- \`{ action: 'handled', reply?, card? }\`: optionally reply, then stop before the Agent.
-- \`{ action: 'continue', reply?, card?, modifiedText?, extraContext? }\`: modify and continue.
-
-### \`beforePrompt\`
-
-Receives \`prompt\` and returns \`{ prompt?, extraContext?, abort?, reply?, card? }\`. An aborted request should include user feedback to avoid silent termination.
-
-### \`beforeConfirm\`
-
-Runs only when confirmation is required. It receives Agent, workspace, cwd, prompt preview, model, and reply-position fields. Return \`{ agentName?, workspaceName?, cwd?, showWorkspace?, card? }\`.
-
-It changes presentation only, not real execution arguments. A replacement card must preserve valid approve/reject actions, token, and botId.
-
-### \`afterReply\`
-
-Receives \`prompt\`, \`replyText\`, \`ok\`, and \`durationMs\`. Return \`{ replyText?, suppress?, extraReply?, extraCard? }\`. Suppression is sticky; later plugins cannot restore default delivery.
-
-### \`afterSend\`
-
-Runs asynchronously after the delivery stage. It still runs after suppression, so \`sentMessageId\` may be undefined.
-
-### \`onError\`
-
-Runs only for a failed Agent result. Plugin exceptions do not trigger it.
-
-### Not currently dependable
-
-- \`onEvent\`: present in types, but no runtime dispatcher calls it.
-- \`onCardAction\`: plugins can only see host-recognized, non-reserved actions (currently mainly the host-generated \`followup\`). Arbitrary custom actions are rejected before plugins; \`approve\`, \`reject\`, and \`fab_*\` are handled directly by the host. This is not a general custom-button API.
-
-## 8. configSchema
-
-Supported types: \`boolean\`, \`string\`, \`password\`, \`number\`, \`select\`, \`radio\`, \`textarea\`, \`tags\`, \`chat-picker\`, \`kv\`, \`notice\`, and \`divider\`.
-
-- Common fields: \`key\`, \`label\`, \`labelEn\`, \`description\`, \`descriptionEn\`, \`placeholder\`, and \`defaultValue\`.
-- Numbers support \`min\` / \`max\`; choices use \`options: [{ value, label, labelEn? }]\`.
-- \`tags\` stores \`string[]\`; \`kv\` stores a string map.
-- \`chat-picker\` stores a chat_id string array and can choose from groups joined by the current Bot; it never updates Agent allow/deny lists.
-- \`visibleWhen: { key, equals }\` conditionally shows a field using an exact sibling-field value.
-- \`notice\` and \`divider\` are display-only.
-- \`password\` masks the UI only; it is not encrypted.
-
-## 9. Storage and CLI boundaries
-
-- Storage is scoped by plugin ID but shared by all Bots using that plugin. Prefix keys with \`ctx.bot.id + ':key'\` when isolation is needed.
-- Store JSON values only. Read-modify-write is not atomic, so concurrent updates can overwrite each other.
-- Uninstalling source does not delete plugin data.
-- \`ctx.exec\` does not use a shell. Pass the executable and argument array separately.
-- The executable must be on the Worker PATH. Timeout defaults to 8000ms and is clamped to 500\u201330000ms.
-- It returns \`{ stdout, stderr, exitCode }\`. Never turn unchecked user input into a command, cwd, or dangerous argument.
-
-## 10. Install and review
-
-1. Import a \`.mjs\` / \`.js\` file or paste source.
-2. Inspect the displayed metadata, hooks, commands, and configuration.
-3. Enable it for the intended Bot and save.
-4. Verify disabled, missing-config, pass, handled, continue, and failure paths.
-5. Inspect logs for \`[plugin:<id>]\`.
-
-Before importing AI-generated code, confirm that it is disabled by default, contains no obfuscation or download-and-execute logic, validates inputs, avoids sensitive logs and shell concatenation, uses suitable per-Bot storage keys, does not depend on unavailable hooks, and covers relevant DM, top-level group mention, existing-topic, and Agent-failure cases.
+- **\`onAccessCheck\`**: receives \`defaultAllowed\`, \`defaultReason\`, \`isExplicitDeny\`; returns \`{ action: 'allow' | 'deny' | 'pass', reason?, reply? }\`.
+- **\`afterEnrich\`**: receives \`promptText\`, \`voiceTranscript?\`, \`downloadedImages\`, \`downloadedFiles\`, \`docImages\`, \`docCount\`, \`mergedCount?\`, \`warnings\`; returns \`pass\`, \`handled\`, or \`{ action: 'continue', promptText?, extraContext? }\`.
+- **\`resolveAgentRoute\`**: returns per-turn \`{ agentId?, model?, workspaceId?, cwd?, systemPrompt?, appendSystemPrompt?, safetyMode?, timeoutSec? }\`.
+- **\`onAgentStream\`**: receives live \`textPreview\`, \`steps\`, \`processNotes\`, \`elapsedMs\`.
+- **\`beforeBuildCard\`**: returns \`{ title?, body?, footer?: string | null, suggestions?, extraElements? }\` to append custom Card 2.0 interactive elements directly onto the reply card.
+- **\`onCardAction\`**: receives \`action\`, \`actionValue\`, \`selectedOption?\`, \`formValue?\`, \`operatorOpenId?\`, \`openMessageId?\`, \`openChatId?\`, \`patchCard\`, and \`dispatchPrompt\`; returns \`{ handled: true, toast?, toastType?, card? }\`.
+- **\`onEvent\`**: receives \`bot.connected\`, \`bot.disconnected\`, \`bot.error\`, \`message.recalled\`, \`message.filtered\`, \`command.builtin\`, \`confirm.requested\`, \`confirm.approved\`, \`confirm.rejected\`, \`confirm.expired\`, \`task.started\`, \`task.completed\`, \`task.failed\`, \`task.cancelled\`, and \`orca.status.changed\`.
 `;
 
 // src/panel/components/ChatPicker.tsx

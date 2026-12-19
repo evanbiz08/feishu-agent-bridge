@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,16 +9,22 @@ import type {
   BridgePluginHookName,
   BridgePluginMeta,
   FeishuChatType,
-  LogLevel
+  LogLevel,
+  ReplyFormat,
+  SafetyMode
 } from '../../shared/types'
 import { findBinary, spawnCli } from '../agents/cliRunner'
+import type { AgentProcessStep } from '../agents/types'
 import type { LogStore } from '../store/logStore'
 import {
   parseSlashCommand,
+  type BridgeEventName,
   type BridgePlugin,
   type BeforeMessageParseContext,
+  type CardActionHookContext,
   type PluginBaseContext,
   type PluginExecResult,
+  type PluginLifecycleContext,
   type PluginStorageApi
 } from './types'
 
@@ -38,7 +44,17 @@ export interface HookBaseParams {
   reply: (text: string) => Promise<void>
   sendMarkdownCard: (title: string, markdown: string, footer?: string) => Promise<void>
   sendCard: (card: Record<string, unknown>) => Promise<void>
+  patchCard?: (messageId: string, card: Record<string, unknown>) => Promise<void>
   sendMessage: (chatId: string, text: string) => Promise<void>
+  addReaction?: (emojiType: string, targetMessageId?: string) => Promise<string | undefined>
+  removeReaction?: (reactionId: string, targetMessageId?: string) => Promise<void>
+  sendFile?: (filePath: string, fileName?: string) => Promise<void>
+  sendImage?: (filePath: string) => Promise<string | undefined>
+}
+
+export interface AccessCheckOutcome {
+  allowed: boolean
+  reason?: string
 }
 
 export interface InboundChainOutcome {
@@ -47,14 +63,38 @@ export interface InboundChainOutcome {
   extraContexts: string[]
 }
 
+export interface AfterEnrichOutcome {
+  intercepted: boolean
+  promptText: string
+  extraContexts: string[]
+}
+
 export interface BeforePromptOutcome {
   aborted: boolean
   prompt: string
 }
 
+export interface ResolvedAgentRouteOutcome {
+  agentId: string
+  model?: string
+  workspaceId?: string
+  cwd: string
+  systemPrompt: string
+  safetyMode: SafetyMode
+  timeoutSec: number
+}
+
 export interface AfterReplyOutcome {
   replyText: string
   suppressed: boolean
+}
+
+export interface BeforeBuildCardOutcome {
+  title: string
+  body: string
+  footer?: string
+  suggestions: string[]
+  extraElements: Record<string, unknown>[]
 }
 
 export interface ConfirmHookOutcome {
@@ -71,15 +111,34 @@ export interface ReplyTargetOutcome {
   replyToMessageId?: string
 }
 
+export interface CardActionOutcome {
+  handled: boolean
+  toast?: string
+  toastType?: 'info' | 'success' | 'warning' | 'error'
+  card?: Record<string, unknown>
+}
+
+function resolveHostLocale(): 'zh' | 'en' {
+  const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || 'en'
+  return sysLocale.toLowerCase().startsWith('zh') ? 'zh' : 'en'
+}
+
 function detectHooks(plugin: BridgePlugin): BridgePluginHookName[] {
   const hooks: BridgePluginHookName[] = []
+  if (typeof plugin.onLoad === 'function') hooks.push('onLoad')
+  if (typeof plugin.onUnload === 'function') hooks.push('onUnload')
   if (typeof plugin.beforeMessageParse === 'function') hooks.push('beforeMessageParse')
+  if (typeof plugin.onAccessCheck === 'function') hooks.push('onAccessCheck')
+  if (typeof plugin.resolveReplyTarget === 'function') hooks.push('resolveReplyTarget')
   if (typeof plugin.onMessage === 'function') hooks.push('onMessage')
   if (typeof plugin.onCommand === 'function') hooks.push('onCommand')
+  if (typeof plugin.afterEnrich === 'function') hooks.push('afterEnrich')
   if (typeof plugin.beforePrompt === 'function') hooks.push('beforePrompt')
+  if (typeof plugin.resolveAgentRoute === 'function') hooks.push('resolveAgentRoute')
   if (typeof plugin.beforeConfirm === 'function') hooks.push('beforeConfirm')
-  if (typeof plugin.resolveReplyTarget === 'function') hooks.push('resolveReplyTarget')
+  if (typeof plugin.onAgentStream === 'function') hooks.push('onAgentStream')
   if (typeof plugin.afterReply === 'function') hooks.push('afterReply')
+  if (typeof plugin.beforeBuildCard === 'function') hooks.push('beforeBuildCard')
   if (typeof plugin.afterSend === 'function') hooks.push('afterSend')
   if (typeof plugin.onCardAction === 'function') hooks.push('onCardAction')
   if (typeof plugin.onError === 'function') hooks.push('onError')
@@ -87,7 +146,11 @@ function detectHooks(plugin: BridgePlugin): BridgePluginHookName[] {
   return hooks
 }
 
-function validateLoadedPlugin(mod: unknown, sourcePath: string): BridgePlugin {
+function validateLoadedPlugin(
+  mod: unknown,
+  sourcePath: string,
+  reservedBuiltinIds: ReadonlySet<string>
+): BridgePlugin {
   const candidate = ((mod as { default?: unknown })?.default ?? mod) as Partial<BridgePlugin> | null
   if (!candidate || typeof candidate !== 'object' || !candidate.meta || typeof candidate.meta !== 'object') {
     throw new Error('Plugin module must export default `{ meta, ...hooks }`.')
@@ -95,6 +158,9 @@ function validateLoadedPlugin(mod: unknown, sourcePath: string): BridgePlugin {
   const meta = candidate.meta as Partial<BridgePluginMeta>
   if (!meta.id || typeof meta.id !== 'string' || !/^[a-zA-Z0-9._-]{2,64}$/.test(meta.id)) {
     throw new Error('Plugin meta.id must be 2-64 chars of [a-zA-Z0-9._-].')
+  }
+  if (reservedBuiltinIds.has(meta.id)) {
+    throw new Error(`Plugin meta.id "${meta.id}" conflicts with a built-in plugin ID.`)
   }
   if (!meta.name || typeof meta.name !== 'string') {
     throw new Error('Plugin meta.name is required.')
@@ -124,9 +190,34 @@ function validateLoadedPlugin(mod: unknown, sourcePath: string): BridgePlugin {
   }
 }
 
-function createPluginStorage(pluginId: string): PluginStorageApi {
+/** Per-plugin serialized FIFO mutex so concurrent storage operations never race. */
+const storageChains = new Map<string, Promise<unknown>>()
+const storageInstances = new Map<string, PluginStorageApi>()
+
+function withPluginStorageLock<T>(safeId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = storageChains.get(safeId) ?? Promise.resolve()
+  const next = prev.catch(() => undefined).then(fn)
+  storageChains.set(
+    safeId,
+    next.finally(() => {
+      if (storageChains.get(safeId) === next) {
+        storageChains.delete(safeId)
+      }
+    })
+  )
+  return next
+}
+
+export function createPluginStorage(
+  pluginId: string,
+  dataDir = PLUGIN_DATA_DIR
+): PluginStorageApi {
   const safeId = pluginId.replace(/[^a-zA-Z0-9._-]/g, '_')
-  const filePath = path.join(PLUGIN_DATA_DIR, `${safeId}.json`)
+  const cacheKey = `${path.resolve(dataDir)}::${safeId}`
+  const cached = storageInstances.get(cacheKey)
+  if (cached) return cached
+
+  const filePath = path.join(dataDir, `${safeId}.json`)
 
   const readStore = async (): Promise<Record<string, unknown>> => {
     try {
@@ -141,26 +232,75 @@ function createPluginStorage(pluginId: string): PluginStorageApi {
   }
 
   const writeStore = async (data: Record<string, unknown>): Promise<void> => {
-    await mkdir(PLUGIN_DATA_DIR, { recursive: true })
-    await writeFile(filePath, JSON.stringify(data, null, 2), 'utf8')
+    await mkdir(dataDir, { recursive: true })
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`
+    await writeFile(tmpPath, JSON.stringify(data, null, 2), 'utf8')
+    await rename(tmpPath, filePath).catch(async () => {
+      await unlink(tmpPath).catch(() => undefined)
+      await writeFile(filePath, JSON.stringify(data, null, 2), 'utf8')
+    })
   }
 
-  return {
+  const api: PluginStorageApi = {
     async get<T = unknown>(key: string): Promise<T | undefined> {
-      const store = await readStore()
-      return store[key] as T | undefined
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore()
+        return store[key] as T | undefined
+      })
     },
     async set(key: string, value: unknown): Promise<void> {
-      const store = await readStore()
-      store[key] = value
-      await writeStore(store)
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore()
+        store[key] = value
+        await writeStore(store)
+      })
+    },
+    async update<T = unknown>(
+      key: string,
+      updater: (prev: T | undefined) => T | Promise<T>
+    ): Promise<T> {
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore()
+        const nextVal = await updater(store[key] as T | undefined)
+        if (nextVal === undefined) {
+          delete store[key]
+        } else {
+          store[key] = nextVal
+        }
+        await writeStore(store)
+        return nextVal
+      })
     },
     async delete(key: string): Promise<void> {
-      const store = await readStore()
-      delete store[key]
-      await writeStore(store)
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore()
+        if (key in store) {
+          delete store[key]
+          await writeStore(store)
+        }
+      })
+    },
+    async keys(): Promise<string[]> {
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore()
+        return Object.keys(store)
+      })
+    },
+    async getAll(): Promise<Record<string, unknown>> {
+      return withPluginStorageLock(cacheKey, async () => {
+        const store = await readStore()
+        return { ...store }
+      })
+    },
+    async clear(): Promise<void> {
+      return withPluginStorageLock(cacheKey, async () => {
+        await writeStore({})
+      })
     }
   }
+
+  storageInstances.set(cacheKey, api)
+  return api
 }
 
 async function execPluginCommand(
@@ -199,12 +339,61 @@ export class PluginManager {
     this.logs = logs
   }
 
+  private getBuiltinIds(): Set<string> {
+    const ids = new Set<string>()
+    for (const p of this.plugins) {
+      if (p.meta.builtin) ids.add(p.meta.id)
+    }
+    return ids
+  }
+
+  private makeLifecycleCtx(pluginId: string): PluginLifecycleContext {
+    return {
+      locale: resolveHostLocale(),
+      pluginId,
+      storage: createPluginStorage(pluginId),
+      exec: execPluginCommand,
+      log: this.makeLog(pluginId)
+    }
+  }
+
+  private async invokeOnLoad(plugin: BridgePlugin): Promise<void> {
+    if (!plugin.onLoad) return
+    const ctx = this.makeLifecycleCtx(plugin.meta.id)
+    try {
+      await plugin.onLoad(ctx)
+    } catch (err) {
+      ctx.log('warn', `onLoad failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  private async invokeOnUnload(plugin: BridgePlugin): Promise<void> {
+    if (!plugin.onUnload) return
+    const ctx = this.makeLifecycleCtx(plugin.meta.id)
+    try {
+      await plugin.onUnload(ctx)
+    } catch (err) {
+      ctx.log('warn', `onUnload failed: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
   register(plugin: BridgePlugin): void {
-    const idx = this.plugins.findIndex((p) => p.meta.id === plugin.meta.id)
+    const normalized: BridgePlugin = {
+      ...plugin,
+      meta: {
+        ...plugin.meta,
+        hooks: plugin.meta.hooks?.length ? plugin.meta.hooks : detectHooks(plugin)
+      }
+    }
+    const idx = this.plugins.findIndex((p) => p.meta.id === normalized.meta.id)
     if (idx >= 0) {
-      this.plugins[idx] = plugin
+      const existing = this.plugins[idx]!
+      if (existing.meta.builtin && !normalized.meta.builtin) {
+        throw new Error(`Cannot override built-in plugin "${existing.meta.id}".`)
+      }
+      this.plugins[idx] = normalized
     } else {
-      this.plugins.push(plugin)
+      this.plugins.push(normalized)
     }
   }
 
@@ -212,32 +401,50 @@ export class PluginManager {
     return this.plugins.map((p) => p.meta)
   }
 
-  async loadExternalPlugins(): Promise<{ loaded: number; errors: string[] }> {
+  async unloadAll(): Promise<void> {
+    for (const plugin of this.plugins) {
+      await this.invokeOnUnload(plugin)
+    }
+  }
+
+  async loadExternalPlugins(
+    targetDir = EXTERNAL_PLUGINS_DIR
+  ): Promise<{ loaded: number; errors: string[] }> {
     for (let i = this.plugins.length - 1; i >= 0; i--) {
-      if (!this.plugins[i]!.meta.builtin) {
+      const p = this.plugins[i]!
+      if (!p.meta.builtin) {
+        await this.invokeOnUnload(p)
         this.plugins.splice(i, 1)
       }
     }
 
     const errors: string[] = []
     let loaded = 0
-    await mkdir(EXTERNAL_PLUGINS_DIR, { recursive: true }).catch(() => undefined)
+    const builtinIds = this.getBuiltinIds()
+    const seenExternalIds = new Map<string, string>()
+    await mkdir(targetDir, { recursive: true }).catch(() => undefined)
 
     let entries: string[] = []
     try {
-      entries = await readdir(EXTERNAL_PLUGINS_DIR)
+      entries = await readdir(targetDir)
     } catch {
       return { loaded: 0, errors: [] }
     }
 
     for (const entry of entries.sort()) {
       if (!entry.endsWith('.mjs') && !entry.endsWith('.js')) continue
-      const fullPath = path.join(EXTERNAL_PLUGINS_DIR, entry)
+      const fullPath = path.join(targetDir, entry)
       try {
         const url = `${pathToFileURL(fullPath).href}?t=${Date.now()}`
         const mod = await import(url)
-        const plugin = validateLoadedPlugin(mod, fullPath)
+        const plugin = validateLoadedPlugin(mod, fullPath, builtinIds)
+        const prevEntry = seenExternalIds.get(plugin.meta.id)
+        if (prevEntry) {
+          throw new Error(`Duplicate external plugin id "${plugin.meta.id}" (already defined in ${prevEntry}).`)
+        }
+        seenExternalIds.set(plugin.meta.id, entry)
         this.register(plugin)
+        await this.invokeOnLoad(plugin)
         loaded += 1
         this.logs.info('plugins', `Loaded external plugin "${plugin.meta.id}" from ${entry}`)
       } catch (err) {
@@ -250,26 +457,29 @@ export class PluginManager {
     return { loaded, errors }
   }
 
-  async importPlugin(params: {
-    sourcePath?: string
-    fileName?: string
-    code?: string
-  }): Promise<BridgePluginMeta> {
-    await mkdir(EXTERNAL_PLUGINS_DIR, { recursive: true })
+  async importPlugin(
+    params: {
+      sourcePath?: string
+      fileName?: string
+      code?: string
+    },
+    targetDir = EXTERNAL_PLUGINS_DIR
+  ): Promise<BridgePluginMeta> {
+    await mkdir(targetDir, { recursive: true })
     let destPath: string
 
     if (params.sourcePath?.trim()) {
       const src = params.sourcePath.trim().replace(/^["']|["']$/g, '')
       const base = path.basename(src)
       const safeName = base.endsWith('.mjs') || base.endsWith('.js') ? base : `${base}.mjs`
-      destPath = path.join(EXTERNAL_PLUGINS_DIR, safeName)
+      destPath = path.join(targetDir, safeName)
       if (path.resolve(src) !== path.resolve(destPath)) {
         await copyFile(src, destPath)
       }
     } else if (params.code?.trim()) {
       const rawName = (params.fileName?.trim() || `plugin-${Date.now()}.mjs`).replace(/[^a-zA-Z0-9._-]/g, '-')
       const safeName = rawName.endsWith('.mjs') || rawName.endsWith('.js') ? rawName : `${rawName}.mjs`
-      destPath = path.join(EXTERNAL_PLUGINS_DIR, safeName)
+      destPath = path.join(targetDir, safeName)
       await writeFile(destPath, params.code, 'utf8')
     } else {
       throw new Error('Provide either sourcePath or code to import a plugin.')
@@ -278,8 +488,17 @@ export class PluginManager {
     try {
       const url = `${pathToFileURL(destPath).href}?t=${Date.now()}`
       const mod = await import(url)
-      const plugin = validateLoadedPlugin(mod, destPath)
+      const plugin = validateLoadedPlugin(mod, destPath, this.getBuiltinIds())
+      const prevIdx = this.plugins.findIndex((p) => p.meta.id === plugin.meta.id)
+      if (prevIdx >= 0) {
+        const prev = this.plugins[prevIdx]!
+        await this.invokeOnUnload(prev)
+        if (prev.meta.sourcePath && path.resolve(prev.meta.sourcePath) !== path.resolve(destPath)) {
+          await unlink(prev.meta.sourcePath).catch(() => undefined)
+        }
+      }
       this.register(plugin)
+      await this.invokeOnLoad(plugin)
       this.logs.info('plugins', `Imported external plugin "${plugin.meta.id}" -> ${destPath}`)
       return plugin.meta
     } catch (err) {
@@ -295,6 +514,7 @@ export class PluginManager {
     if (plugin.meta.builtin) {
       throw new Error('Built-in plugins cannot be uninstalled; disable them instead.')
     }
+    await this.invokeOnUnload(plugin)
     this.plugins.splice(idx, 1)
     if (plugin.meta.sourcePath) {
       await unlink(plugin.meta.sourcePath).catch(() => undefined)
@@ -308,6 +528,12 @@ export class PluginManager {
     return plugin.meta.defaultEnabled
   }
 
+  hasEnabledHook(bot: BotConfig, hook: BridgePluginHookName): boolean {
+    return this.plugins.some(
+      (plugin) => typeof plugin[hook] === 'function' && this.isEnabledForBot(bot, plugin)
+    )
+  }
+
   resolveConfig(bot: BotConfig, plugin: BridgePlugin): Record<string, unknown> {
     const defaults: Record<string, unknown> = {}
     for (const field of plugin.meta.configSchema) {
@@ -319,7 +545,7 @@ export class PluginManager {
     return overrides ? { ...defaults, ...overrides } : defaults
   }
 
-  private makeLog(pluginId: string, botId: string) {
+  private makeLog(pluginId: string, botId?: string) {
     return (level: LogLevel, message: string) => {
       const prefix = `[plugin:${pluginId}] ${message}`
       if (level === 'error') this.logs.error('plugins', prefix, botId)
@@ -329,10 +555,8 @@ export class PluginManager {
   }
 
   private makeBaseCtx(plugin: BridgePlugin, params: HookBaseParams): PluginBaseContext {
-    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || 'en'
-    const locale: 'zh' | 'en' = sysLocale.toLowerCase().startsWith('zh') ? 'zh' : 'en'
     return {
-      locale,
+      locale: resolveHostLocale(),
       bot: params.bot,
       stats: params.stats,
       runtime: params.runtime,
@@ -346,7 +570,12 @@ export class PluginManager {
       reply: params.reply,
       sendMarkdownCard: params.sendMarkdownCard,
       sendCard: params.sendCard,
+      patchCard: params.patchCard ?? (async () => undefined),
       sendMessage: params.sendMessage,
+      addReaction: params.addReaction ?? (async () => undefined),
+      removeReaction: params.removeReaction ?? (async () => undefined),
+      sendFile: params.sendFile ?? (async () => undefined),
+      sendImage: params.sendImage ?? (async () => undefined),
       storage: createPluginStorage(plugin.meta.id),
       exec: execPluginCommand,
       log: this.makeLog(plugin.meta.id, params.bot.id)
@@ -358,9 +587,7 @@ export class PluginManager {
     rawEvent: unknown
     fetchCardContent: BeforeMessageParseContext['fetchCardContent']
   }): Promise<{ handled: boolean }> {
-    const sysLocale = Intl.DateTimeFormat().resolvedOptions().locale || 'en'
-    const locale: 'zh' | 'en' = sysLocale.toLowerCase().startsWith('zh') ? 'zh' : 'en'
-
+    const locale = resolveHostLocale()
     for (const plugin of this.plugins) {
       if (!plugin.beforeMessageParse || !this.isEnabledForBot(params.bot, plugin)) continue
       const log = this.makeLog(plugin.meta.id, params.bot.id)
@@ -383,6 +610,71 @@ export class PluginManager {
       }
     }
     return { handled: false }
+  }
+
+  async runAccessCheckHooks(params: {
+    bot: BotConfig
+    chatId: string
+    chatType: FeishuChatType
+    threadId?: string
+    senderOpenId?: string
+    messageId: string
+    mentionedBot: boolean
+    rawText: string
+    messageType: string
+    defaultAllowed: boolean
+    defaultReason?: string
+    isExplicitDeny: boolean
+    reply: (text: string) => Promise<void>
+  }): Promise<AccessCheckOutcome> {
+    const locale = resolveHostLocale()
+    let allowed = params.defaultAllowed
+    let reason = params.defaultReason
+
+    for (const plugin of this.plugins) {
+      if (!plugin.onAccessCheck || !this.isEnabledForBot(params.bot, plugin)) continue
+      const log = this.makeLog(plugin.meta.id, params.bot.id)
+      try {
+        const res = await plugin.onAccessCheck({
+          locale,
+          bot: params.bot,
+          config: this.resolveConfig(params.bot, plugin),
+          chatId: params.chatId,
+          chatType: params.chatType,
+          ...(params.threadId ? { threadId: params.threadId } : {}),
+          ...(params.senderOpenId ? { senderOpenId: params.senderOpenId } : {}),
+          messageId: params.messageId,
+          mentionedBot: params.mentionedBot,
+          rawText: params.rawText,
+          messageType: params.messageType,
+          defaultAllowed: allowed,
+          ...(reason ? { defaultReason: reason } : {}),
+          isExplicitDeny: params.isExplicitDeny,
+          reply: params.reply,
+          storage: createPluginStorage(plugin.meta.id),
+          log
+        })
+        if (!res || res.action === 'pass') continue
+        if (res.action === 'deny') {
+          if (res.reply?.trim()) await params.reply(res.reply)
+          reason = res.reason?.trim() || 'plugin_denied'
+          log('info', `Denied message (${reason})`)
+          return { allowed: false, reason }
+        }
+        if (res.action === 'allow') {
+          if (params.isExplicitDeny) {
+            log('warn', 'Ignored onAccessCheck allow because sender/chat is on explicit deny list')
+            continue
+          }
+          allowed = true
+          reason = undefined
+        }
+      } catch (err) {
+        log('warn', `onAccessCheck failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    return { allowed, ...(reason ? { reason } : {}) }
   }
 
   async runMessageHooks(
@@ -458,15 +750,75 @@ export class PluginManager {
     return { intercepted: false, text: currentText, extraContexts }
   }
 
+  async runAfterEnrichHooks(
+    params: HookBaseParams & {
+      rawText: string
+      promptText: string
+      voiceTranscript?: string
+      downloadedImages: string[]
+      downloadedFiles: string[]
+      docImages: string[]
+      docCount: number
+      mergedCount?: number
+      warnings: string[]
+    }
+  ): Promise<AfterEnrichOutcome> {
+    let promptText = params.promptText
+    const extraContexts: string[] = []
+
+    for (const plugin of this.plugins) {
+      if (!plugin.afterEnrich || !this.isEnabledForBot(params.bot, plugin)) continue
+      const base = this.makeBaseCtx(plugin, params)
+      try {
+        const res = await plugin.afterEnrich({
+          ...base,
+          rawText: params.rawText,
+          promptText,
+          ...(params.voiceTranscript !== undefined ? { voiceTranscript: params.voiceTranscript } : {}),
+          downloadedImages: [...params.downloadedImages],
+          downloadedFiles: [...params.downloadedFiles],
+          docImages: [...params.docImages],
+          docCount: params.docCount,
+          ...(params.mergedCount !== undefined ? { mergedCount: params.mergedCount } : {}),
+          warnings: [...params.warnings]
+        })
+        if (!res || res.action === 'pass') continue
+        if (res.reply?.trim()) await params.reply(res.reply)
+        if (res.card) await params.sendCard(res.card)
+        if (res.action === 'handled') {
+          base.log('info', 'Intercepted message in afterEnrich')
+          return { intercepted: true, promptText, extraContexts }
+        }
+        if (res.action === 'continue') {
+          if (res.promptText !== undefined) promptText = res.promptText
+          if (res.extraContext?.trim()) extraContexts.push(res.extraContext.trim())
+        }
+      } catch (err) {
+        base.log('warn', `afterEnrich failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    return { intercepted: false, promptText, extraContexts }
+  }
+
   async runBeforePromptHooks(
-    params: HookBaseParams & { prompt: string }
+    params: HookBaseParams & {
+      prompt: string
+      recentChatContext?: string
+      quotedMessageContext?: string
+    }
   ): Promise<BeforePromptOutcome> {
     let prompt = params.prompt
     for (const plugin of this.plugins) {
       if (!plugin.beforePrompt || !this.isEnabledForBot(params.bot, plugin)) continue
       const base = this.makeBaseCtx(plugin, params)
       try {
-        const res = await plugin.beforePrompt({ ...base, prompt })
+        const res = await plugin.beforePrompt({
+          ...base,
+          prompt,
+          ...(params.recentChatContext !== undefined ? { recentChatContext: params.recentChatContext } : {}),
+          ...(params.quotedMessageContext !== undefined ? { quotedMessageContext: params.quotedMessageContext } : {})
+        })
         if (!res) continue
         if (res.reply?.trim()) await params.reply(res.reply)
         if (res.card) await params.sendCard(res.card)
@@ -481,6 +833,76 @@ export class PluginManager {
       }
     }
     return { aborted: false, prompt }
+  }
+
+  async runResolveAgentRouteHooks(
+    params: HookBaseParams & {
+      prompt: string
+      agentId: string
+      model?: string
+      workspaceId?: string
+      cwd: string
+      systemPrompt: string
+      safetyMode: SafetyMode
+      replyFormat: ReplyFormat
+      timeoutSec: number
+    }
+  ): Promise<ResolvedAgentRouteOutcome> {
+    let agentId = params.agentId
+    let model = params.model
+    let workspaceId = params.workspaceId
+    let cwd = params.cwd
+    let systemPrompt = params.systemPrompt
+    let safetyMode = params.safetyMode
+    let timeoutSec = params.timeoutSec
+
+    for (const plugin of this.plugins) {
+      if (!plugin.resolveAgentRoute || !this.isEnabledForBot(params.bot, plugin)) continue
+      const base = this.makeBaseCtx(plugin, params)
+      try {
+        const res = await plugin.resolveAgentRoute({
+          ...base,
+          prompt: params.prompt,
+          agentId,
+          ...(model !== undefined ? { model } : {}),
+          ...(workspaceId !== undefined ? { workspaceId } : {}),
+          cwd,
+          systemPrompt,
+          safetyMode,
+          replyFormat: params.replyFormat,
+          timeoutSec
+        })
+        if (!res) continue
+        if (typeof res.agentId === 'string' && res.agentId.trim()) agentId = res.agentId.trim()
+        if (typeof res.model === 'string') model = res.model.trim() || undefined
+        if (typeof res.workspaceId === 'string') workspaceId = res.workspaceId.trim() || undefined
+        if (typeof res.cwd === 'string') cwd = res.cwd
+        if (typeof res.systemPrompt === 'string') systemPrompt = res.systemPrompt
+        if (typeof res.appendSystemPrompt === 'string' && res.appendSystemPrompt.trim()) {
+          systemPrompt = systemPrompt
+            ? `${systemPrompt}\n\n${res.appendSystemPrompt.trim()}`
+            : res.appendSystemPrompt.trim()
+        }
+        if (res.safetyMode === 'read-only' || res.safetyMode === 'confirm' || res.safetyMode === 'full') {
+          safetyMode = res.safetyMode
+        }
+        if (typeof res.timeoutSec === 'number' && Number.isFinite(res.timeoutSec) && res.timeoutSec >= 10) {
+          timeoutSec = Math.min(3600, Math.round(res.timeoutSec))
+        }
+      } catch (err) {
+        base.log('warn', `resolveAgentRoute failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    return {
+      agentId,
+      ...(model !== undefined ? { model } : {}),
+      ...(workspaceId !== undefined ? { workspaceId } : {}),
+      cwd,
+      systemPrompt,
+      safetyMode,
+      timeoutSec
+    }
   }
 
   async runBeforeConfirmHooks(
@@ -576,6 +998,33 @@ export class PluginManager {
     }
   }
 
+  async runAgentStreamHooks(
+    params: HookBaseParams & {
+      prompt: string
+      textPreview: string
+      steps: AgentProcessStep[]
+      processNotes: string[]
+      elapsedMs: number
+    }
+  ): Promise<void> {
+    for (const plugin of this.plugins) {
+      if (!plugin.onAgentStream || !this.isEnabledForBot(params.bot, plugin)) continue
+      const base = this.makeBaseCtx(plugin, params)
+      try {
+        await plugin.onAgentStream({
+          ...base,
+          prompt: params.prompt,
+          textPreview: params.textPreview,
+          steps: params.steps,
+          processNotes: params.processNotes,
+          elapsedMs: params.elapsedMs
+        })
+      } catch (err) {
+        base.log('warn', `onAgentStream failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+  }
+
   async runAfterReplyHooks(
     params: HookBaseParams & { prompt: string; replyText: string; ok: boolean; durationMs: number }
   ): Promise<AfterReplyOutcome> {
@@ -603,6 +1052,63 @@ export class PluginManager {
       }
     }
     return { replyText, suppressed }
+  }
+
+  async runBeforeBuildCardHooks(
+    params: HookBaseParams & {
+      prompt: string
+      title: string
+      body: string
+      status: 'done' | 'error' | 'cancelled'
+      footer?: string
+      suggestions: string[]
+    }
+  ): Promise<BeforeBuildCardOutcome> {
+    let title = params.title
+    let body = params.body
+    let footer = params.footer
+    let suggestions = [...params.suggestions]
+    let extraElements: Record<string, unknown>[] = []
+
+    for (const plugin of this.plugins) {
+      if (!plugin.beforeBuildCard || !this.isEnabledForBot(params.bot, plugin)) continue
+      const base = this.makeBaseCtx(plugin, params)
+      try {
+        const res = await plugin.beforeBuildCard({
+          ...base,
+          prompt: params.prompt,
+          title,
+          body,
+          status: params.status,
+          ...(footer !== undefined ? { footer } : {}),
+          suggestions: [...suggestions],
+          extraElements: [...extraElements]
+        })
+        if (!res) continue
+        if (typeof res.title === 'string') title = res.title
+        if (typeof res.body === 'string') body = res.body
+        if (res.footer === null) footer = undefined
+        else if (typeof res.footer === 'string') footer = res.footer
+        if (Array.isArray(res.suggestions)) {
+          suggestions = res.suggestions.filter((s): s is string => typeof s === 'string' && s.trim() !== '')
+        }
+        if (Array.isArray(res.extraElements)) {
+          extraElements = res.extraElements.filter(
+            (el): el is Record<string, unknown> => Boolean(el) && typeof el === 'object' && !Array.isArray(el)
+          )
+        }
+      } catch (err) {
+        base.log('warn', `beforeBuildCard failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+
+    return {
+      title,
+      body,
+      ...(footer !== undefined ? { footer } : {}),
+      suggestions,
+      extraElements
+    }
   }
 
   async runAfterSendHooks(
@@ -653,32 +1159,92 @@ export class PluginManager {
 
   async runCardActionHooks(params: {
     bot: BotConfig
+    action: string
     actionValue: Record<string, unknown>
+    selectedOption?: string
+    formValue?: Record<string, unknown>
+    actionTag?: string
+    actionName?: string
     operatorOpenId?: string
     openMessageId?: string
+    openChatId?: string
     sendMessage: (chatId: string, text: string) => Promise<void>
-  }): Promise<{ handled: boolean; toast?: string }> {
+    sendCard: (chatId: string, card: Record<string, unknown>) => Promise<void>
+    sendMarkdownCard: (chatId: string, title: string, markdown: string, footer?: string) => Promise<void>
+    patchCard: (messageId: string, card: Record<string, unknown>) => Promise<void>
+    dispatchPrompt: CardActionHookContext['dispatchPrompt']
+  }): Promise<CardActionOutcome> {
+    const locale = resolveHostLocale()
     for (const plugin of this.plugins) {
       if (!plugin.onCardAction || !this.isEnabledForBot(params.bot, plugin)) continue
       const log = this.makeLog(plugin.meta.id, params.bot.id)
       try {
         const res = await plugin.onCardAction({
+          locale,
           bot: params.bot,
           config: this.resolveConfig(params.bot, plugin),
+          action: params.action,
           actionValue: params.actionValue,
-          operatorOpenId: params.operatorOpenId,
-          openMessageId: params.openMessageId,
+          ...(params.selectedOption !== undefined ? { selectedOption: params.selectedOption } : {}),
+          ...(params.formValue !== undefined ? { formValue: params.formValue } : {}),
+          ...(params.actionTag !== undefined ? { actionTag: params.actionTag } : {}),
+          ...(params.actionName !== undefined ? { actionName: params.actionName } : {}),
+          ...(params.operatorOpenId !== undefined ? { operatorOpenId: params.operatorOpenId } : {}),
+          ...(params.openMessageId !== undefined ? { openMessageId: params.openMessageId } : {}),
+          ...(params.openChatId !== undefined ? { openChatId: params.openChatId } : {}),
           storage: createPluginStorage(plugin.meta.id),
+          exec: execPluginCommand,
           sendMessage: params.sendMessage,
+          sendCard: params.sendCard,
+          sendMarkdownCard: params.sendMarkdownCard,
+          patchCard: params.patchCard,
+          dispatchPrompt: params.dispatchPrompt,
           log
         })
         if (res?.handled) {
-          return { handled: true, toast: res.toast }
+          return {
+            handled: true,
+            ...(res.toast !== undefined ? { toast: res.toast } : {}),
+            ...(res.toastType !== undefined ? { toastType: res.toastType } : {}),
+            ...(res.card !== undefined ? { card: res.card } : {})
+          }
         }
       } catch (err) {
         log('warn', `onCardAction failed: ${err instanceof Error ? err.message : String(err)}`)
       }
     }
     return { handled: false }
+  }
+
+  async runEventHooks(params: {
+    bot: BotConfig
+    event: BridgeEventName
+    payload: Record<string, unknown>
+    sendMessage?: (chatId: string, text: string) => Promise<void>
+    sendCard?: (chatId: string, card: Record<string, unknown>) => Promise<void>
+    sendMarkdownCard?: (chatId: string, title: string, markdown: string, footer?: string) => Promise<void>
+  }): Promise<void> {
+    const locale = resolveHostLocale()
+    for (const plugin of this.plugins) {
+      if (!plugin.onEvent || !this.isEnabledForBot(params.bot, plugin)) continue
+      const log = this.makeLog(plugin.meta.id, params.bot.id)
+      try {
+        await plugin.onEvent({
+          locale,
+          bot: params.bot,
+          event: params.event,
+          payload: params.payload,
+          config: this.resolveConfig(params.bot, plugin),
+          storage: createPluginStorage(plugin.meta.id),
+          exec: execPluginCommand,
+          ...(params.sendMessage ? { sendMessage: params.sendMessage } : {}),
+          ...(params.sendCard ? { sendCard: params.sendCard } : {}),
+          ...(params.sendMarkdownCard ? { sendMarkdownCard: params.sendMarkdownCard } : {}),
+          log
+        })
+      } catch (err) {
+        log('warn', `onEvent(${params.event}) failed: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
   }
 }

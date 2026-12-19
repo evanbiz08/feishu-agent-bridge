@@ -657,6 +657,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
     qrOnboarding.cancelAll()
     botManager.stopAll()
+    await pluginManager.unloadAll()
   }
 }
 
